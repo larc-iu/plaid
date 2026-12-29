@@ -76,9 +76,39 @@ export function respellRefusal(old, typed, ignored = null, { splits = false } = 
   if (parts.some((part) => SPACE.test(part))) return t(RESPELL_SPACE);
   if (parts.some((part) => /^\p{M}/u.test(part))) return t(RESPELL_MARK);
   if (parts.some((part) => isTokenIgnored(part, ignored))) return t(RESPELL_IGNORED);
-  if (parts[0] === respelling(old)) return RESPELL_UNCHANGED;
+  if (parts.length === 1 && parts[0] === respelling(old)) return RESPELL_UNCHANGED;
   return null;
 }
+
+// Each of `parts` where it stands in the text, joined by spaces from `begin`,
+// and `kept`, how many of its letters `isKept` (by a letter's place among
+// those of all parts) says are the old word's.
+const placeParts = (parts, begin, isKept) => {
+  let at = 0;
+  return parts.map((part, index) => {
+    const from = at;
+    at += [...part].length;
+    let kept = 0;
+    for (let i = from; i < at; i += 1) if (isKept(i)) kept += 1;
+    return { form: part, begin: begin + from + index, end: begin + at + index, kept };
+  });
+};
+
+// A word of `length` letters left as it is, `parts[whole]`, with the others
+// typed before and after it.
+const wordsBeside = (length, parts, whole, begin) => {
+  const before = parts.slice(0, whole);
+  const after = parts.slice(whole + 1);
+  const end = begin + length;
+  const gaps = [];
+  if (before.length) {
+    gaps.push({ start: begin, end: begin, value: `${before.join(' ')} `, side: 'after' });
+  }
+  if (after.length) gaps.push({ start: end, end, value: ` ${after.join(' ')}`, side: 'before' });
+  const from = [...before.join('')].length;
+  const placed = placeParts(parts, begin, (i) => i >= from && i < from + length);
+  return { gaps, parts: placed, home: whole };
+};
 
 /**
  * How the word `old`, in the text at `begin`, is typed as `parts` (two or
@@ -89,9 +119,13 @@ export function respellRefusal(old, typed, ignored = null, { splits = false } = 
  * text after it, and `kept`, whether it holds a letter of `old`. `home` is the
  * index of the one the word itself goes on as, the first of those with the
  * most of its letters (plaid-core split-spaced-words), or -1 when none is left.
+ * A part that is the word as it was is the word, with the others typed beside
+ * it.
  */
 export function splitWord(old, parts, begin) {
   const was = [...old];
+  const whole = parts.indexOf(respelling(old));
+  if (whole >= 0) return wordsBeside(was.length, parts, whole, begin);
   const now = parts.flatMap((part) => [...part]);
   let front = 0;
   while (front < was.length && front < now.length && was[front] === now[front]) front += 1;
@@ -128,15 +162,7 @@ export function splitWord(old, parts, begin) {
     }
   }
 
-  let at = 0;
-  const placed = parts.map((part, index) => {
-    const length = [...part].length;
-    const from = at;
-    at += length;
-    let kept = 0;
-    for (let i = from; i < at; i += 1) if (i < front || i >= until) kept += 1;
-    return { form: part, begin: begin + from + index, end: begin + at + index, kept };
-  });
+  const placed = placeParts(parts, begin, (i) => i < front || i >= until);
   const most = Math.max(...placed.map((part) => part.kept));
   return {
     gaps,

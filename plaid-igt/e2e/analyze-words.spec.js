@@ -310,6 +310,47 @@ test('a space in Respell splits a word, whose larger part keeps the analysis', a
   await showsWords(page, ['kai', 'im', 'erda', 'so']);
 });
 
+test('a word typed after the one that is there is a word of its own', async ({ page }) => {
+  await open(page, 'word beside', [[glossed('kai'), glossed('im', 'n')]]);
+  await analyze(page);
+  await respell(page, 1, 'im er');
+  await expect(question(page)).toHaveCount(0);
+  await showsWords(page, ['kai', 'im', 'er']);
+  await expect.poll(storedWords).toEqual(['kai', 'im', 'er']);
+  expect((await stored()).ids[1]).toBe(small.words[1].id);
+  expect((await stored()).glosses).toEqual(['IM', 'KAI']);
+
+  // A click elsewhere cancels, with a space typed as without.
+  await columns(page).nth(0).locator('.igt-field').first().focus();
+  await page.keyboard.press('F2');
+  await page.locator('.igt-respell__box').fill('ka i');
+  await columns(page).nth(1).locator('.igt-field').first().click();
+  await expect(page.locator('.igt-respell__box')).toHaveCount(0);
+  await showsWords(page, ['kai', 'im', 'er']);
+  expect((await stored()).body).toBe('kai im er');
+});
+
+// What was just typed in a cell of either word is saved by leaving it, on the
+// way to the popover, and goes with the join, a save still on its way too.
+test('words with values just typed in them join, and the values are kept', async ({ page }) => {
+  await open(page, 'join typed', [[bare('im'), bare('er'), glossed('da')]]);
+  await analyze(page);
+  await page.route('**/api/v1/**', async (route) => {
+    if (route.request().method() !== 'GET') await new Promise((done) => setTimeout(done, 400));
+    await route.continue().catch(() => {});
+  });
+  for (const [i, value] of ['n', 'v'].entries()) {
+    await page.getByRole('textbox', { name: `pos for ${['im', 'er'][i]}`, exact: true }).click();
+    await page.keyboard.type(value);
+  }
+  await join(page, 0);
+  await expect(question(page)).toHaveCount(0);
+  await showsWords(page, ['imer', 'da']);
+  await expect.poll(storedWords, { timeout: 15_000 }).toEqual(['imer', 'da']);
+  await expect.poll(async () => (await stored()).pos.map(([, value]) => value)).toEqual(['n | v']);
+  await expect(chip(page, 0)).toBeFocused();
+});
+
 test('a respelling that deletes the word asks, and a cancel keeps what is typed', async ({
   page,
 }) => {

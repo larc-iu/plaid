@@ -15,9 +15,9 @@ import { t } from '@ui/lib/i18n.js';
 // respell key on any of the word's cells and chips, opens a small box over the
 // word holding its text, selected. Enter saves, Escape and leaving the box
 // cancel. A space typed in it splits the word (Luke, 2026-12-29), after the
-// question Edit text asks when that deletes something. A plain click on a word never opens it. The write is the document's
-// `respellWord`, shown at once. Not offered while the grid is read-only (a
-// reader, or a past state).
+// question Edit text asks when that deletes something. A plain click on a word
+// never opens it. The write is the document's `respellWord`, shown at once.
+// Not offered while the grid is read-only (a reader, or a past state).
 export const respell = {
   // The word whose box is open: { tokenId, old, error, returnTo }, or null.
   // `asking` while a question about what is typed in it is open.
@@ -121,8 +121,10 @@ export const respell = {
     }
     this._closeRespell();
     if (refusal === RESPELL_UNCHANGED) return;
+    // Where the word is now: a question may have been open meanwhile.
+    const begin = this.doc.tokenLookup?.get(open.tokenId)?.begin;
     this.doc.respellWord(open.tokenId, typed);
-    if (parts.length > 1 && word) this._focusFirstPart(word.begin, open.tokenId);
+    if (parts.length > 1) this._focusFirstPart(begin, open.tokenId);
   },
 
   // Focus on the first word of a split, where the person was: left alone when

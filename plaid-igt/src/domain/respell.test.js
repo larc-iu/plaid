@@ -425,6 +425,8 @@ describe('a spelling with a space', () => {
     expect(respellParts('imer', '  im \t\u00a0 er ', true)).toEqual(['im', 'er']);
     expect(respellRefusal('imer', 'im er', null, split)).toBeNull();
     expect(respellRefusal('imer', ' imer ', null, split)).toBe(RESPELL_UNCHANGED);
+    // The word as it was with another one typed after it.
+    expect(respellRefusal('im', 'im er', null, split)).toBeNull();
     expect(respellRefusal('imer', 'im er')).toBe(RESPELL_SPACE);
   });
 
@@ -455,6 +457,18 @@ describe('a spelling with a space', () => {
     expect(of('imerda', 'im erda').home).toBe(1);
   });
 
+  it('leaves a word typed whole as it is, with the others beside it', () => {
+    expect(of('aab', 'a aab b')).toEqual({
+      gaps: [
+        { start: 10, end: 10, value: 'a ', side: 'after' },
+        { start: 13, end: 13, value: ' b', side: 'before' },
+      ],
+      home: 1,
+      kept: [0, 3, 0],
+    });
+    expect(of('im', 'im im')).toMatchObject({ home: 0, kept: [2, 0] });
+  });
+
   it('sends the letters changed beside the space with it', () => {
     expect(of('imer', 'im ar')).toEqual({
       gaps: [{ start: 12, end: 13, value: ' a' }],
@@ -482,6 +496,7 @@ describe('a spelling with a space', () => {
       'aa a b',
       'a a',
       'b aab a',
+      'b abab a b',
       'a𝒳 b',
       'a 𝒳 b',
       'aa aa',

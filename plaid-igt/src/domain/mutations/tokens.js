@@ -248,8 +248,9 @@ export const tokenMutations = {
     const morpheme = sole
       ? (info.morphemeTokenLayer?.tokens || []).find((m) => m.id === sole.morphemeId)
       : null;
+    // Nothing where the word stays as it is, with words typed beside it.
     const formOps =
-      morpheme && form
+      morpheme && form && form !== sole.form
         ? [
             { op: 'set', path: ['form'], value: form },
             ...metadataOps(

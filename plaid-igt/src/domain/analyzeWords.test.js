@@ -53,6 +53,19 @@ describe('Respell with a space', () => {
     expect(doc.sentences[0].tokens[0].id).toBe('w-1');
   });
 
+  it('leaves the word and its morpheme alone when another word is typed beside it', async () => {
+    const { doc, client } = open({ body: 'kai im' });
+    const morpheme = doc.layerInfo.morphemeTokenLayer.tokens.find((m) => m.id === 'm-2');
+    morpheme.metadata = { form: 'im', prov: 'inferred', provSource: 'service:x' };
+    doc.respellWord('w-2', 'im er');
+    expect(doc.body).toBe('kai im er');
+    expect(doc.sentences[0].tokens[1].id).toBe('w-2');
+    await settle(3);
+    const [edit] = client.calls.filter((c) => c.kind === 'texts.edit');
+    expect(edit.args[1]).toEqual([{ type: 'insert', index: 6, value: ' er', side: 'before' }]);
+    expect(kinds(client)).not.toContain('tokens.bulkUpdate');
+  });
+
   it('is sent as before with no space', async () => {
     const { doc, client } = open({ body: 'kai imerda' });
     await doc.respellWord('w-2', 'imerta');
