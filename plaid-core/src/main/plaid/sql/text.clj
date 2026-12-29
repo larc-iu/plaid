@@ -222,6 +222,37 @@
                         (remove inside? children)))))
           by-layer)))
 
+(defn- without-parted-extents
+  "`tokens` with each one a join takes away left with no text, at the start of
+  the word, so that its edge keeps no letter apart from its mark in the
+  joined word: a token under a joined word, short of the word, on a layer
+  whose tokens have the extent of a word's (`coextensive`), which that rule
+  deletes at the end of the transaction. By then a merge by hand has deleted
+  it too, and the text saved after it is composed. `joins` as
+  `ta/apply-plain-gaps` gives them, `layer-rows` with their constraints. A
+  layer with layers under it is left as it is, since the rule finds the
+  tokens under one by its extent."
+  [tokens joins layer-rows]
+  (let [parents (into #{} (keep :parent_token_layer_id) layer-rows)
+        ruled (into {}
+                    (keep (fn [{:keys [id constraints] parent :parent_token_layer_id}]
+                            (when (and parent (not (parents id))
+                                       (some #(= "coextensive" (clojure.core/get % "type"))
+                                             (mapcat val (some-> constraints psc/parse-config))))
+                              [id parent])))
+                    layer-rows)
+        joined (into #{} (map :into) joins)
+        words (->> tokens
+                   (filter #(joined (:token/id %)))
+                   (group-by :token/layer))]
+    (mapv (fn [{:token/keys [layer begin end] :as t}]
+            (if-let [b (some (fn [{b :token/begin e :token/end}]
+                               (when (and (<= b begin) (<= end e) (not= [b e] [begin end])) b))
+                             (some-> (ruled layer) words))]
+              (assoc t :token/begin b :token/end b)
+              t))
+          tokens)))
+
 (defn- save-plan
   "Work out what a body save writes, from what `db` holds now: the new body,
   the tokens to delete, the new extents of the others, and the tokens that
@@ -269,7 +300,7 @@
           ;; character diff (see ta/plain-body-gaps), and both are read by
           ;; the same rule (R42). Ops sent as the body are applied as sent.
           layer-rows (when (and (or (string? new-body-or-ops) edits) (seq tokens))
-                       (psc/q db {:select [:id :name :overlap_mode :parent_token_layer_id :config]
+                       (psc/q db {:select [:id :name :overlap_mode :parent_token_layer_id :config :constraints]
                                   :from [:token_layers]
                                   :where [:= :text_layer_id (:text_layer_id text-row)]}))
           roles
@@ -336,6 +367,9 @@
                                                      (filled (concat (remove #(deleted-set (:token/id %)) sent-tokens)
                                                                      sent-heads sent-made)
                                                              (cp/cp-count sent-body)))))
+          sent-tokens (cond-> sent-tokens
+                        (and (seq joins) (not= sent-body (canonical/nfc sent-body)))
+                        (without-parted-extents joins layer-rows))
           ;; The body is stored composed. Text an edit inserted that composes
           ;; with a letter beside it becomes one character with it, except
           ;; where a token edge falls between them: there the character stays

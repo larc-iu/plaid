@@ -4,9 +4,10 @@
   word keeps and loses what a merge of the two tokens keeps and loses, which
   `a-join-is-the-merge-by-hand` reads off the merge route."
   (:require [clojure.test :refer [deftest is testing use-fixtures]]
+            [clojure.string :as str]
             [clojure.walk :as walk]
             [plaid.fixtures :refer [db rest-handler with-db with-mount-states with-rest-handler admin-request api-call
-                                    assert-status assert-ok assert-created assert-not-found
+                                    assert-status assert-ok assert-created assert-not-found assert-no-content
                                     with-admin with-test-users with-clean-db]]
             [plaid.history.read :as hread]
             [plaid.test-helpers :refer :all])
@@ -116,14 +117,24 @@
   (let [ls (layers!)]
     (doseq [[what body ops merges space-ops] [["two words" "im er da" [(del 2 1)] [[0 1]] [(del 2 1)]]
                                               ["three words" "im er da ko" [(del 5 1) (del 2 1)] [[0 1] [0 2]] [(del 5 1) (del 2 1)]]
-                                              ["two pairs" "im er da ko" [(del 8 1) (del 2 1)] [[0 1] [2 3]] [(del 8 1) (del 2 1)]]]]
+                                              ["two pairs" "im er da ko" [(del 8 1) (del 2 1)] [[0 1] [2 3]] [(del 8 1) (del 2 1)]]
+                                              ;; a mark on its own becomes one character with the letter before it
+                                              ["a mark" (str "ka \u0301 ma ko") [(del 2 1)] [[0 1]] [(del 2 1)]]
+                                              ["a word that begins with a mark" (str "ka \u0301b ma ko") [(del 2 1)] [[0 1]] [(del 2 1)]]]]
       (testing what
         (let [saved (document! ls body)
-              by-hand (document! ls body)]
+              by-hand (document! ls body)
+              mark? (str/includes? body "\u0301")]
+          ;; ud's and igt's own layers only: a node's edge keeps a mark apart
+          (when mark?
+            (doseq [n (mapcat :nodes [saved by-hand])]
+              (assert-no-content (delete-token admin-request n))))
           (apply edit! (:text saved) ops)
           (doseq [[a b] merges]
             (assert-ok (merge-tokens admin-request ((:words by-hand) a) ((:words by-hand) b))))
           (apply edit! (:text by-hand) space-ops)
+          (when mark?
+            (is (str/starts-with? (-> (get-text admin-request (:text saved)) :body :text/body) "k\u00e1")))
           (is (= (shape by-hand) (shape saved))))))))
 
 (deftest what-a-joined-word-keeps-and-loses
