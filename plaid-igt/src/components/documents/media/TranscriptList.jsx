@@ -941,7 +941,7 @@ const SegmentRow = memo(function SegmentRow({
             onMouseDown={(e) => e.preventDefault()}
             onClick={pressAccept}
           >
-            <Check className="h-4 w-4" />
+            <Check className="h-4 w-4 text-success" />
           </Button>
         ) : (
           !readOnly && <CheckSlot />

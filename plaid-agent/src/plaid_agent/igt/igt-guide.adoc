@@ -729,6 +729,10 @@ Three keys review a word at a time:
 * **Ctrl/Cmd+Backspace** discards a word's proposal.
 * **Ctrl/Cmd+Shift+↑/↓** jumps between the words that still have one.
 
+A green check mark beside a word, after its comment mark, does what **Ctrl/Cmd+Enter** does, and stays on the word.
+It shows on the word you point at and on the word you are working in, while a violet or amber value there is still to be accepted.
+A sentence field, such as a translation, has the same mark at the end of its line.
+
 === Contributors and verifiers
 
 A member whose work is reviewed is a **contributor**.

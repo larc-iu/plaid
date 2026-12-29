@@ -58,6 +58,7 @@ import { analysisSuggestions } from './editor/analysisSuggestions.js';
 import { sentencePlay } from './editor/sentencePlay.js';
 import { sentenceText } from './editor/sentenceText.js';
 import { readPageSize } from './editor/pageSize.js';
+import { acceptMark } from './editor/acceptMark.js';
 import { sentenceLinks } from './editor/sentenceLinks.js';
 import { canonicalCellKey, cellKeyParts } from './editor/cellKeys.js';
 import { cellEntityIds, drawnCellKey, readCell, recutOf, shapeOf } from './editor/cellReader.js';
@@ -436,6 +437,7 @@ export class IgtEditor {
       if (id) this._tellPlace(id);
     };
     this.container.addEventListener('focusin', this._onPlaceFocus);
+    this._initAcceptMarks();
     if (this._page !== page) this._tell(this._page, { replace: true });
     this._render(true);
     this._consumeFocusRequest();
@@ -736,6 +738,7 @@ export class IgtEditor {
     this._beat = null;
     this.container.removeEventListener('beforeinput', this._onBeforeInput);
     this.container.removeEventListener('focusin', this._onPlaceFocus);
+    this._dropAcceptMarks();
     this.container.removeEventListener('mouseover', this._onMweHover);
     this.container.removeEventListener('mouseout', this._onMweHover);
     this._resizeObserver?.disconnect();
@@ -876,6 +879,7 @@ export class IgtEditor {
     this._paintStatus();
     this._fitPopover();
     this._restorePendingFocus(dataChanged);
+    this._placeAcceptMarks({ drawn: true });
     // The cell with focus keeps its caret through a draw that wrote its class
     // again, or that handed its input to another cell.
     const focused = document.activeElement;
@@ -1257,6 +1261,7 @@ Object.assign(
   analysisSuggestions,
   sentencePlay,
   sentenceText,
+  acceptMark,
 );
 
 // ---------------------------------------------------------------------------

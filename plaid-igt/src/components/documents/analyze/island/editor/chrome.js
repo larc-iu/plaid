@@ -58,7 +58,7 @@ const legendRow = (title, { clauses, line }) =>
 
 // lucide's Sparkles, the Auto-analyze dialog's own icon, and its spinner while
 // a run is on, as ServiceRunButton draws them in ud and umr.
-const ICON = (body, extra = '', size = 'h-4 w-4') =>
+export const ICON = (body, extra = '', size = 'h-4 w-4') =>
   html`<svg
     class="${size} ${extra}"
     viewBox="0 0 24 24"

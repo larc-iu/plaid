@@ -405,7 +405,7 @@
    link | Copy | caret in an Arabic sentence too. ---- */
 .igt-sentence__tools {
   position: absolute;
-  top: 8px;
+  top: 0;
   inset-inline-end: 10px;
   z-index: 6;
   opacity: 0;
@@ -419,6 +419,13 @@
      under its quiet buttons. */
   background: var(--igt-surface);
   border-radius: calc(var(--radius) - 2px);
+}
+/* As high as the room over the grid, where a word's check mark begins. The
+   ring is drawn inside, since the card's edge cuts it off. */
+.igt-sentence__toolrow > button,
+.igt-copy > button {
+  height: 20px;
+  --tw-ring-inset: inset;
 }
 .igt-sentence:hover .igt-sentence__tools,
 .igt-sentence__tools:focus-within {
@@ -856,6 +863,79 @@
   text-decoration: underline wavy hsl(var(--destructive));
   text-decoration-skip-ink: none;
   text-underline-offset: 2px;
+}
+
+/* ---- the check mark that accepts a word or a sentence field ----
+   A word's hangs off the word's far edge beside its comment badge
+   (`.igt-cmt-badge`), a little higher: a long word leaves the badge alone the
+   room before the next one, so the mark stands over the letters of that one.
+   Its inline margin, the badge's width, is written by acceptMark.js. */
+.igt-accept-holder ~ .igt-cmt-badge--add {
+  /* Shown while the mark is, so that nothing stands empty between the word
+     and its mark. */
+  opacity: 1;
+}
+.igt-accept-holder {
+  position: absolute;
+  top: -13px;
+  inset-inline-start: 100%;
+  z-index: 3;
+  display: flex;
+}
+.igt-accept {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border: 1px solid hsl(var(--success) / 0.5);
+  border-radius: 999px;
+  background: var(--igt-surface);
+  color: hsl(var(--success));
+  cursor: pointer;
+}
+.igt-accept__icon {
+  width: 11px;
+  height: 11px;
+  stroke-width: 3;
+}
+.igt-accept:hover {
+  background: hsl(var(--success));
+  border-color: hsl(var(--success));
+  color: hsl(var(--primary-foreground));
+}
+.igt-accept:focus-visible {
+  outline: 2px solid var(--igt-ring);
+  outline-offset: 1px;
+}
+/* A sentence field's stands after its value and its comment badge. The anchor
+   takes no room of its own (the margin gives the row's gap back), so a field
+   is as wide with the mark as without, and in a row the field fills, the mark
+   stands in the gutter at the row's end. */
+.igt-accept-anchor {
+  position: relative;
+  flex: 0 0 0;
+  width: 0;
+  height: 15px;
+  margin-inline-start: -8px;
+}
+.igt-accept-anchor > .igt-accept {
+  position: absolute;
+  inset-inline-start: 3px;
+  top: 0;
+  visibility: hidden;
+}
+.igt-sentence-anno:hover .igt-accept,
+.igt-sentence-anno:focus-within .igt-accept {
+  visibility: visible;
+}
+@media print {
+  .igt-accept {
+    display: none;
+  }
 }
 
 /* ---- morpheme sub-grid ---- */

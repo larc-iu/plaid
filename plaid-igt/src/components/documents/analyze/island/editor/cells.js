@@ -1028,36 +1028,7 @@ export const cells = {
       // Like the word gesture, it holds position when there is nothing to
       // accept rather than hopping on a silent no-op.
       e.preventDefault();
-      const el = e.target;
-      const sid = el.dataset.confirmSentence;
-      const field = el.dataset.fieldName;
-      if (this.readOnly || !sid || !field) return;
-      const unchanged = el.value === (el.dataset.orig ?? '');
-      if (unchanged && !this._isReviewable(el, 'igt-field')) {
-        notifyInfo(
-          el.value
-            ? t('This value was made by a person already.')
-            : t('There is nothing proposed here yet.'),
-          t('Nothing to accept in {field}', { field }),
-        );
-        return;
-      }
-      if (!unchanged) {
-        // An edited value commits on the way out, which makes it the
-        // person's own. That is an edit, not an accept, and it wears the
-        // value it typed.
-        if (!this._navMove(el, 'next')) el.blur();
-        return;
-      }
-      if (this._refuseOffList([el], t('Nothing accepted in {field}', { field }), el)) return;
-      this.doc.confirmSentenceSpan(sid, field);
-      // Same beat as the word gesture, and for a stronger reason: the hop is
-      // to the NEXT SENTENCE, so without it the pulse plays on a row already
-      // scrolled past.
-      this._pulse(el.closest('.igt-sentence-anno'));
-      this._afterABeat(() => {
-        if (!this._navMove(el, 'next')) el.blur();
-      });
+      this._acceptSentenceField(e.target);
       return;
     }
     // Plain Enter on a proposed value nobody changed accepts it, then leaves
@@ -1087,6 +1058,51 @@ export const cells = {
         if (this._navMove(el, e.key === 'ArrowDown' ? 'down' : 'up')) e.preventDefault();
       }
     }
+  },
+
+  // The accept of a sentence field, for the key and for the check mark after
+  // the value (acceptMark.js), with which nothing moves on (`stay`).
+  _acceptSentenceField(el, { stay = false } = {}) {
+    const sid = el.dataset.confirmSentence;
+    const field = el.dataset.fieldName;
+    if (this.readOnly || !sid || !field) return;
+    // A field without focus holds nothing typed: `orig` is of its last visit.
+    const unchanged =
+      (stay && el !== document.activeElement) || el.value === (el.dataset.orig ?? '');
+    if (unchanged && !this._isReviewable(el, 'igt-field')) {
+      notifyInfo(
+        el.value
+          ? t('This value was made by a person already.')
+          : t('There is nothing proposed here yet.'),
+        t('Nothing to accept in {field}', { field }),
+      );
+      return;
+    }
+    if (!unchanged) {
+      // An edited value commits on the way out, which makes it the
+      // person's own. That is an edit, not an accept, and it wears the
+      // value it typed.
+      if (stay) this._saveTypedInPlace(el);
+      else if (!this._navMove(el, 'next')) el.blur();
+      return;
+    }
+    if (
+      this._refuseOffList(
+        [el],
+        t('Nothing accepted in {field}', { field }),
+        el === document.activeElement ? el : null,
+      )
+    )
+      return;
+    this.doc.confirmSentenceSpan(sid, field);
+    // Same beat as the word gesture, and for a stronger reason: the hop is
+    // to the NEXT SENTENCE, so without it the pulse plays on a row already
+    // scrolled past.
+    this._pulse(el.closest('.igt-sentence-anno'));
+    if (stay) return;
+    this._afterABeat(() => {
+      if (!this._navMove(el, 'next')) el.blur();
+    });
   },
 
   _autoGrow(el) {
