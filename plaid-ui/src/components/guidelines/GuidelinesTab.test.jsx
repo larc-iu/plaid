@@ -304,20 +304,22 @@ describe('a writer', () => {
     const { container, step, unmount } = await mount({ canWrite: true });
     const body = () => container.querySelector('.guideline-editor__doc').textContent;
     const settled = () => step(() => new Promise((r) => setTimeout(r, 50)));
+    // The editor is loaded on first use, which can take seconds on a busy
+    // machine: waitFor gives up after one unless told otherwise.
+    const patient = { timeout: 10_000 };
     await step(() => byText(container, 'a', 'Alpha').click());
     await step(() => byText(container, 'button', 'Edit').click());
     await vi.waitFor(async () => {
       await settled();
       expect(body()).toBe('The alpha body.');
-    });
+    }, patient);
     await step(() => byText(container, 'button', 'New').click());
-    // Waited for, not timed: on a busy machine the editor is not there in 50 ms.
     await vi.waitFor(async () => {
       await settled();
       expect(body()).toBe('');
-    });
+    }, patient);
     await unmount();
-  });
+  }, 30_000);
 
   // A create whose answer was lost may have made the guideline. The list is
   // read again, and the one it made is opened, so Save cannot make a second.
