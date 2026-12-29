@@ -50,12 +50,12 @@ def _admin():
         _skip_or_fail(f'no core: {e}')
 
 
-def _seeded(admin, prefix, sentences=SENTENCES):
+def _seeded(admin, prefix, sentences=SENTENCES, project=None):
     from plaid_client import PlaidClient
     email = f'{prefix}-{uuid.uuid4().hex[:8]}@example.org'
     admin.users.create(email, PASSWORD, False)
     writer = PlaidClient.login(core_url(), email, PASSWORD)
-    s = seed(admin, job_project(), {'dA': document('dA', 'Alpha', sentences)},
+    s = seed(admin, project or job_project(), {'dA': document('dA', 'Alpha', sentences)},
              {'v1': {'id': 'v1', 'name': 'Lexicon', 'project': 'p1', 'items': []}},
              name=f'{prefix} {uuid.uuid4().hex[:6]}')
     admin.projects.add_writer(s.project_id, email)
@@ -302,9 +302,112 @@ def test_a_bare_number_a_split_renumbers_is_refused_and_named_by_form_lands_on_t
         s.delete()
 
 
-def test_a_retype_that_joins_two_words_keeps_both_and_numbers_them():
-    """A deleted space never joins words: "na pa" typed as "napa" leaves
-    two words, as the retype lists them."""
+def _splitting():
+    """The project whose words follow the spaces, as an app sets it up."""
+    p = job_project()
+    word = next(tk for tk in p['text_layers'][0]['token_layers'] if tk['id'] == WORD_LAYER)
+    word['config'] = {**word['config'], 'plaid': {**word['config']['plaid'], 'splitOnSpace': True}}
+    return p
+
+
+def test_a_retype_that_deletes_a_space_joins_two_words():
+    """On a word layer whose words follow the spaces, "na pa" typed as "napa"
+    is one word: the first one, with both values. The retype lists it, its
+    card says what becoming one word does, and the word after it takes its new
+    number."""
+    admin = _admin()
+    email, writer, s = _seeded(admin, 'rr-chat-one', project=_splitting())
+    try:
+        ws = Workspace(writer, load_project(writer, s.project_id))
+        said = call_tool(ws, 'retype_sentence', {'document': 'Alpha', 'ref': 's2', 'text': 'sa napa ma.'})
+        assert said.endswith('s2 once retyped: s2.w1 "sa", s2.w2 "napa", s2.w3 "ma". In this plan, name '
+                             'these words with their forms, as listed.'), said
+        card = ws.ops[-1]['label'] + str(ws.ops[-1].get('text') or '') + str(ws.ops[-1])
+        assert '(joins s2.w2 "na" + s2.w3 "pa" → "napa")' in card and 'N | P' in card, card
+        assert 'Analyzed words changed' not in card, card
+        said = call_tool(ws, 'set_field', {'document': 'Alpha', 'refs': ['s2.w3 "ma"'], 'field': 'Gloss',
+                                           'value': 'M2'})
+        assert said.startswith('Planned'), said
+        _p, h = _approve(writer, email, s.project_id, ws)
+        assert not h.errors, h.errors
+        assert _glosses(admin, s)[0] == [('sa', 'S'), ('napa', 'N | P'), ('ma', 'M2')]
+    finally:
+        s.delete()
+
+
+def test_a_value_planned_on_a_word_a_retype_joins_to_the_one_before_is_refused():
+    admin = _admin()
+    _email, writer, s = _seeded(admin, 'rr-chat-gone', project=_splitting())
+    try:
+        ws = Workspace(writer, load_project(writer, s.project_id))
+        assert call_tool(ws, 'set_field', {'document': 'Alpha', 'refs': ['s2.w3'], 'field': 'Gloss',
+                                           'value': 'P2'}).startswith('Planned')
+        said = call_tool(ws, 'retype_sentence', {'document': 'Alpha', 'ref': 's2', 'text': 'sa napa ma.'})
+        assert 'a value on a word this retype takes away' in said, said
+    finally:
+        s.delete()
+
+
+def test_the_words_a_retype_lists_are_the_words_the_core_leaves():
+    """Generated retypes that delete, type and move spaces, letters and
+    punctuation: whenever the retype numbers its words, the core leaves
+    those, each under the id listed."""
+    import random
+
+    from plaid_client import gaps_to_ops
+    from plaid_agent.igt.plan import _region_gaps
+    rng = random.Random(20261229)
+    admin = _admin()
+    _email, writer, s = _seeded(admin, 'rr-oracle', project=_splitting())
+    numbered = joined = 0
+    try:
+        project = load_project(writer, s.project_id)
+        assert project.split_on_space
+        for _ in range(120):
+            ws = Workspace(writer, project)
+            doc = ws.doc('Alpha')
+            st = doc.sentences[1]
+            text = list(st.text.strip())
+            for _ in range(rng.randint(1, 3)):
+                at = rng.randrange(len(text) + 1)
+                blanks = [i for i, c in enumerate(text) if c == ' ']
+                if blanks and rng.random() < .5:
+                    del text[rng.choice(blanks)]
+                elif len(text) > 24 and at < len(text):
+                    del text[at]
+                else:
+                    text.insert(at, rng.choice([' ', ' ', 'a', 'k', '-', ',', ' ta ']))
+            new = ' '.join(''.join(text).split())
+            if not any(c.isalpha() for c in new) or new == st.text.strip():
+                new = 'sa na pa ma.'
+            said = call_tool(ws, 'retype_sentence', {'document': 'Alpha', 'ref': 's2', 'text': new})
+            if not ws.ops:
+                assert new == st.text.strip(), said
+                continue
+            op = ws.ops[-1]
+            raw = writer.documents.get(s.ids['dA'], include_body=True)
+            writer.texts.edit(op['text_id'], gaps_to_ops(_region_gaps(op['old'], op['new'], op['begin'],
+                                                                      project.ignored_cfg)),
+                              None, base=raw['text_layers'][0]['text']['digest'],
+                              tokenize_layer=project.word_layer_id if project.tokenize_new_text else None)
+            planned = op['planned_words']
+            if planned is None:
+                continue
+            numbered += 1
+            joined += sum(1 for p in planned if p.get('joined'))
+            words = Workspace(writer, project).doc('Alpha').sentences[1].words
+            had = set(op['word_ids'])
+            assert [w.surface for w in words] == [p['surface'] for p in planned], (op['old'], new, planned)
+            for w, p in zip(words, planned):
+                assert w.id == p['word_id'] if p['word_id'] else w.id not in had, (op['old'], new, planned)
+        assert numbered > 50 and joined > 15, (numbered, joined)
+    finally:
+        s.delete()
+
+
+def test_a_retype_on_a_layer_that_does_not_split_on_space_keeps_both_words_and_numbers_them():
+    """A word layer that does not set ``splitOnSpace`` joins nothing: "na pa"
+    typed as "napa" leaves two words, as the retype lists them."""
     admin = _admin()
     email, writer, s = _seeded(admin, 'rr-chat-join')
     try:

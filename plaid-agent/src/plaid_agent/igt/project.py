@@ -24,7 +24,7 @@ from ..core.refs import clip, nth_of_form, read_ref, same_form
 from ..core.provenance import CONTRIBUTED, UNVERIFIED, mark as _mark, review_mark  # noqa: F401
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from plaid_client import ROLES, find_by_role, read_ignored_tokens
+from plaid_client import PLAID_NAMESPACE, ROLES, SPLIT_ON_SPACE_KEY, find_by_role, read_ignored_tokens
 from plaid_client.workflows.messages import setup_incomplete
 from plaid_client.workflows.igt.config import (orthography_key, read_igt, read_lexicon_field, read_scope, read_tokenize_new_text,
                                                read_vocab_fields)
@@ -201,6 +201,9 @@ class IgtProject:
     # a plan adds gets words, which the server makes (``tokenize_layer`` on the
     # text writes). On unless set to false.
     tokenize_new_text: bool = True
+    # Whether the text's words follow its spaces (``plaid.splitOnSpace``): a
+    # typed space splits a word, and two words whose space is deleted join.
+    split_on_space: bool = False
     # The time alignment's token layer (role ``time-alignment``), read only
     # (media.py), or None.
     alignment_layer_id: Optional[str] = None
@@ -445,6 +448,9 @@ def load_project(client, project_id: str) -> IgtProject:
         orthographies=[o['name'] for o in (read_igt(word.get('config'), 'orthographies') or [])],
         ignored_cfg=read_ignored_tokens(word.get('config')),
         tokenize_new_text=read_tokenize_new_text(word.get('config')),
+        # Declared on any token layer of the text, it holds for the whole text.
+        split_on_space=any(((tl.get('config') or {}).get(PLAID_NAMESPACE) or {}).get(SPLIT_ON_SPACE_KEY) is True
+                           for tl in token_layers),
         vocabs=[_vocab_entry(v, p['id']) for v in (p.get('vocabs') or [])],
         document_metadata=[m['name'] for m in metadata],
         metadata_tagsets=metadata_tagsets,
