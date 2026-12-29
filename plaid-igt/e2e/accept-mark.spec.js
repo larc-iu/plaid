@@ -1,4 +1,4 @@
-import PlaidClient, { cpLength } from '@larc-iu/plaid-client';
+import PlaidClient, { cpLength, PRODUCTS, TASKS } from '@larc-iu/plaid-client';
 import { test, expect, seedAuth, signInAdmin, openAnalyzeTab, CORE } from './fixtures.js';
 import { makeClient, initLayers, resolveLayers } from './fixtureProject.js';
 
@@ -406,6 +406,101 @@ test('a press accepts and gathers no word for an expression', async ({ page }) =
   await expect(cellOf(page, id, 'Part of Speech')).toHaveClass(/igt-field--verified/);
   await expect(page.locator('.igt-token-form.is-selected')).toHaveCount(0);
   await saved(page);
+});
+
+test('an accept the server refuses is put back, and so is the mark', async ({ page }) => {
+  await seedAuth(page);
+  await openAnalyzeTab(page, projectId, latin.documentId);
+  const id = latin.words[13];
+  await page.route(/api\/v1\/batch/, (route) =>
+    route.fulfill({ status: 403, contentType: 'application/json', body: '{"error":"no"}' }),
+  );
+  await column(page, id).locator('.igt-token-form').hover();
+  await markOf(page, id).click();
+  await expect(
+    page.locator('[data-sonner-toast]', { hasText: 'Failed to accept word analysis' }),
+  ).toBeVisible();
+  await expect(cellOf(page, id, 'Part of Speech')).toHaveClass(/igt-field--machine/);
+  await column(page, id)
+    .locator('.igt-token-form')
+    .hover({ position: { x: 3, y: 12 } });
+  await expect(markOf(page, id)).toHaveCount(1);
+});
+
+test('no mark while a run holds the document, and another person’s press waits for it', async ({
+  page,
+  browser,
+}) => {
+  const id = latin.words[14];
+  let finish;
+  const service = { serviceId: `accept-mark-${Date.now()}`, serviceName: 'Holder' };
+  const registration = client.messages.serve(
+    projectId,
+    { ...service, description: 'Holds the document until the spec lets go.' },
+    async (_data, helper) => {
+      const { lockId } = await client.documents.acquireLock(latin.documentId);
+      const held = new Promise((resolve) => (finish = resolve));
+      helper.progress(10, 'Translating');
+      await held;
+      await client.documents.releaseLock(latin.documentId, lockId);
+      helper.complete({ sentencesWritten: 0 });
+    },
+    { tasks: [TASKS.TRANSLATE], writes: [PRODUCTS.TRANSLATION] },
+  );
+  const context = await browser.newContext();
+  try {
+    await expect
+      .poll(
+        async () =>
+          (await client.messages.discoverServices(projectId)).some(
+            (s) => s.online && s.serviceId === service.serviceId,
+          ),
+        { timeout: 15000 },
+      )
+      .toBe(true);
+    const email = `accept-mark-writer-${Date.now()}@x.com`;
+    await (await signInAdmin(CORE)).users.create(email, 'writer-pass-1', false);
+    await client.projects.addWriter(projectId, email);
+    const { token } = await PlaidClient.login(CORE, email, 'writer-pass-1');
+    const theirs = await context.newPage();
+    await seedAuth(theirs, { token, userId: email, displayName: email, isAdmin: false });
+    await openAnalyzeTab(theirs, projectId, latin.documentId);
+
+    await seedAuth(page);
+    await page.addInitScript(() =>
+      localStorage.setItem(
+        'plaid_igt_auto_analyze_steps',
+        JSON.stringify({ translate: true, analyze: false, link: false }),
+      ),
+    );
+    await openAnalyzeTab(page, projectId, latin.documentId);
+    const form = column(page, id).locator('.igt-token-form');
+    await form.hover();
+    await expect(markOf(page, id)).toHaveCount(1);
+    await page.locator('.igt-toolbar__btn', { hasText: 'Auto-analyze' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Run 1 step', exact: true }).click();
+    await expect.poll(() => !!finish, { timeout: 15000 }).toBe(true);
+    await form.hover({ position: { x: 3, y: 40 } });
+    await expect(page.locator('.igt-accept')).toHaveCount(0);
+
+    const stored = async () =>
+      (await client.documents.get(latin.documentId, true)).textLayers
+        .flatMap((tl) => tl.tokenLayers)
+        .flatMap((tl) => tl.spanLayers || [])
+        .find((sl) => sl.id === spanLayers['Part of Speech'])
+        .spans.find((s) => s.tokens[0] === id).metadata;
+    await column(theirs, id).locator('.igt-token-form').hover();
+    await markOf(theirs, id).click();
+    await expect(theirs.locator('.igt-status')).toHaveText('In use elsewhere, waiting');
+    expect(await stored()).toEqual(MACHINE);
+    finish();
+    await expect.poll(async () => (await stored()).provConfirmed, { timeout: 15000 }).toBe(true);
+    await expect(page.locator('[data-run-banner]')).toHaveCount(0, { timeout: 15000 });
+  } finally {
+    finish?.();
+    registration.stop();
+    await context.close();
+  }
 });
 
 // A long word's mark stands over the edge of the next column.
