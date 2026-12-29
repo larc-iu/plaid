@@ -39,19 +39,27 @@
                                (range) words)))}))
 
 (defn- view
-  "The body and each word's text by index, `nil` for a deleted word, after
-  `r`, checking that every morpheme stayed on its word."
-  [{:keys [text tokens deleted]} n]
+  "The body and each word's text by index, `nil` for a deleted word and the
+  index of the word it was merged into for a joined one, after `r`, checking
+  that every morpheme stayed on its word, or inside the word it is joined to."
+  [{:keys [text tokens deleted joins]} n]
   (let [body (:text/body text)
         by-id (into {} (map (juxt :token/id identity)) tokens)
+        into-of (into {} (mapcat (fn [{:keys [into gone]}] (map #(vector % into) gone))) joins)
+        joined (set (concat (keys into-of) (map :into joins)))
         gone (set deleted)]
     (doseq [i (range n)]
       (is (= (contains? gone [:w i]) (contains? gone [:m i])) (str "word and morpheme " i " go together"))
-      (when-let [w (by-id [:w i])]
+      (when (joined [:w i])
+        (let [w (by-id (into-of [:w i] [:w i])) m (by-id [:m i])]
+          (is (<= (:token/begin w) (:token/begin m) (:token/end m) (:token/end w)) (str "morpheme " i " in the joined word"))
+          (is (= (contains? into-of [:w i]) (nil? (by-id [:w i]))))))
+      (when-let [w (when-not (joined [:w i]) (by-id [:w i]))]
         (is (= [(:token/begin w) (:token/end w)] ((juxt :token/begin :token/end) (by-id [:m i])))
             (str "morpheme " i " spans its word"))))
-    (into [body] (map (fn [i] (when-let [{:token/keys [begin end]} (by-id [:w i])]
-                                (cp/cp-subs body begin end)))
+    (into [body] (map (fn [i] (if-let [{:token/keys [begin end]} (by-id [:w i])]
+                                (cp/cp-subs body begin end)
+                                (second (into-of [:w i]))))
                       (range n)))))
 
 (defn- edit [s ops]
@@ -85,7 +93,7 @@
     (is (= ["talulei x" "talulei" "x"] (edit "|talu lei| |x|" [(del 4 1)])))
     (is (= ["talu new lei x" "talu new lei" "x"] (edit "|talu lei| |x|" [(ins 4 " new")])))))
 
-(deftest a-deleted-space-never-joins-two-words
+(deftest a-deleted-space-joins-no-words-of-a-layer-without-split-on-space
   (is (= ["thecat" "the" "cat"] (edit "|the| |cat|" [(del 3 1)])))
   (testing "text typed where they meet goes to the first"
     (is (= ["thexcat" "thex" "cat"] (edit "|the| |cat|" [(del 3 1) (ins 3 "x")])))
@@ -180,16 +188,15 @@
     (view (th/plain-edits body tokens ops #{:s} #{:w} opts) (count (filter #(= :w (:token/layer %)) tokens)))))
 
 (deftest a-layer-that-splits-on-space-splits-a-word-a-space-is-typed-in
-  ;; ud (Luke, 2026-09-30): as igt, but a space typed strictly inside a word
+  ;; Luke (2026-09-30): the plain rule, but a space typed strictly inside a word
   ;; splits it, the word going on the half sharing more letters with it, as
   ;; `split-spaced-words` has it, the tokens inside it dropped and those as long as it moved
   ;; with it
   (let [split {:split-on-space true}]
     (is (= ["the c at" "the" "at"] (edit-with "|the| |cat|" [(ins 5 " ")] split)))
     (is (= ["the ca t" "the" "ca"] (edit-with "|the| |cat|" [(ins 6 " ")] split)))
-    (testing "everything else as igt"
+    (testing "everything else as without the key"
       (is (= ["the cats" "the" "cats"] (edit-with "|the| |cat|" [(ins 7 "s")] split)))
-      (is (= ["thecat" "the" "cat"] (edit-with "|the| |cat|" [(del 3 1)] split)))
       (is (= ["the " "the" nil] (edit-with "|the| |cat|" [(del 4 3)] split)))
       ;; F1: `walkdd`, Backspace, ` home` typed after it
       (is (= ["a walkd home" "a" "walkd"] (edit-with "|a| |walkdd|" [(del 7 1) (ins 7 " home")] split))))
@@ -200,6 +207,55 @@
             r (th/plain-edits body tokens [(ins 5 " ")] #{:s} #{:w} split)
             at (fn [id] (some #(when (= id (:token/id %)) [(:token/begin %) (:token/end %)]) (:tokens r)))]
         (is (= [6 8] (at [:w 1]) (at [:m 1])))))))
+
+(deftest a-layer-that-splits-on-space-joins-words-a-save-makes-touch
+  ;; Luke (2026-12-29): the mirror of the split. Two words with whitespace
+  ;; between them before a save that touch after it are one word. `view` gives
+  ;; a merged word as the index of the word it went into.
+  (let [split {:split-on-space true}
+        joined (fn [s & ops] (edit-with s ops split))]
+    (testing "the space deleted"
+      (is (= ["imer da" "imer" 0 "da"] (joined "|im| |er| |da|" (del 2 1))))
+      (is (= ["imer" "imer" 0] (joined "|im|  \t|er|" (del 2 3)))))
+    (testing "one space of two deleted"
+      (is (= ["im er" "im" "er"] (joined "|im|  |er|" (del 2 1)))))
+    (testing "the space deleted with letters beside it, or typed over with letters"
+      (is (= ["ir" "ir" 0] (joined "|im| |er|" (del 1 3))))
+      (is (= ["imxer" "imxer" 0] (joined "|im| |er|" (rep 2 1 "x"))))
+      (is (= ["imer" "imer" 0] (joined "|im| |er|" (rep 0 5 "imer"))) "the two words selected and typed again as one"))
+    (testing "a space or a line break in its place"
+      (is (= ["im\ner" "im" "er"] (joined "|im| |er|" (rep 2 1 "\n")))))
+    (testing "three words and more"
+      (is (= ["abcd" "abcd" 0 0 0] (joined "|a| |b| |c| |d|" (del 5 1) (del 3 1) (del 1 1))))
+      (is (= ["ab cd" "ab" 0 "cd" 2] (joined "|a| |b| |c| |d|" (del 5 1) (del 1 1)))))
+    (testing "a word deleted between two with the whitespace on both sides"
+      (is (= ["ac" "ac" nil 0] (joined "|a| |b| |c|" (del 1 3)))))
+    (testing "words that touched before the save"
+      (is (= ["abx" "a" "bx"] (joined "|a||b|" (ins 2 "x"))))
+      (is (= ["abc" "a" "bc" 1] (joined "|a||b| |c|" (del 2 1))) "the one beside a joined word"))
+    (testing "punctuation"
+      (is (= ["cat," "cat" ","] (joined "|cat| |,|" (del 3 1))))
+      (is (= ["cat." "cat"] (joined "|cat| ." (del 3 1))) "in no word"))
+    (testing "words of two sentences"
+      (is (= ["abcd" "ab" "cd"] (joined "|ab| /|cd|" (del 2 1)))))
+    (testing "a space moved: its letters change words, and each word keeps its morpheme (`view`)"
+      (is (= ["a bcd" "a" "bcd"] (joined "|ab| |cd|" (ins 1 " ") (del 3 1))))
+      (is (= ["abc d" "abc" "d"] (joined "|ab| |cd|" (del 2 1) (ins 3 " "))))
+      (is (= ["i traem" "i" "traem"] (joined "|itr| |aem|" (ins 1 " ") (del 4 1))) "the longer part too")
+      (is (= ["itraem x" "itraem" "x"] (joined "|itr| |aemx|" (del 3 1) (ins 6 " "))))
+      (is (= ["xa bcy" "xa" "bcy" 1] (joined "|x| |abc| |y|" (del 1 1) (ins 2 " ") (del 5 1)))
+          "a word all of whose parts have a neighbour is one word with the one its larger part touches"))
+    (testing "a whole body saved"
+      (is (= ["itraem" "itraem" 0]
+             (let [{:keys [body tokens]} (doc "|itr| |aem|")]
+               (view (th/plain-body body "itraem" tokens #{:s} #{:w} split) 2)))))
+    (testing "a word the layer's rule ignores"
+      (let [{:keys [body tokens]} (doc "|ab| |uh|")
+            r (th/plain-edits body tokens [(del 2 1)] #{:s} #{:w}
+                              (assoc split :ignored-word? (fn [_ cps] (= [117 104] cps))))]
+        (is (nil? (:joins r)))))
+    (testing "no layer splits on space"
+      (is (= ["imer" "im" "er"] (edit "|im| |er|" [(del 2 1)]))))))
 
 (deftest text-typed-between-two-sentences-goes-to-the-next-past-the-whitespace
   ;; Luke (2026-10-15, superseding 2026-09-30): text typed after the space

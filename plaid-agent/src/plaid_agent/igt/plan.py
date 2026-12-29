@@ -2733,6 +2733,7 @@ def _write_text_edit(client, project, op: Dict[str, Any], new_id, values=(),
                            kind='conflict')
     before = _sole_forms(tl, project, body)
     segs_before = _segment_texts(raw, project, body)
+    values_before = _word_values(raw, project)
     new_body = body[:b] + new + body[e:]
     gaps = _region_gaps(op['old'], new, b, project.ignored_cfg)
     client.texts.edit(text_id, gaps_to_ops(gaps), None,
@@ -2791,7 +2792,9 @@ def _write_text_edit(client, project, op: Dict[str, Any], new_id, values=(),
               and _holds_only(new_body, x, y, typed)]
     spans = _planned_spans(project, op, raw, values, new_id, stamps) if values else None
     retyped = _retyped_segments(raw, project, segs_before, stamps)
-    if not (forms or seeded or splits or spans or retyped):
+    planned_ids = {*spans['delete'], *(u['id'] for u in spans['update'])} if spans else set()
+    joined = [u for u in _joined_values(raw, project, values_before, stamps) if u['id'] not in planned_ids]
+    if not (forms or seeded or splits or spans or retyped or joined):
         return
 
     # Each write in order, as they were sent one by one: core runs a batch's
@@ -2808,6 +2811,8 @@ def _write_text_edit(client, project, op: Dict[str, Any], new_id, values=(),
                 fb.tokens.split(sid, p, id=made)
             for i in unmark:
                 fb.tokens.patch_metadata(i, metadata_ops(CLEAR_PROV))
+            if joined:
+                fb.spans.bulk_update(joined)
             if spans:
                 if spans['delete']:
                     fb.spans.bulk_delete(spans['delete'])
@@ -2847,6 +2852,39 @@ def _segment_texts(raw, project, body: str) -> Dict[str, tuple]:
     _, layer = find_layer(raw.get('text_layers'), project.alignment_layer_id)
     return {t['id']: (body[t['begin']:t['end']], t.get('metadata') or {})
             for t in (layer or {}).get('tokens') or []}
+
+
+def _word_values(raw, project) -> Dict[str, tuple]:
+    """Each value on a word and its metadata, by the span's id."""
+    from .project import find_layer
+    _, layer = find_layer(raw.get('text_layers'), project.word_layer_id)
+    return {sp['id']: (sp.get('value'), sp.get('metadata') or {})
+            for sl in (layer or {}).get('span_layers') or [] for sp in sl.get('spans') or []}
+
+
+def _joined_values(raw, project, before: Dict[str, tuple], stamps: Optional[Stamps]) -> List[Dict[str, Any]]:
+    """The bulk updates that give the approval's word on each value the edit
+    joined with another when it made two words one, as :func:`_confirm_merged`
+    gives it on a merge's. ``raw`` is the document read after the edit,
+    ``before`` :func:`_word_values` of it as it was. Someone else may have
+    changed a value between the two, so one counts as joined when it holds
+    one whose annotation is gone."""
+    if stamps is None or stamps.machine or stamps.unverified:
+        return []
+    out = []
+    now = _word_values(raw, project)
+    gone = {str(value) for sid, (value, _md) in before.items() if sid not in now}
+    for sid, (value, md) in now.items():
+        if sid not in before or same_stored_value(before[sid][0], value) \
+                or gone.isdisjoint([str(value), *str(value).split(' | ')]):
+            continue
+        if stamps.contributed:
+            frag = stamps.policy.edit_stamp(md)
+        else:
+            frag = stamps.confirm(False) if is_machine(md) else None
+        if frag is not None:
+            out.append({'id': sid, 'metadata': metadata_ops(frag)})
+    return out
 
 
 def _retyped_segments(raw, project, before: Dict[str, tuple], stamps: Optional[Stamps]) -> List[Dict[str, Any]]:

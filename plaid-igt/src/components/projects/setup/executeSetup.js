@@ -271,7 +271,7 @@ async function executeProjectSetupImpl({
       // remembering at each call site. Written whenever it is missing, so a
       // run that stopped between the two config writes is put right rather
       // than leaving the layer without it for good. The word layer another
-      // app made splits a word at a typed space, as one made here does.
+      // app made follows the spaces in the text, as one made here does.
       if (!preservesOnSplit(layer)) await declarePreserveOnSplit(client, layer.id);
       if (role === ROLES.WORD && !splitsOnSpace(layer)) await declareSplitOnSpace(client, layer.id);
       return layer.id;

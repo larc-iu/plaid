@@ -19,7 +19,7 @@ from plaid_agent.core.job import notice, run_job
 from plaid_agent.igt import jobapply
 from plaid_agent.igt import plan as igt_plan
 from plaid_agent.igt.project import load_project
-from plaid_agent.igt.retyped import planned_words, retype_effects
+from plaid_agent.igt.retyped import planned_words, retype_effects, words_once_retyped
 
 J = 'JCP'
 
@@ -112,6 +112,21 @@ def test_a_respelled_word_is_a_changed_token():
     body = 'ka ta .'
     words, tokens = _sentence(body)
     assert retype_effects(project, body, words, 0, body, 'ka tax .', tokens, None) == (0, 1)
+
+
+def test_a_retype_that_moves_a_space_joins_no_words():
+    """The letters the space crosses go to the word they now touch, so both
+    words keep what is on them, where a space deleted makes them one."""
+    project = SimpleNamespace(split_on_space=True, ignored_cfg=None, tokenize_new_text=False)
+
+    def joined(body, new):
+        words, tokens = _sentence(body)
+        left, _ = words_once_retyped(project, body, words, 0, body, new, tokens)
+        return [[w['word_id'], *w['joined']] for w in left if w.get('joined')]
+
+    assert joined("n't x", "n 'tx") == []
+    assert joined('itr aem', 'i traem') == []
+    assert joined("n't x", "n'tx") == [['w0', 'w1']]
 
 
 @pytest.mark.parametrize('op,effects', [

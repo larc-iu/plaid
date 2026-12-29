@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 
 import { ConlluDocument } from '../src/domain/ConlluDocument.js';
 import { rawDocFromConllu } from './helpers/rawDoc.js';
+import { otherJoinLoss } from '../src/domain/otherLoss.js';
 import { withOps } from './helpers/stubClient.js';
 
 const INPUT = [
@@ -257,4 +258,11 @@ test('clearing the tokens takes the other layers under them at once, links inclu
   assert.deepEqual(ids(other.tokens), []);
   assert.deepEqual(ids(other.vocabs[0].vocabLinks), []);
   assert.equal(await pending, true);
+});
+
+test('joining two tokens counts what lies under both, and none of their own spans', () => {
+  const { doc, she, came } = open();
+  // Three glosses and the relation between two of them, two links. The word
+  // gloss moves to the joined token.
+  assert.deepEqual(otherJoinLoss(doc.layerInfo, [[she, came]]), { annotations: 4, links: 2 });
 });

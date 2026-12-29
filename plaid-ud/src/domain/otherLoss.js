@@ -8,6 +8,7 @@
 // nothing itself.
 import { PROVENANCE_KEYS } from '../../../plaid-client-js/src/provenance.js';
 import { countDeleteLoss } from '../../../plaid-ui/src/domain/annotationLoss.js';
+import { surplusLinks } from '../../../plaid-ui/src/domain/wordJoins.js';
 
 // A token's own content counts as an annotation, as Clear tokens counts it: a
 // morpheme's form, an orthography line, a sentence's note (REV-N5-APPS R5).
@@ -21,14 +22,40 @@ const contentOf = (layerInfo) => {
     );
 };
 
+const linksOn = (layer) => (layer?.vocabs || []).flatMap((v) => v.vocabLinks || []);
+
+/**
+ * What joining each group of word tokens in `joined` into one takes beyond
+ * this editor's own layers: what lies under them (`otherDeleteLoss`), the
+ * content of every token but the first, which alone keeps its own, and the
+ * vocabulary links one token cannot hold. `{ annotations, links }`.
+ */
+export const otherJoinLoss = (layerInfo, joined) => {
+  const ids = new Set(joined.flat().map((tok) => tok.id));
+  const loss = otherDeleteLoss(layerInfo, ids, ids);
+  const hasContent = contentOf(layerInfo);
+  const links = linksOn(layerInfo?.wordTokenLayer);
+  return joined.reduce(
+    (sum, group) => ({
+      annotations:
+        sum.annotations +
+        group.slice(1).filter((tok) => hasContent(tok, layerInfo.wordTokenLayer.id)).length,
+      links: sum.links + surplusLinks(links, group),
+    }),
+    { annotations: loss.annotations, links: loss.links },
+  );
+};
+
 /**
  * What deleting the tokens `ids` takes on the other layers:
  * `{ annotations, links, shortened, relationIds }`, `shortened` being the
- * annotations and links only cut down to the tokens they keep.
+ * annotations and links only cut down to the tokens they keep. With `under`,
+ * a set of ids, those of `ids` stay and lose only what lies under them.
  */
-export const otherDeleteLoss = (layerInfo, ids) => {
+export const otherDeleteLoss = (layerInfo, ids, under = false) => {
   const own = layerInfo?.morphemeTokenLayer ? [layerInfo.morphemeTokenLayer.id] : [];
   const loss = countDeleteLoss(layerInfo?.textLayer?.tokenLayers || [], ids, {
+    under,
     skip: own,
     content: contentOf(layerInfo),
   });

@@ -16,6 +16,7 @@ in both orders, with what to do instead.
 
 Which words the retype leaves is the server's plain rule (a word keeps its
 token while a letter of it is left, typed text against a word's edge joins it,
+two words whose space goes and that touch afterwards become the first of them,
 and "Tokenize new text" makes the words of the text typed between). The
 numbering read here follows that rule for the edits the executor sends
 (``plan._region_gaps``), and the executor checks it against the words the
@@ -27,7 +28,7 @@ from difflib import SequenceMatcher
 from types import SimpleNamespace
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from plaid_client.workflows.igt.ignored import is_token_ignored
+from plaid_client.workflows.igt.ignored import is_ignorable_char, is_token_ignored
 from plaid_client.workflows.igt.word_breaks import is_js_space, is_kept_out
 
 from ..core.bidi import qv
@@ -263,13 +264,80 @@ def retype_effects(project, body: str, words, begin: int, old: str, text: str, e
     return max(0, new - kept), changed
 
 
+def _joined(project, body: str, words, text: str, found: List[list], kept) -> List[list]:
+    """``found`` (``[lo, hi, word id]`` in ``text``, the words the sentence
+    had, in order, ``kept`` the places in ``text`` of the characters it had)
+    with each run of words the retype joins as one, on a word layer that
+    splits on space (core's ``join-parted-words``): two words with whitespace
+    between them in ``body`` that touch in ``text`` are one word under the
+    first one's id, and the ids of the others follow it. A word that is only
+    punctuation, or one the project ignores, joins none, and neither does a
+    word a typed space parts that keeps a part of its own: a neighbour takes
+    the letters of the part it touches (core's ``split-spaced-words``)."""
+    if not project.split_on_space:
+        return [f + [[]] for f in found]
+    cfg = project.ignored_cfg
+    listed = cfg.get('blacklist') or [] if isinstance(cfg, dict) and cfg.get('type') == 'blacklist' else None
+
+    def apart(lo: int, hi: int) -> bool:
+        said = text[lo:hi]
+        return is_token_ignored(said, cfg) or all(
+            is_ignorable_char(c, cfg) and (listed is None or c in listed) for c in said)
+
+    def letters(part) -> int:
+        return sum(1 for i in range(part[0], part[1]) if i in kept and not is_js_space(text[i]))
+
+    by_id = {w.id: w for w in words}
+    runs: List[list] = []
+    parts_of: Dict[str, list] = {}
+    for lo, hi, wid in found:
+        parts = [p for p in _parts(text, lo, hi, kept) if letters(p)] or [(lo, hi)]
+        parts_of[wid] = parts
+        for lo_, hi_ in parts:
+            last = runs[-1][-1] if runs else None
+            if (last is not None and last[1] == lo_ and last[2] != wid
+                    and not apart(last[0], last[1]) and not apart(lo_, hi_)
+                    and any(is_js_space(c) for c in body[by_id[last[2]].end:by_id[wid].begin])):
+                runs[-1].append((lo_, hi_, wid))
+            else:
+                runs.append([(lo_, hi_, wid)])
+    given = {p[:2] for run in runs if len(run) > 1 for p in run}
+    home = {}
+    for wid, parts in parts_of.items():
+        most = max(parts, key=letters)
+        others = [p for p in parts if p not in given and not apart(*p)]
+        home[wid] = max(others, key=letters) if most in given and others else most
+    out = []
+    for run in runs:
+        ids = [wid for lo, hi, wid in run if home[wid] == (lo, hi)]
+        if ids:
+            out.append([run[0][0], run[-1][1], ids[0], ids[1:]])
+    return out
+
+
+def _parts(text: str, lo: int, hi: int, kept) -> List[Tuple[int, int]]:
+    """``text[lo:hi]``, a word, cut at each stretch of whitespace holding some
+    the retype typed (outside ``kept``)."""
+    out, start, i = [], lo, lo
+    while i < hi:
+        j = i
+        while j < hi and is_js_space(text[j]):
+            j += 1
+        if any(x not in kept for x in range(i, j)):
+            out.append((start, i))
+            start = j
+        i = max(j, i + 1)
+    return out + [(start, hi)]
+
+
 def planned_words(project, body: str, words, begin: int, old: str, text: str,
                   extents=()) -> Optional[List[Dict[str, Any]]]:
     """The words a sentence holds once ``old`` (its text, at ``begin`` in
     ``body``) is retyped as ``text``, in order, as a read numbers them (the
     ignored tokens left out): ``{surface, word_id}``, ``word_id`` the id of
     the word of ``words`` (the sentence's words as read) it is, None for a
-    word "Tokenize new text" makes. None when they cannot be numbered here:
+    word "Tokenize new text" makes, and ``joined``, on a word the retype joins
+    others into, their ids (:func:`_joined`). None when they cannot be numbered here:
     the new text is several sentences, or a space typed inside a word.
     ``extents`` are the word layer's tokens as ``(begin, end)``, punctuation
     tokens too, which core's trim reads.
@@ -281,8 +349,17 @@ def planned_words(project, body: str, words, begin: int, old: str, text: str,
     character its layer keeps out of words. The rest of the text typed is cut
     into words at whitespace and those characters, each made a word when it
     holds a typed letter and is not a token the project ignores."""
-    if len(split_sentences(text)) > 1:
-        return None
+    words_left, numbered = words_once_retyped(project, body, words, begin, old, text, extents)
+    return words_left if numbered and len(split_sentences(text)) <= 1 else None
+
+
+def words_once_retyped(project, body: str, words, begin: int, old: str, text: str,
+                       extents=()) -> Tuple[List[Dict[str, Any]], bool]:
+    """The words :func:`planned_words` lists, and whether they can be
+    numbered: not where whitespace stands inside a word that stays. New text
+    of several sentences is read the same, which the card says the joined words
+    of."""
+    numbered = True
     cfg = project.ignored_cfg
     gaps = trimmed(body, word_gaps(old, text, begin, cfg), extents or [(w.begin, w.end) for w in words])
     to_new: Dict[int, int] = {}
@@ -310,13 +387,14 @@ def planned_words(project, body: str, words, begin: int, old: str, text: str,
             continue  # every letter of it goes: the word goes
         lo, hi = min(at), max(at) + 1
         if any(is_js_space(c) for c in text[lo:hi]):
-            return None
+            numbered = False
         while hi < len(text) and hi not in taken and joins(hi):
             hi += 1
         while lo > 0 and lo - 1 not in taken and joins(lo - 1):
             lo -= 1
         taken.update(range(lo, hi))
         found.append([lo, hi, w.id])
+    found = _joined(project, body, words, text, found, kept)
     if project.tokenize_new_text:
         j = 0
         while j < len(text):
@@ -327,11 +405,11 @@ def planned_words(project, body: str, words, begin: int, old: str, text: str,
             while k < len(text) and k not in taken and not is_js_space(text[k]) and not is_kept_out(text[k], cfg):
                 k += 1
             if any(x not in kept for x in range(j, k)) and not is_token_ignored(text[j:k], cfg):
-                found.append([j, k, None])
+                found.append([j, k, None, []])
             j = k
-    found.sort()
-    return [{'surface': text[lo:hi], 'word_id': wid} for lo, hi, wid in found
-            if not is_token_ignored(text[lo:hi], cfg)]
+    found.sort(key=lambda f: f[:2])
+    return [{'surface': text[lo:hi], 'word_id': wid, **({'joined': joined} if joined else {})}
+            for lo, hi, wid, joined in found if not is_token_ignored(text[lo:hi], cfg)], numbered
 
 
 #: What a word no reference names exactly can do instead, worded for a

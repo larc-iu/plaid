@@ -283,3 +283,22 @@ describe('a token the edit made', () => {
     });
   });
 });
+
+// Words a save joined: the word takes the provenance of whichever most needs
+// review, and so does a value the rule joined on it.
+describe('a row whose metadata the edit wrote', () => {
+  const answer = (extra) => ({
+    body: 'the bigdog ran',
+    digest: 'd1',
+    reshape: { tokens: [{ id: 'w2', begin: 4, end: 10, ...extra }] },
+  });
+  const word = (doc) =>
+    doc.textLayers[0].tokenLayers.find((l) => l.id === 'words').tokens.find((t) => t.id === 'w2');
+
+  it('takes it, and keeps its own when the answer names none', () => {
+    const prov = { prov: 'inferred' };
+    expect(word(applyReshape(read(), 'text', answer({ metadata: prov }))).metadata).toEqual(prov);
+    const before = word(read()).metadata;
+    expect(word(applyReshape(read(), 'text', answer({}))).metadata).toEqual(before);
+  });
+});

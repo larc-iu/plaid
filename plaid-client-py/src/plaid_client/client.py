@@ -983,9 +983,11 @@ class TextsResource(_MetadataMethods, _Resource):
         left). Only their net change counts: an insert or a delete stays where
         it was made, and a stretch deleted and typed over is a delete and an
         insert at the same place, so a word all of whose letters it replaces
-        is deleted. The answer is the text with its new ``digest`` and
-        ``reshape`` (the tokens moved, the spans and vocab links trimmed, the
-        rows deleted). See ``compose_text_edits`` and ``gaps_to_ops``.
+        is deleted. On a word layer that sets ``splitOnSpace``, a space typed
+        inside a word splits it and two words whose space is deleted are
+        joined, as a merge of them joins them. The answer is the text with its
+        new ``digest`` and ``reshape`` (the tokens moved, the spans and vocab
+        links trimmed or moved, the metadata written, the rows deleted). See ``compose_text_edits`` and ``gaps_to_ops``.
 
         Args:
             text_id: The text ID

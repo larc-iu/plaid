@@ -26,6 +26,7 @@
             [plaid.sql.crud :as crud]
             [plaid.sql.operation :refer [submit-operation!]]
             [plaid.sql.metadata :as metadata]
+            [plaid.sql.provenance :as provenance]
             [plaid.sql.span :as span]
             [clojure.string]
             [plaid.sql.constraints.token :as tc]
@@ -893,6 +894,36 @@
 ;; Merge-tokens (combine two adjacent/overlapping tokens into one)
 ;; ============================================================
 
+(defn- hand-over!
+  "The part of a merge every merge of tokens shares: each span and
+  vocabulary link that names token `gone-id` names `into-id` instead, once.
+  Behind the merge route (`merge-tokens`) and a text save that joins words
+  (`join-words!`)."
+  [tx into-id gone-id]
+  (reparent-junction! tx :spans into-id gone-id)
+  (reparent-junction! tx :vocab_links into-id gone-id))
+
+(defn join-words!
+  "Merge the words `gone`, in order, into the word `into`, as `merge-tokens`
+  does, for a text save that joined them (see `plaid.algos.text`, `:joins`)
+  and sets the extent of `into` itself. What refers to them goes onto it, and
+  they alone are deleted: the tokens of the layers under them stay, for the
+  layer rules to settle. Give it
+  the provenance of whichever of them most needs review (see
+  `plaid.sql.provenance/surviving`), so machine work nobody checked is not
+  absorbed into a person's word. Its other metadata stays. A save is no
+  review of a word, so it confirms nothing."
+  [tx {:keys [into gone]}]
+  (let [metadata-of (memoize #(metadata/get-metadata tx "token" %))
+        prov (some-> (provenance/surviving metadata-of (cons into gone)) metadata-of
+                     (select-keys provenance/provenance-keys))
+        own (metadata-of into)]
+    (run! #(hand-over! tx into %) gone)
+    (multi-delete! tx (vec gone))
+    (when (and prov (not= prov (select-keys own provenance/provenance-keys)))
+      (metadata/replace-metadata! tx "token" into
+                                  (clojure.core/merge (apply dissoc own provenance/provenance-keys) prov)))))
+
 (defn merge-tokens
   "Merge two tokens in the same (layer, document) into one. The
   surviving token is the one with the smaller :begin (left); its
@@ -951,10 +982,7 @@
                      :records [(assoc left-light
                                       :token/begin merged-begin
                                       :token/end merged-end)]})
-       ;; Reparent spans referencing the right token onto the left.
-       (reparent-junction! tx :spans (:id left) (:id right))
-       ;; Same for vocab_links.
-       (reparent-junction! tx :vocab_links (:id left) (:id right))
+       (hand-over! tx (:id left) (:id right))
        ;; Grow the left token to the union extent.
        (crud/update-by-id! tx :tokens (:id left)
                            {:begin merged-begin :end_ merged-end})

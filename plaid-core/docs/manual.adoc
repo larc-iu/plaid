@@ -488,6 +488,7 @@ PATCH /texts/9cfafcc6
 ----
 
 The answer carries the new `digest` and a `reshape`, which lists the tokens whose extent changed and the ids of everything the change deleted.
+A token or span whose metadata the save wrote, such as a joined word, is listed with its new `metadata`.
 An editor can update its own copy of the document from it instead of reading the document again.
 
 ==== Words
@@ -497,7 +498,20 @@ Tokens follow the text by fixed rules, the same for every save:
 * Letters typed inside a word or at its end become part of the word.
 * A word is deleted, with its annotations, when all of its letters are.
 * Punctuation typed against a word stays out of it, and a word made only of punctuation takes no text typed against it.
-* A space typed inside a word does not split it, unless the word layer's config sets `splitOnSpace` to `true` in the `plaid` namespace.
+* A space typed inside a word does not split it, and a space deleted between two words does not join them, unless the word layer's config sets `splitOnSpace` to `true` in the `plaid` namespace.
+
+With `splitOnSpace`, words follow the spaces in the text:
+
+* A space typed inside a word splits it into two words.
+* Two words with whitespace between them before a save that touch after it are one word. In `im er da`, deleting the first space gives the words `imer` and `da`. The same holds when letters beside the space are deleted, or typed in its place, and for any number of words that come to touch.
+* A space moved from one side of some letters to the other moves those letters from one word to the next. In `itr aem` typed as `i traem`, the word `itr` is now `i` and `aem` is now `traem`, and nothing on either is deleted.
+* Words that touched before the save stay as they are.
+* A word made only of punctuation, or one the layer's `ignoredTokens` rule ignores, is not joined to another, and neither are words of two sentences.
+
+A joined word is the first of its words, over the text of them all, and it keeps what a merge of the tokens would keep (see <<Tokens>>).
+The others are deleted, and the spans and vocabulary links on them move to the joined word.
+The constraints of the layers then apply, so an app whose morphemes must match their word loses those of both words.
+The joined word takes the provenance of whichever of its words most needs review.
 
 Tokens under a word, such as morphemes, follow the same rules, and are deleted when none of their letters is left.
 
@@ -1443,6 +1457,8 @@ When a merge joins two values of a layer that holds one span per token, the join
 That is unverified machine work first, then contributed work, then any value that carries a mark.
 `provProb` is dropped when the joined value differs from that input's value.
 A contributor's merge then marks the joined value contributed, as any edit of theirs does.
+
+Words that a text save joins (see <<Words>>) and their values take their marks the same way, but a save confirms nothing.
 
 Changing the words of a time-aligned segment changes the segment's value, wherever the words are typed or respelled.
 A verifier who retypes or respells a machine segment's words in Plaid IGT makes the segment their own, as the same edit on the Media tab does, and a contributor's edit marks it contributed.

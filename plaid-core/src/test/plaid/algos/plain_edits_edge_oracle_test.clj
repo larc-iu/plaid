@@ -147,7 +147,22 @@
   words that began or ended with it begins or ends where it does, and
   nothing else differs. A row (a token of a layer that forbids overlap
   beside the words) is where it is without `splitOnSpace`: it keeps every
-  old letter it held. `gaps` are the change as the server takes it."
+  old letter it held.
+
+  And a word joins the word before it (Luke, 2026-12-29) when, with every
+  word where the above puts it, the two touch, the old text had whitespace
+  between them, one old sentence held them both and neither is punctuation
+  alone. The words of such a run are one word over them all: the first that
+  was a word before, the others merged into it (`:joins`), or a new word when
+  none was. What is under them stays where the above puts it.
+
+  A part of a split word in such a run is letters given to its neighbour: the
+  word goes on the largest of its other parts that is not punctuation alone,
+  when it has one, no token is made under the part, and it is none of the
+  parts a layer deals its tokens to. A run with one word that was there
+  before is that word grown, with the tokens beside the sentences and rows
+  that began or ended with it, but on a layer with a token on those letters.
+  `gaps` are the change as the server takes it."
   [^String old tokens gaps plain split dealt]
   (let [o (cps old)
         nw (cps (:text/body (:text plain)))
@@ -170,25 +185,25 @@
                            (gap-fill (into (filterv #(= :s (:token/layer %)) (:tokens split))
                                            (map-indexed #(assoc %2 :token/id [::head %1]) (:heads split)))
                                      (alength nw)))
-        moved (into {}
-                    (keep (fn [{:token/keys [id layer begin end]}]
-                            (when-let [t (and (= :w layer) (p id))]
-                              (let [pb (:token/begin t) pe (:token/end t)
-                                    runs (->> (range pb pe) (partition-by #(ws? (aget nw %)))
-                                              (filter #(ws? (aget nw (first %)))))
-                                    cuts (filter (fn [r] (some #(aget typed %) r)) runs)]
-                                (when (seq cuts)
-                                  (let [pieces (map vector (cons pb (map #(inc (last %)) cuts)) (concat (map first cuts) [pe]))
-                                        own (set (keep #(let [x (aget newpos %)] (when (and (>= x 0) (not (ws? (aget o %)))) x))
-                                                       (range begin end)))
-                                        score (fn [[x y]] (count (filter own (range x y))))
-                                        best (reduce max (map score pieces))]
-                                    [[begin end] (first (filter #(= best (score %)) pieces))]))))))
-                    tokens)
+        most (into {}
+                   (keep (fn [{:token/keys [id layer begin end]}]
+                           (when-let [t (and (= :w layer) (p id))]
+                             (let [pb (:token/begin t) pe (:token/end t)
+                                   runs (->> (range pb pe) (partition-by #(ws? (aget nw %)))
+                                             (filter #(ws? (aget nw (first %)))))
+                                   cuts (filter (fn [r] (some #(aget typed %) r)) runs)]
+                               (when (seq cuts)
+                                 (let [pieces (map vector (cons pb (map #(inc (last %)) cuts)) (concat (map first cuts) [pe]))
+                                       own (set (keep #(let [x (aget newpos %)] (when (and (>= x 0) (not (ws? (aget o %)))) x))
+                                                      (range begin end)))
+                                       score (fn [[x y]] (count (filter own (range x y))))
+                                       best (reduce max (map score pieces))]
+                                   [[begin end] (first (filter #(= best (score %)) pieces))]))))))
+                   tokens)
         ;; every part of each split word (Q2-UD-POLISH-2: each is a word)
         pieces-of (into {}
                         (keep (fn [{:token/keys [id layer begin end]}]
-                                (when (moved [begin end])
+                                (when (most [begin end])
                                   (let [t (p id) pb (:token/begin t) pe (:token/end t)
                                         runs (->> (range pb pe) (partition-by #(ws? (aget nw %)))
                                                   (filter #(ws? (aget nw (first %)))))
@@ -199,8 +214,42 @@
                                     ;; a part holding none of its letters is text
                                     ;; typed apart from it
                                     [[begin end] (vec (or (not-empty (filter (fn [[x y]] (some own (range x y))) all))
-                                                          [(moved [begin end])]))]))))
+                                                          [(most [begin end])]))]))))
                         (filter #(= :w (:token/layer %)) tokens))
+        ;; every word, each part of a split one alone, in the order of the new
+        ;; text, in runs that are one word
+        spelled (fn [[b e]] (map #(aget nw %) (range b e)))
+        one-word? (fn [x y]
+                    (let [[_ x-old-end] (:was x) [y-old-begin _] (:was y)]
+                      (and (= (second (:at x)) (first (:at y)))
+                           (some #(ws? (aget o %)) (range x-old-end y-old-begin))
+                           (not-any? #(every? punct? (spelled (:at %))) [x y])
+                           (some (fn [s] (<= (:token/begin s) (first (:was x)) y-old-begin (dec (:token/end s))))
+                                 (filter #(= :s (:token/layer %)) tokens)))))
+        word-runs (->> (for [{:token/keys [id layer begin end]} tokens
+                             :let [t (p id)]
+                             :when (and (= :w layer) t (< begin end))
+                             piece (or (pieces-of [begin end]) [[(:token/begin t) (:token/end t)]])]
+                         {:at piece :was [begin end] :word id})
+                       (sort-by :at)
+                       (reduce (fn [rs x] (if (and (seq rs) (one-word? (peek (peek rs)) x))
+                                            (conj (pop rs) (conj (peek rs) x))
+                                            (conj rs [x])))
+                               [])
+                       (filter next))
+        given (into #{} (mapcat #(map :at %)) word-runs)
+        own-of (fn [begin end] (set (keep #(let [x (aget newpos %)] (when (and (>= x 0) (not (ws? (aget o %)))) x))
+                                          (range begin end))))
+        ;; the part each split word stays on
+        moved (into {}
+                    (map (fn [[[b e :as w] home]]
+                           (let [own (own-of b e)
+                                 left (remove #(or (given %) (every? punct? (spelled %))) (pieces-of w))]
+                             [w (if (and (given home) (seq left))
+                                  (first (sort-by (fn [[x y]] [(- (count (filter own (range x y)))) x]) left))
+                                  home)])))
+                    most)
+        runs (map (fn [r] (mapv (fn [{:keys [at was word] :as x}] (assoc x :id (when (= at (moved was at)) word))) r)) word-runs)
         ;; the tokens under a split word as long as it, by word and layer: as
         ;; many of a layer as parts go one to each part, in order
         child? #{:m :x}
@@ -208,13 +257,13 @@
                         (filter #(and (child? (:token/layer %)) (p (:token/id %))
                                       (pieces-of [(:token/begin %) (:token/end %)]))
                                 tokens))
-        shared (into {} (mapcat (fn [[[w l] ts]] (when (and (dealt l) (= (count ts) (count (pieces-of w))))
-                                                   (map vector (map :token/id ts) (pieces-of w))))
+        shared (into {} (mapcat (fn [[[w l] ts]]
+                                  (let [ps (remove #(and (given %) (not= % (moved w))) (pieces-of w))]
+                                    (when (and (dealt l) (= (count ts) (count ps)))
+                                      (map vector (map :token/id ts) ps))))
                                 under))
         ;; a token under a split word, shorter than it: id -> [home others]
         ;; (each cut to its part), by where it stands
-        own-of (fn [begin end] (set (keep #(let [x (aget newpos %)] (when (and (>= x 0) (not (ws? (aget o %)))) x))
-                                          (range begin end))))
         under-placed (into {}
                            (keep (fn [{:token/keys [id layer begin end]}]
                                    (when-let [t (and (child? layer) (p id))]
@@ -229,72 +278,113 @@
                                          [id [home (remove #(= % home) reach) layer]])))))
                            tokens)
         ;; one new token per token reaching over a cut
+        run-extent (fn [r] [(first (:at (first r))) (second (:at (peek r)))])
+        joined (into {} (mapcat (fn [r]
+                                  (when-let [ids (seq (keep :id r))]
+                                    (cons [(first ids) (run-extent r)] (map #(vector % nil) (rest ids))))))
+                     runs)
+        want-joins (set (keep (fn [r] (when-let [ids (next (keep :id r))]
+                                        {:into (first (keep :id r)) :gone (vec ids)}))
+                              runs))
+        in-run (into #{} (mapcat #(map :at %)) runs)
         want-made (sort (concat
+                         (for [r runs :when (not-any? :id r)] (into [:w] (run-extent r)))
                          (mapcat (fn [[w ps]]
-                                   (for [piece ps :when (not= piece (moved w))
+                                   (for [piece ps :when (not (or (= piece (moved w)) (in-run piece)))
                                          l (cons :w (keep (fn [[[w2 l] ts]] (when (and (= w2 w) (not (shared (:token/id (first ts))))) l)) under))]
                                      [l (first piece) (second piece)]))
                                  pieces-of)
                           ;; and the pieces of those shorter than it on the
                           ;; parts they reach
                          (for [[_ [_ others l]] under-placed [b e] others] [l b e])))
+        ;; the tokens at the edges of a word that took letters, on them too
+        grown (fn [wants]
+                (let [free? (fn [l x y] (not-any? (fn [[_ {:token/keys [layer begin end]}]] (and (= l layer) (< begin y) (< x end))) wants))
+                      edges (for [r runs
+                                  :let [at (when (= 1 (count (keep :id r))) (:at (first (filter :id r))))]
+                                  :when at]
+                              [at (run-extent r)])]
+                  (for [[id {:token/keys [layer begin end] :as want} got] wants
+                        :let [b (some (fn [[[x _] [x2 _]]] (when (and (= x begin) (< x2 x)) x2)) edges)
+                              e (some (fn [[[_ y] [_ y2]]] (when (and (= y end) (< y y2)) y2)) edges)]]
+                    [id
+                     (if (or (nil? want) (#{:w :s :a :ss :rw} layer))
+                       want
+                       (cond-> want
+                         (and b (free? layer b begin)) (assoc :token/begin b)
+                         (and e (free? layer end e)) (assoc :token/end e)))
+                     got])))
         out (transient [])]
     (when (not= want-made (sort (map (juxt :token/layer :token/begin :token/end) (:made split))))
       (conj! out (str "made " (pr-str (:made split)) ", want " (pr-str want-made))))
+    (when (not= want-joins (set (:joins split)))
+      (conj! out (str "joins " (pr-str (:joins split)) ", want " (pr-str want-joins))))
+    (when (some (set (mapcat :gone (:joins split))) (:deleted split)) (conj! out "a merged word is named deleted"))
     (when (not= (:text split) (:text plain)) (conj! out "body"))
-    (doseq [{:token/keys [id layer begin end]} tokens
-            :let [t (p id)
-                  got (q id)
+    (doseq [[id want got]
+            (grown
+             (for [{:token/keys [id layer begin end]} tokens
+                   :let [t (p id)
+                         got (q id)
                   ;; a token over a sentence follows the sentence (REV3)
-                  over (when (and t (#{:a :ss} layer))
-                         (some #(when (and (= :s (:token/layer %)) (= [begin end] (trim-ws o [(:token/begin %) (:token/end %)])))
-                                  (:token/id %))
-                               tokens))
-                  inside (some (fn [[[wb we] ps]] (when (and (<= wb begin) (<= end we) (not (and (= wb begin) (= we end)))) ps)) pieces-of)
-                  want (cond
+                         over (when (and t (#{:a :ss} layer))
+                                (some #(when (and (= :s (:token/layer %)) (= [begin end] (trim-ws o [(:token/begin %) (:token/end %)])))
+                                         (:token/id %))
+                                      tokens))
+                         inside (some (fn [[[wb we] ps]] (when (and (<= wb begin) (<= end we) (not (and (= wb begin) (= we end)))) ps)) pieces-of)
+                         want (cond
                          ;; a head made only on one side moves the first sentence
-                         (and (= :s layer) (not= (:heads plain) (:heads split))) got
+                                (and (= :s layer) (not= (:heads plain) (:heads split))) got
                          ;; and a token typed over with the line: one side
                          ;; begins it before the line's end, the other after
-                         (and t got (not= (:heads plain) (:heads split))
-                              (let [he (:token/end (first (or (:heads plain) (:heads split))))]
-                                (not= (< (:token/begin got) he) (< (:token/begin t) he))))
-                         got
-                         (or (nil? t) (= :s layer)) t
-                         over (let [[b e] (trim-ws nw (sentence-now over))] (assoc t :token/begin b :token/end e))
+                                (and t got (not= (:heads plain) (:heads split))
+                                     (let [he (:token/end (first (or (:heads plain) (:heads split))))]
+                                       (not= (< (:token/begin got) he) (< (:token/begin t) he))))
+                                got
+                                (or (nil? t) (= :s layer)) t
+                                (contains? joined id) (when-let [[b e] (joined id)]
+                                                        (assoc t :token/begin b :token/end e))
+                                over (let [[b e] (trim-ws nw (sentence-now over))] (assoc t :token/begin b :token/end e))
                          ;; a row keeps every old letter it held and the text
                          ;; typed inside it, so a typed space that splits a
                          ;; word moves it nowhere (FX-E-TEXT, REV4-TEXT-2)
-                         (#{:a :ss :rw} layer) t
-                         (shared id) (let [[x y] (shared id)] (assoc t :token/begin x :token/end y))
-                         (moved [begin end]) (let [[x y] (moved [begin end])] (assoc t :token/begin x :token/end y))
-                         (contains? under-placed id) (when-let [[b e] (first (under-placed id))]
-                                                       (assoc t :token/begin b :token/end e))
+                                (#{:a :ss :rw} layer) t
+                                (shared id) (let [[x y] (shared id)] (assoc t :token/begin x :token/end y))
+                                (moved [begin end]) (let [[x y] (moved [begin end])] (assoc t :token/begin x :token/end y))
+                                (contains? under-placed id) (when-let [[b e] (first (under-placed id))]
+                                                              (assoc t :token/begin b :token/end e))
                          ;; to the part holding most of its own letters, the
                          ;; first on a tie
-                         inside (let [in (fn [[x y]] [(max x (:token/begin t)) (min y (:token/end t))])
-                                      own (set (keep #(let [x (aget newpos %)] (when (and (>= x 0) (not (ws? (aget o %)))) x))
-                                                     (range begin end)))
-                                      score (fn [piece] (let [[b e] (in piece)] [(count (filter own (range b e))) (- e b)]))
-                                      best (reduce (fn [a q] (if (pos? (compare (score q) (score a))) q a)) inside)
-                                      [b e] (in best)]
-                                  (when (< b e) (assoc t :token/begin b :token/end e)))
-                         :else (let [b (or (some (fn [[[wb _] [x _]]] (when (= wb begin) x)) moved) (:token/begin t))
-                                     e (or (some (fn [[[_ we] [_ y]]] (when (= we end) y)) moved) (:token/end t))]
-                                 (if (< b e) (assoc t :token/begin b :token/end e) t)))
-                  got (q id)]]
+                                inside (let [in (fn [[x y]] [(max x (:token/begin t)) (min y (:token/end t))])
+                                             own (set (keep #(let [x (aget newpos %)] (when (and (>= x 0) (not (ws? (aget o %)))) x))
+                                                            (range begin end)))
+                                             score (fn [piece] (let [[b e] (in piece)] [(count (filter own (range b e))) (- e b)]))
+                                             best (reduce (fn [a q] (if (pos? (compare (score q) (score a))) q a)) inside)
+                                             [b e] (in best)]
+                                         (when (< b e) (assoc t :token/begin b :token/end e)))
+                                :else (let [b (or (some (fn [[[wb _] [x _]]] (when (= wb begin) x)) moved) (:token/begin t))
+                                            e (or (some (fn [[[_ we] [_ y]]] (when (= we end) y)) moved) (:token/end t))]
+                                        (if (< b e) (assoc t :token/begin b :token/end e) t)))]]
+               [id want got]))]
       (when (not= (some-> want ((juxt :token/begin :token/end))) (some-> got ((juxt :token/begin :token/end))))
         (conj! out (str id " at " (some-> got ((juxt :token/begin :token/end))) ", want " (some-> want ((juxt :token/begin :token/end)))))))
     (persistent! out)))
 
 (deftest a-layer-that-splits-on-space-differs-only-there
   ;; ud (Luke, 2026-09-30): the plain rule, but a word given a space splits
-  ;; and (Q2-UD-POLISH-2) each other part of the word is a word of its own
+  ;; and (Q2-UD-POLISH-2) each other part of the word is a word of its own.
+  ;; And words the save made touch are one word (Luke, 2026-12-29), most of
+  ;; the cases with `:seams`
   (doseq [[layout opts] [[:apps {:carets 3 :spaced 0.4 :child 0.7 :nodes true :glue 0.1}]
                          [:apps-dealt {:carets 3 :spaced 0.4 :child 0.7 :nodes true :glue 0.1}]
+                         [:apps {:carets 4 :seams 0.7 :spaced 0.2 :child 0.7 :nodes true :glue 0.1}]
+                         [:apps-dealt {:carets 4 :seams 0.7 :spaced 0.2 :child 0.7 :glue 0.1 :reach 30}]
+                         [:apps-ignoring {:carets 4 :seams 0.7 :spaced 0.2 :child 0.7 :nodes true :glue 0.1}]
+                         [:script {:carets 4 :seams 0.7 :spaced 0.2 :sub 0.6 :glue 0.1}]
                          ;; a script's words with morphemes inside them
                          [:script {:carets 3 :spaced 0.3 :sub 0.6 :glue 0.1 :typed ["Q" " " "Q R" " Q " "XZ XZ"]}]]]
-    (let [fails (atom [])]
+    (let [fails (atom [])
+          joins (atom 0)]
       (dotimes [seed cases-per-config]
         (let [rng (java.util.Random. (+ seed 5151 (if (#{:apps :apps-dealt} layout) 0 7)))
               {:keys [body tokens]} (gen-doc rng opts)
@@ -315,8 +405,10 @@
                                               (save body new-body tokens layout true)
                                               (first (save-read body new-body tokens layout false))]]]
             (let [ps (split-problems body tokens sgaps plain split (:dealt (roles layout false)))]
+              (swap! joins + (count (:joins split)))
               (when (seq ps) (swap! fails conj {:layout layout :seed seed :reading rname :old body :gaps gaps :problems (take 3 ps)}))))))
-      (testing (str layout)
+      (testing (str layout opts)
+        (when (:seams opts) (is (< 500 @joins)))
         (is (empty? @fails) (str (count @fails) " " (pr-str (take 3 @fails))))))))
 
 ;; ---------------------------------------------------------------- sentence starts by the caret

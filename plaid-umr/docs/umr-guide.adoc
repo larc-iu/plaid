@@ -398,6 +398,7 @@ The text, sentences and words can still be edited in Plaid IGT or Plaid UD after
 Each node follows the words it is anchored to:
 
 * A node on a word split in two stays on the half with more letters, the first half on a tie.
+* When the space between two words is deleted, they become one word, and the nodes on either of them stay on it.
 * A node whose words are deleted stays in its sentence without an anchor.
 
 Sentences can be split and joined too:

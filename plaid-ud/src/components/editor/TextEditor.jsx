@@ -186,26 +186,35 @@ export const TextEditor = () => {
     if (!doc) return;
     if (!textContent.trim() || doc.isSaving) return;
     // A save that deletes tokens, or a sentence with fields, asks first,
-    // naming what goes with them on this editor's layers (R44, R45). One that
-    // only adds text or cuts a token down asks nothing.
+    // naming what goes with them on this editor's layers (R44, R45), and so
+    // does one that joins tokens with anything on them that one token cannot
+    // keep. One that only adds text or cuts a token down asks nothing.
     const words = (doc.layerInfo.wordTokenLayer?.tokens || []).map((tok) => [tok.begin, tok.end]);
     const removed = removedStretches(editLog.log.base, editLog.gaps(), words);
-    const loss = removed.length > 0 ? doc.textDeleteLoss(removed) : null;
-    if (loss?.tokens > 0 || loss?.sentenceFields > 0) {
+    const loss =
+      removed.length > 0
+        ? doc.textDeleteLoss(removed, doc.tokensJoinedBySave(editLog.log.base, editLog.gaps()))
+        : null;
+    const onThem = loss && loss.annotations + loss.relations + loss.links > 0;
+    if (loss?.tokens > 0 || loss?.sentenceFields > 0 || onThem) {
       const what = tokensLost(loss);
       const on = listed([
         loss.annotations > 0 &&
           t('{n, plural, one {# annotation} other {# annotations}}', { n: loss.annotations }),
         loss.relations > 0 &&
           t('{n, plural, one {# relation} other {# relations}}', { n: loss.relations }),
+        loss.links > 0 && lossPhrase({ links: loss.links }),
         loss.sentenceFields > 0 &&
           t('{n, plural, one {# sentence field} other {# sentence fields}}', {
             n: loss.sentenceFields,
           }),
       ]);
+      const deletes = what ? deletesWith(what, on) : t('Deletes {what}.', { what: on });
       const ok = await confirm({
         title: t('Save text?'),
-        description: deletesWith(what, on),
+        description: loss.joined
+          ? `${t('Joins {n} tokens.', { n: loss.joined })} ${deletes}`
+          : deletes,
         confirmLabel: t('Save'),
         destructive: true,
       });

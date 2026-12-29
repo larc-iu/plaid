@@ -17,6 +17,7 @@
 //     it keeps some of them).
 // Deleting a stretch of text deletes every token of every layer that lies
 // within it, and so all of the above for each (countTextDeleteLoss).
+// Words such a delete joins (wordJoins.js) lose what is nested under them.
 // Splitting a token deletes every relation on a layer that declares
 // `same-ancestor` over the split token's layer and whose ends then lie in
 // different halves, an end lying where the smallest begin of its span's
@@ -452,11 +453,12 @@ export const countPartitionLoss = (tokenLayers, layerId, ranges, options = {}) =
  *   in the text as it is before the delete
  * @param {object} [options] as countDeleteLoss, plus `except`: token ids the
  *   caller deletes on purpose and does not count (a segment deleted with its
- *   text)
+ *   text), and `joined`: the ids of the words the save joins (wordJoins.js),
+ *   which stay and lose what is nested under them
  * @returns the same shape as countDeleteLoss
  */
 export const countTextDeleteLoss = (tokenLayers, ranges, options = {}) => {
-  const { except, ...rest } = options;
+  const { except, joined, ...rest } = options;
   const skipIds = new Set(except || []);
   const ids = [];
   for (const tl of tokenLayers || []) {
@@ -468,7 +470,8 @@ export const countTextDeleteLoss = (tokenLayers, ranges, options = {}) => {
       if (inside) ids.push(tk.id);
     }
   }
-  return countDeleteLoss(tokenLayers, ids, rest);
+  const under = new Set(joined || []);
+  return countDeleteLoss(tokenLayers, [...ids, ...under], under.size ? { ...rest, under } : rest);
 };
 
 /**

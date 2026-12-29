@@ -167,7 +167,7 @@ const RESERVED_PROPERTIES = new Set(['documentName', 'lastUsedAnnotationId', 'UR
 const schemaSteps = [
   {
     keys: ['layers.splitOnSpace'],
-    // Setup's word layer splits a word at a typed space, whatever the source had.
+    // Setup's word layer follows the spaces in the text, whatever the source had.
     apply(expected) {
       const wl = layer(expected, 'token:word');
       if (!wl) return;

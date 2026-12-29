@@ -7,7 +7,9 @@ import { getFixture, roleOf } from './fixtureProject.js';
 // stands where it was typed. igt's word, morpheme and alignment layers take an
 // edit plainly (Luke, 2026-09-30): a space typed inside a word leaves one word
 // holding the space with its morphemes and glosses, letters typed at a word's
-// end join it, and Backspace over a space keeps both words. Two tabs editing
+// end join it, and Backspace over a space keeps both words, since the word
+// layer of this project does not set splitOnSpace (words-joined.spec.js has
+// one that does). Two tabs editing
 // different passages both land, and the same passage is refused for the
 // second with its draft kept. After each save the screen shows what a reload
 // shows. Throwaway documents in "E2E IGT Fixture".

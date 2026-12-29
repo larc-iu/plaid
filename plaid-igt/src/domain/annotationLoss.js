@@ -15,6 +15,7 @@ import {
   countPartitionLoss,
   holdsPersonsWork,
 } from '@ui/domain/annotationLoss.js';
+import { joinsOnSave, surplusLinks } from '@ui/domain/wordJoins.js';
 import { isOrthographyKey } from './igtConfig.js';
 
 const ZERO = () => ({ annotations: 0, links: 0, shortened: { annotations: 0, links: 0 } });
@@ -133,19 +134,55 @@ export const countSubWordAnnotationLoss = (layerInfo, vocabularies, words) => {
       content: holdsPersonsWork,
     }),
   );
-  const [, ...merged] = [...list].sort((a, b) => a.begin - b.begin);
+  const own = mergedWordLoss(vocabularies, list);
+  return {
+    ...loss,
+    annotations: loss.annotations + own.annotations,
+    links: loss.links + own.links,
+  };
+};
+
+/**
+ * What merging `words` into one loses of the words' own, whatever lies under
+ * them: the orthography values of every word but the first and every
+ * vocabulary link on them alone past the first (see countSubWordAnnotationLoss).
+ *
+ * @returns {{annotations: number, links: number}}
+ */
+const mergedWordLoss = (vocabularies, words) => {
+  const [, ...merged] = [...words].sort((a, b) => a.begin - b.begin);
   const spellings = merged.flatMap((w) =>
     Object.entries(w.metadata || {}).filter(([key, value]) => isOrthographyKey(key) && value),
   );
-  const onWords = linksOf(vocabularies).filter(
-    (l) => l.tokens?.length && l.tokens.every((id) => stay.has(id)),
-  );
-  return {
-    ...loss,
-    annotations: loss.annotations + spellings.length,
-    links: loss.links + Math.max(0, onWords.length - 1),
-  };
+  return { annotations: spellings.length, links: surplusLinks(linksOf(vocabularies), words) };
 };
+
+/**
+ * The words a save of `gaps` over the document's text joins (plaid-ui
+ * wordJoins.js), as groups of word tokens, each one word after it.
+ */
+export const wordsJoinedBySave = (layerInfo, body, gaps) =>
+  joinsOnSave(body, gaps, {
+    tokenLayers: tokenLayersOf(layerInfo),
+    wordLayer: layerInfo?.primaryTokenLayer,
+    sentenceLayer: layerInfo?.sentenceTokenLayer,
+  });
+
+/**
+ * `loss` (a count that took the words of `groups` as joined) with what each
+ * group loses of its words' own added (mergedWordLoss).
+ */
+export const withJoinedWordLoss = (loss, vocabularies, groups) =>
+  groups
+    .map((words) => mergedWordLoss(vocabularies, words))
+    .reduce(
+      (sum, own) => ({
+        ...sum,
+        annotations: sum.annotations + own.annotations,
+        links: sum.links + own.links,
+      }),
+      loss,
+    );
 
 /**
  * Count the annotation loss a SPLIT of `word` causes. The split deletes the

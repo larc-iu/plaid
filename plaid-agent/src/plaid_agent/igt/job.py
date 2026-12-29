@@ -1161,7 +1161,7 @@ def text_removes(op: Dict[str, Any], doc) -> Tuple[List[Sentence], List[Word], L
     """What a text op takes away in ``doc``, as :func:`removes_people` counts
     it: the sentences it removes, the words it removes (a deleted sentence's
     with it), and the words whose morpheme analyses it deletes (a split or a
-    merge of words)."""
+    merge of words, or a retype that joins words)."""
     kind = op.get('kind')
     sentences = {s.id: s for s in doc.sentences}
     words = {w.id: w for s in doc.sentences for w in s.words}
@@ -1178,6 +1178,8 @@ def text_removes(op: Dict[str, Any], doc) -> Tuple[List[Sentence], List[Word], L
     elif kind == 'edit_text' and op.get('sentence_id') in sentences and op.get('planned_words') is not None:
         kept = {p.get('word_id') for p in op['planned_words']}
         gone_words = [w.id for w in sentences[op['sentence_id']].words if w.id not in kept]
+        # A word the retype joins others into, as a merge.
+        analysed = [p.get('word_id') for p in op['planned_words'] if p.get('joined')]
     gone = [sentences[sid] for sid in gone_sentences if sid in sentences]
     if kind == 'delete_sentence':
         gone_words += [w.id for s in gone for w in s.words]

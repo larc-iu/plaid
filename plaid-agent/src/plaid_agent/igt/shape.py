@@ -27,7 +27,8 @@ from .project import (Link, Morpheme, Sentence, Span, Word, plain_ref, planned_w
                       split_sentences, word_ref)
 from .retyped import (NO_EXACT_LISTED, PLANNED, gone_words, held_by, later, listing, note_listing, other_listings,
                       planned_words, reaches, refuse_cut_listed_otherwise, refuse_retype_under_rule, renumbered,
-                      renumbered_cut, resolve_in, restage_on_retype, retype_effects, retype_of, trimmed, word_gaps)
+                      renumbered_cut, resolve_in, restage_on_retype, retype_effects, retype_of, trimmed, word_gaps,
+                      words_once_retyped)
 from .tools import (reshape_guards, refuse_comment_and_text_edit, refuse_shape_and_analysis,
                     refuse_shape_and_respell, refuse_text_in_deleted_sentence)
 from .workspace import Workspace, _need, _refs
@@ -326,6 +327,34 @@ def _shown_links_dropped(words) -> str:
            f'go{"es" if len(links) == 1 else ""})'
 
 
+def _merge_note(ws: Workspace, doc, words: List[Word], held, spans, links, collapsed) -> str:
+    """What becoming one word does to what is on ``words``, for the card, by a
+    merge or by a retype that joins them. ``held`` the words as the plan leaves
+    them, ``spans`` :func:`_joined_spans` and ``links`` :func:`_kept_link` of
+    them, ``collapsed`` :func:`_collapsed_mwes`."""
+    analysed = sum(1 for w in words if len(w.morphemes) > 1 or any(m.fields or m.link for m in w.morphemes))
+    note = ''
+    if ws.project.morphemes_hidden:
+        note += _shown_links_dropped(words)
+    elif analysed:
+        note += f' ({analysed} morpheme analys{"es" if analysed != 1 else "is"} deleted)'
+    comb = _combined_values(spans, ws.project)
+    if comb:
+        note += f' (values combined: {comb})'
+    if links['delete_ids']:
+        kept = next(w.link.form for w in held if w.link and w.link.id == links['keep_id'])
+        note += f' (keeps the link "{kept}", drops {len(links["delete_ids"])})'
+    if collapsed:
+        note += ' (the multi-word expression ' + ', '.join(f'"{l.form}"' for l in collapsed) \
+            + ' is dropped: its words become one)'
+    # A layer that keeps its tokens coextensive with the words loses the
+    # merged words' tokens, and what is on them, in the merge's own
+    # transaction.
+    note += loss_note(**count_delete_loss(_other_layers(ws, doc), [w.id for w in words], under=True,
+                                          skip=_own_layers(ws)))
+    return note
+
+
 def t_merge_words(ws: Workspace, document: str, refs) -> str:
     """PLAN: merge consecutive words of one sentence into one."""
     doc = ws.doc(document)
@@ -360,27 +389,8 @@ def t_merge_words(ws: Workspace, document: str, refs) -> str:
     spans = _joined_spans(held, ws.project)
     links = _kept_link(held, _planned_unlinks(ws))
     morphs = [m.id for w in words for m in w.morphemes]
-    analysed = sum(1 for w in words if len(w.morphemes) > 1 or any(m.fields or m.link for m in w.morphemes))
-    note = ''
-    if ws.project.morphemes_hidden:
-        note += _shown_links_dropped(words)
-    elif analysed:
-        note += f' ({analysed} morpheme analys{"es" if analysed != 1 else "is"} deleted)'
-    comb = _combined_values(spans, ws.project)
-    if comb:
-        note += f' (values combined: {comb})'
-    if links['delete_ids']:
-        kept = next(w.link.form for w in held if w.link and w.link.id == links['keep_id'])
-        note += f' (keeps the link "{kept}", drops {len(links["delete_ids"])})'
     collapsed = _collapsed_mwes(ws, words)
-    if collapsed:
-        note += ' (the multi-word expression ' + ', '.join(f'"{l.form}"' for l in collapsed) \
-            + ' is dropped: its words become one)'
-    # A layer that keeps its tokens coextensive with the words loses the
-    # merged words' tokens, and what is on them, in the merge's own
-    # transaction.
-    note += loss_note(**count_delete_loss(_other_layers(ws, doc), [w.id for w in words], under=True,
-                                          skip=_own_layers(ws)))
+    note = _merge_note(ws, doc, words, held, spans, links, collapsed)
     s = next(s for s in doc.sentences if s.id in sents)
     op = {'kind': 'merge_words', 'document_id': doc.id, 'word_id': first.id, 'other_ids': [w.id for w in words[1:]],
           'morpheme_ids': morphs, 'spans': spans, 'links': links,
@@ -786,6 +796,7 @@ def t_retype_sentence(ws: Workspace, document: str, ref: str, text: str) -> str:
     # now on in this plan (`retyped`).
     extents = _word_extents(ws, doc)
     planned = planned_words(ws.project, doc.body, s.words, b, old, text, extents)
+    left, _numbered = words_once_retyped(ws.project, doc.body, s.words, b, old, text, extents)
     # What it adds and what of the sentence's tokens it changes or removes,
     # punctuation included, which a job's report counts (RPF-A8).
     added, changed = retype_effects(ws.project, doc.body, s.words, b, old, text, extents, planned)
@@ -796,7 +807,8 @@ def t_retype_sentence(ws: Workspace, document: str, ref: str, text: str) -> str:
           **labelled(f'{ws.doc_label(doc.id)} {plain_ref(doc, ref)}',
                      'retype {} → {}'.format(*map(qv, retype_sides(old, text)))
                      + (f' ({n} sentences)' if n > 1 else '')
-                     + f' ({_retype_effects(ws, s, b, old, text, extents, doc.body)})')}
+                     + f' ({_retype_effects(ws, s, b, old, text, extents, doc.body, left)})'
+                     + _joins_note(ws, doc, s, left))}
     moved = restage_on_retype(ws, doc, s, op, f'{ws.doc_label(doc.id)} {ref}')
     refuse_retype_under_rule(ws, op, f'{ws.doc_label(doc.id)} {ref}', s.index)
     # Each value planned earlier on a word of the sentence follows its word,
@@ -898,7 +910,26 @@ def _word_extents(ws: Workspace, doc) -> List[tuple]:
             for t in layer.get('tokens') or []]
 
 
-def _retype_effects(ws: Workspace, s: Sentence, at: int, old: str, text: str, extents=(), body: str = '') -> str:
+def _joins_note(ws: Workspace, doc, s: Sentence, left) -> str:
+    """The words a retype joins, for the card: each group by its numbers as
+    read, with what becoming one word does to what is on them, as a merge's
+    card says it."""
+    by_id = {w.id: w for w in s.words}
+    out = ''
+    for p in left:
+        words = [by_id[i] for i in [p['word_id'], *(p.get('joined') or [])] if i in by_id]
+        if len(words) < 2:
+            continue
+        held = _as_planned(ws, words)
+        out += (' (joins ' + ' + '.join(f's{s.index}.w{w.index} {qv(w.surface)}' for w in words)
+                + f' → {qv(p["surface"])})'
+                + _merge_note(ws, doc, words, held, _joined_spans(held, ws.project),
+                              _kept_link(held, _planned_unlinks(ws)), _collapsed_mwes(ws, words)))
+    return out
+
+
+def _retype_effects(ws: Workspace, s: Sentence, at: int, old: str, text: str, extents=(), body: str = '',
+                    left=()) -> str:
     """What a retype does to the sentence's words, for the card. The text is
     sent as edits at their place, word by word (``retyped.word_gaps``), and
     the server's plain rule decides: a word with a letter of it left keeps
@@ -907,7 +938,8 @@ def _retype_effects(ws: Workspace, s: Sentence, at: int, old: str, text: str, ex
     new words with none. A character the word layer's ignored-tokens rule
     leaves out of a word, typed at its edge, stays out of it. The analyzed
     words an edit reaches are named, those that carry their analysis onto a
-    new spelling apart from those that lose it."""
+    new spelling apart from those that lose it. The words the retype joins
+    (``left``) are left to :func:`_joins_note`."""
     from .stats import _analyzed
     gaps = [(g['start'], g['end'], g['value'])
             for g in trimmed(body, word_gaps(old, text, at, ws.project.ignored_cfg), extents or [(w.begin, w.end) for w in s.words])]
@@ -924,7 +956,8 @@ def _retype_effects(ws: Workspace, s: Sentence, at: int, old: str, text: str, ex
         return all(any(gb <= i < ge for gb, ge, _ in gaps)
                    for i in range(w.begin, w.end) if not old[i - at].isspace())
 
-    touched = [w for w in s.words if _analyzed(w) and reached(w)]
+    joined = {i for p in left if p.get('joined') for i in [p['word_id'], *p['joined']]}
+    touched = [w for w in s.words if _analyzed(w) and reached(w) and w.id not in joined]
     kept = [w for w in touched if not lost(w)]
     gone = [w for w in touched if lost(w)]
     out = ('Changed words keep their analysis while a letter of theirs is left, words all of whose letters '

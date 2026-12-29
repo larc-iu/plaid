@@ -553,7 +553,8 @@ TOOLS += [
     _fn('retype_sentence',
         'PLAN: replace the baseline text of one sentence (fix a transcript: insert, remove, or respell words). '
         'A word edited with a letter of it left keeps its analysis (gloss, morphemes, links) under its new '
-        'spelling, a word all of whose letters change or go loses it, and new words start unanalyzed. When a '
+        'spelling, a word all of whose letters change or go loses it, and new words start unanalyzed. Two words '
+        'whose space the new text drops become one word, as with merge_words. When a '
         'respelled word is a '
         'different word, its old analysis is wrong: ' + RETYPE_CHAT_STEP + ' The sentence\'s own fields stay. '
         'Newlines in the new text split it into several sentences.'

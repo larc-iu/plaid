@@ -20,7 +20,7 @@ export const declarePreserveOnSplit = (target, layerId) =>
     ...PROVENANCE_KEYS,
   ]);
 
-/** A space typed inside a word of the word layer splits it. */
+/** The words of the word layer follow the spaces: one typed inside a word splits it, one deleted between two joins them. */
 export const declareSplitOnSpace = (target, layerId) =>
   target.tokenLayers.setConfig(layerId, PLAID_NAMESPACE, SPLIT_ON_SPACE_KEY, true);
 
@@ -28,6 +28,6 @@ export const declareSplitOnSpace = (target, layerId) =>
 export const preservesOnSplit = (layer) =>
   Array.isArray(layer?.config?.[PLAID_NAMESPACE]?.[PRESERVE_ON_SPLIT_KEY]);
 
-/** Whether a word layer already splits a word at a typed space. */
+/** Whether the words of a word layer already follow the spaces. */
 export const splitsOnSpace = (layer) =>
   layer?.config?.[PLAID_NAMESPACE]?.[SPLIT_ON_SPACE_KEY] === true;

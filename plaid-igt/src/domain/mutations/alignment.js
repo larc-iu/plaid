@@ -68,7 +68,7 @@ import {
   removeTokensLocally,
 } from '../textEdits.js';
 import { newSegmentSentenceCuts, sentenceOfSegment } from '../segments.js';
-import { reshapeVocabLinks, tokenizeLayerOf } from './document.js';
+import { reshapeVocabLinks, tokenizeLayerOf, wordValues } from './document.js';
 import { getIgtLayerInfo } from '../layerInfo.js';
 import { isTokenIgnored, readIgnoredTokens } from '../igtConfig.js';
 import { MIN_SEGMENT, overlapProblem, rangeProblem, timesToStore } from '../alignmentTimes.js';
@@ -88,6 +88,7 @@ import {
   survivingProvenance,
   survivorPatch,
 } from '../tokenReshape.js';
+import { withJoinedWordLoss, wordsJoinedBySave } from '../annotationLoss.js';
 import { soleForms } from '../soleMorphemeForms.js';
 import { reparentSpans, reparentVocabLinks } from './reparent.js';
 import { sendSentenceSplits } from './sentences.js';
@@ -983,15 +984,16 @@ export const alignmentMutations = {
   // What a row edit takes away, for the question before it is saved: `text`
   // and `edits` as `editAlignment` takes them. `stretches`, the stretches of
   // the body it removes as the Baseline tab's save reads them (plaid-ui
-  // removedStretches), and `loss`, what is on the tokens wholly inside them,
-  // as for a segment deleted with its text (`segmentDeleteLoss`). The segment
-  // keeps its id and is not counted.
+  // removedStretches), `joined`, the words it joins (wordsJoinedBySave), and
+  // `loss`, what is on the tokens wholly inside those stretches, as for a
+  // segment deleted with its text (`segmentDeleteLoss`), and what the joined
+  // words lose. The segment keeps its id and is not counted.
   segmentEditLoss(alignmentId, { text, edits = null }, info = this.layerInfo) {
     const none = { annotations: 0, links: 0, shortened: { annotations: 0, links: 0 } };
     const body = bodyOf(info);
     const segment = (info.alignmentTokenLayer?.tokens || []).find((tok) => tok.id === alignmentId);
     const trimmed = composeText((text || '').trim()).text;
-    if (!segment || !trimmed) return { stretches: [], loss: none };
+    if (!segment || !trimmed) return { stretches: [], joined: [], loss: none };
     const over = cpSlice(body, segment.begin, segment.end);
     const gaps = rowGaps(over, rowText(over, trimmed), edits).map((g) => ({
       ...g,
@@ -1000,18 +1002,22 @@ export const alignmentMutations = {
     }));
     const words = (info.primaryTokenLayer?.tokens || []).map((tok) => [tok.begin, tok.end]);
     const stretches = removedStretches(body, gaps, words);
-    if (!stretches.length) return { stretches, loss: none };
-    const loss = countTextDeleteLoss(
+    if (!stretches.length) return { stretches, joined: [], loss: none };
+    const joined = wordsJoinedBySave(info, body, gaps);
+    const counted = countTextDeleteLoss(
       info.primaryTextLayer?.tokenLayers || [],
       stretches.map(([b, e]) => [b, e]),
       {
         except: [segment.id],
+        joined: joined.flat().map((tok) => tok.id),
         vocabLinks: Object.values(this.vocabularies || {}).flatMap((v) => v?.vocabLinks || []),
         content: personsWorkOn(info),
       },
     );
+    const loss = withJoinedWordLoss(counted, this.vocabularies, joined);
     return {
       stretches,
+      joined,
       loss: { annotations: loss.annotations, links: loss.links, shortened: loss.shortened },
     };
   },
@@ -1895,6 +1901,7 @@ export const alignmentMutations = {
     // The sole morphemes spelled as their word before the edit, which follow
     // the words it respells (Luke, H17, as a Baseline save).
     const forms = soleForms(this.layerInfo, this.body);
+    const values = wordValues(this.layerInfo);
     const respells = (info.primaryTokenLayer?.tokens || []).some(
       (w) => forms.has(w.id) && gaps.some((gap) => gap.start <= w.end && gap.end >= w.begin),
     );
@@ -1946,6 +1953,7 @@ export const alignmentMutations = {
         this._showRowAnswer(textId, segmentId, sent, answer);
       if (shown || (respells && (await this._reloadLanded()))) {
         await this._followSoleForms(forms);
+        await this._stampJoinedValues(values);
       } else if (!respells) {
         this._reloadOnceDrained();
       }
