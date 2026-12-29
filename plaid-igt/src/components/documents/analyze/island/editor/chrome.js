@@ -781,7 +781,9 @@ export const chrome = {
         role="group"
         aria-label=${t('Sentence {n}', { n: index + 1 })}
       >
-        <h3 class="igt-sr-only">${t('Sentence {n}', { n: index + 1 })}</h3>
+        <h3 class="igt-sr-only">
+          ${t('Sentence {n}', { n: index + 1 })}${changed ? ` (${t('Changed in this entry')})` : ''}
+        </h3>
         <span class="igt-sentence__num">
           <span
             aria-hidden="true"

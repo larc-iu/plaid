@@ -187,6 +187,9 @@ describe('the changes of a History entry', () => {
     expect(marked()).toEqual([]);
     await view.rerender(page({ goToTab, highlight }));
     expect(marked()).toEqual(['1', 'the', 'ma:m-1:Gloss', 'mf:m-2']);
+    expect(view.container.querySelector('.igt-sentence h3').textContent).toContain(
+      'Changed in this entry',
+    );
     expect(view.container.querySelector('[data-cell-key="ma:m-1:Gloss"]')).toBe(cell);
     await view.rerender(page({ goToTab, highlight: null }));
     expect(marked()).toEqual([]);

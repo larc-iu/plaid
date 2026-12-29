@@ -36,8 +36,9 @@ const NONE = [];
  * shifted tokens without its text. The sentences are placed in the document as
  * of the entry's end (`historySnapshot`), which the shell reads for the entry
  * anyway, and drawn a number at a time. It opens at the sentence the reader
- * was at (`place`), or the nearest of those drawn. An entry with a row beyond CHANGE_ROWS_CEILING is not drawn: it says so, with a link
- * to the document as of it.
+ * was at (`place`), or the nearest of those drawn. An entry with a row beyond
+ * CHANGE_ROWS_CEILING is not drawn: it says so, with a link to the document as
+ * of it.
  *
  * Over the changes, Undo for those who may restore (`user` a maintainer of
  * the project, and no service run writing): it undoes this entry's rows in
