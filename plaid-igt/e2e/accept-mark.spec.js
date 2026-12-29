@@ -321,6 +321,12 @@ test('text typed in the word is saved with the press, and the caret stays in it'
   await gloss.click();
   await page.keyboard.type('riv');
   await expect(markOf(page, id)).toBeVisible();
+  // The comment "+" shows with it, between the word and the mark.
+  await away(page);
+  await expect(column(page, id).locator('.igt-token-form .igt-cmt-badge--add')).toHaveCSS(
+    'opacity',
+    '1',
+  );
   await shot(page, 'typing');
   await markOf(page, id).click();
   await expect(gloss).toBeFocused();

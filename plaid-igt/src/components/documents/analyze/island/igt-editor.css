@@ -870,6 +870,11 @@
    (`.igt-cmt-badge`), a little higher: a long word leaves the badge alone the
    room before the next one, so the mark stands over the letters of that one.
    Its inline margin, the badge's width, is written by acceptMark.js. */
+.igt-accept-holder ~ .igt-cmt-badge--add {
+  /* Shown while the mark is, so that nothing stands empty between the word
+     and its mark. */
+  opacity: 1;
+}
 .igt-accept-holder {
   position: absolute;
   top: -13px;
