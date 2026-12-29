@@ -157,7 +157,7 @@ The words follow your typing by a few fixed rules:
 * A word you change keeps its analysis as long as one of its letters is left.
 * A word whose text you delete is deleted with its annotations.
 * New text becomes words of its own, and text typed at either end of a sentence joins that sentence.
-* A space typed inside a word splits it in two. Deleting a space does not merge words, so do that on the Tokenize tab.
+* A space typed inside a word splits it in two. Deleting the space between two words makes them one word.
 * A sentence whose exact text you replace keeps its translation and its other fields.
 
 A word you select whole and type over keeps the letters the new word shares with it at either end.
@@ -177,7 +177,11 @@ So what happens to its analysis depends on how alike the two are:
 | The word is deleted with its annotations, and _dog_ is new text.
 |===
 
-A save that deletes words, segments, or sentences with something on them asks first, with counts.
+Two words that become one, such as _im er_ typed as _imer_, keep and lose what they do when you merge them on the Tokenize tab.
+A field or orthography both words have a value in holds both values, as in _in | there_, and one of their vocabulary links is kept.
+The morphemes of both words are deleted, with their glosses.
+
+A save that deletes or joins words, segments, or sentences asks first, with counts, when something on them would be lost.
 
 To change the text of one sentence while glossing, press **Edit text** beside it in Analyze (see <<_editing_the_text_of_a_sentence>>).
 The remaining rules, such as those for a paste over several words, are in the reference chapter, under <<_ref_baseline>>.
@@ -736,6 +740,7 @@ Everyone else is a **verifier**, whose work shows plain and whose edits and conf
 Words and sentences you make, split or merge carry no mark.
 A word or sentence that already carries one keeps a mark through a split or a merge: a verifier's confirms it, and a contributor's marks it contributed.
 When two words merge, a gloss joined from both takes the mark of the part that most needs review, and a contributor's merge marks it contributed.
+Two words joined by deleting the space between them become a word with the mark of whichever most needs review, and so does a value joined from both.
 
 Retyping or respelling the words of a machine-made segment, on the Baseline tab, in Analyze or with Bulk Edit, makes the segment yours, as editing it on the Media tab does.
 
@@ -3359,6 +3364,9 @@ A later edit of the baseline follows these rules, beyond the ones under <<_later
 * A new line typed after a sentence joins that sentence, and one typed before the first sentence becomes a sentence of its own.
 * To make a new line a sentence, **Ctrl/Cmd+click** its first word on the Tokenize tab.
 * When a space splits a word, the part holding more of the word keeps its analysis, and the other part is a new word with none.
+* Deleting everything between two words joins them too, and so does typing letters in place of the space. More than two words can become one.
+* Words of two different sentences are never joined, and neither is a word that is only punctuation or that the project ignores.
+* Two words that already stood together with no space between them stay two words. Merge them on the Tokenize tab.
 * Punctuation the ignored tokens rule splits words at, typed at the start or end of a word on the Baseline or Media tab, stays out of the word.
 * **Ctrl/Cmd+Z** in the box undoes typing, and **Ctrl/Cmd+Shift+Z** redoes it.
 

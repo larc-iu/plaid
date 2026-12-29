@@ -574,9 +574,12 @@ export function textsApi(client) {
      * order, each index in the body the ones before it left). Only their
      * net change counts. An insert or a delete stays where it was made, and
      * a stretch deleted and typed over is a delete and an insert at the same
-     * place, so a word all of whose letters it replaces is deleted. The
-     * answer is the text with its new `digest` and `reshape` (the tokens
-     * moved, the spans and vocab links trimmed, the rows deleted). With
+     * place, so a word all of whose letters it replaces is deleted. On a
+     * word layer that sets `splitOnSpace`, a space typed inside a word splits
+     * it and two words whose space is deleted are joined, as a merge of them
+     * joins them. The answer is the text with its new `digest` and `reshape`
+     * (the tokens moved, the spans and vocab links trimmed or moved, the
+     * metadata written, the rows deleted). With
      * `base`, the digest of the body the edits were made on, the edit
      * applies only to that body and is refused with 409 and `text-changed`
      * otherwise, and strict mode does not stamp it unless `versioned` is

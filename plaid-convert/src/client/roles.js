@@ -36,7 +36,8 @@ export const PRESERVE_ON_SPLIT_KEY = 'preserveOnSplit';
 
 /**
  * Layer config key (true): a space typed inside a token of the text's words
- * splits it, the token going on the half sharing more letters with it.
+ * splits it, the token going on the half sharing more letters with it, and
+ * two words whose space is deleted are joined into the first of them.
  * Declared on a word layer another app shares, it holds for the whole text.
  * See the manual's `Changing a text's body`.
  */

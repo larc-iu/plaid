@@ -166,7 +166,8 @@ You can edit the text after it is tokenized, and the tokens follow your typing b
 * A change inside a token keeps its annotations.
 * A token all of whose letters you replace, by selecting it and typing or by pasting over it, is deleted with its annotations.
 * A space typed inside a token splits it. The part holding more of its letters keeps the annotations, and the other part is a new token with none.
-* Deleting the space between two tokens does not merge them.
+* Deleting the space between two tokens makes them one token. Their words are deleted, with the annotations and relations on them.
+* Tokens of two different sentences are never joined, and neither is a token that is only punctuation. Tokens that already stood together with no space between them stay as they are.
 * A sentence whose exact text you replace keeps its fields.
 
 In `the cat sat`, for example:
@@ -185,10 +186,10 @@ In `the cat sat`, for example:
 | Nothing changes.
 
 | Delete the space after _the_
-| _the_ and _cat_ are still two tokens.
+| _thecat_ is one token with one word, which has no annotations yet.
 |===
 
-A save that deletes tokens, or a sentence with fields, asks first, with counts.
+A save that deletes or joins tokens with annotations, or deletes a sentence with fields, asks first, with counts.
 The rules for a paste over several tokens or over a whole sentence are in the reference chapter, under <<_ref_text_editor>>.
 
 == Tokens and sentences

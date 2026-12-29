@@ -144,7 +144,7 @@ carry meaning:
 | --------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | text and token layers | `plaid.role`            | the layer's part in the shared substrate: `baseline`, `sentence`, `word`, `syntactic-word`, `morpheme`, `time-alignment` |
 | token layers          | `plaid.preserveOnSplit` | the metadata keys a token born of a split keeps                                                                          |
-| the word layer        | `plaid.splitOnSpace`    | `true`: a space typed inside a word splits it                                                                            |
+| the word layer        | `plaid.splitOnSpace`    | `true`: a space typed inside a word splits it, and two words whose space is deleted are joined                           |
 | the word layer        | `plaid.ignoredTokens`   | `{type, whitelist, blacklist}`, the words the text's rules ignore                                                        |
 
 The `igt` namespace is Plaid IGT's: the project's fields, orthographies,
