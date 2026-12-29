@@ -636,12 +636,16 @@ To add or delete words, edit the text of the sentence.
 
 To split a word in Analyze, respell it with a space: `imer` typed as `im er` becomes two words, and two spaces make three.
 The part that holds more of the word keeps its morphemes, glosses, links, and comments, and the first does when two hold as much.
+A word typed before or after the one that is there leaves that one as it was.
 A part you typed whole is a word only when the project tokenizes new text.
 Plaid IGT asks first when the new spelling deletes something, as when none of the word's letters are left.
 
 **Join with next word** in a word's popover makes one word of it and the next word of the sentence, and deletes the space between them.
 What the two words keep and lose is what they do when you merge them on the Tokenize tab, and Plaid IGT asks first when annotations are deleted.
 It is not in the popover of the last word of a sentence, or of a word with punctuation between it and the next.
+To make one word of those, merge them on the Tokenize tab.
+In a project with no vocabulary, a word has a popover once it has an analysis.
+To join a word without one, delete the space after it with **Edit text**, or merge the two on the Tokenize tab.
 
 To split a word where no space belongs, as in a script written without spaces, use the Tokenize tab.
 
