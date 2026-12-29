@@ -171,6 +171,24 @@
         (assert-ok (call :post "/api/v1/batch" [{:path (str "/api/v1/texts/" (:text d)) :method "PATCH" :body {:edits [(del 2 1)]}}]))
         (is (joined? d))))))
 
+(deftest a-moved-space-joins-nothing
+  (let [ls (layers!)]
+    (doseq [[what ops body w0 w1] [["to the left" [(del 3 1) {:type "insert" :index 1 :value " "}] "i traem da" [0 1 "i"] [2 7 "traem"]]
+                                   ["to the right" [{:type "insert" :index 6 :value " "} (del 3 1)] "itrae m da" [0 5 "itrae"] [6 7 "m"]]]]
+      (testing what
+        (let [{:keys [text words morphemes syntactic translations glosses lemmas] :as d} (document! ls "itr aem da")
+              r (edit! text (first ops) (second ops))]
+          (is (= body (-> r :body :text/body)))
+          (doseq [ts [words morphemes syntactic]]
+            (is (= [w0 w1] (map extent (take 2 ts)))))
+          (testing "and deletes nothing"
+            (is (every? empty? (vals (-> r :body :reshape :deleted))))
+            (doseq [[id v] (map vector (concat translations glosses lemmas)
+                                (for [n ["tr" "gl" "le"] i (range 3)] (str n i)))]
+              (is (= v (-> (get-span admin-request id) :body :span/value))))
+            (is (= (set (vals (:names d)))
+                   (into #{} (filter (set (vals (:names d)))) (tree-seq coll? seq (shape d)))))))))))
+
 (deftest words-that-stay-apart
   (let [ls (layers!)]
     (testing "words of two sentences"
