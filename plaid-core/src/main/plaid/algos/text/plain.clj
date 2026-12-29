@@ -273,6 +273,22 @@
                       :else (assoc t ::gone true))))))
             placed))))
 
+(defn- one-word-fn
+  "A function of two words of a layer that follow each other once a save is
+  made, `a` and `b` the stored words they are of and `p` and `q` where each
+  stands then: whether the save makes the two one (see `join-parted-words`).
+  They touch, `o` (the old text) has whitespace between `a` and `b`, neither
+  is one `apart?` keeps out, and no layer in `partitioning` (sentences) has
+  them in two of its tokens."
+  [^ints o old-tokens apart? partitioning]
+  (let [parts (filter #(partitioning (:token/layer %)) old-tokens)
+        holds? (fn [{:token/keys [begin end]} t] (and (<= begin (:token/begin t)) (< (:token/begin t) end)))]
+    (fn [a p b q]
+      (and (= (:token/end p) (:token/begin q))
+           (some #(space? (aget o %)) (range (:token/end a) (:token/begin b)))
+           (not (apart? p)) (not (apart? q))
+           (every? #(= (holds? % a) (holds? % b)) parts)))))
+
 (defn- split-spaced-words
   "`{:placed :made}`: `placed` (the tokens `apply-plain-gaps` placed,
   `::gone` marking the deleted) with each word (`word?`) that the edit typed
@@ -285,6 +301,13 @@
   (the first on a tie), with what hangs off it, and each other part holding
   one of its old letters is a new token of its layer (a part of typed text
   alone is text typed apart from the word, in no word).
+
+  A part the save makes one word with a neighbour (`one-word?`, see
+  `join-parted-words`) is letters given to that neighbour, so a space moved
+  within the text (`itr aem` typed as `i traem`) moves letters from one word
+  to the other and both keep what hangs off them. The word stays on such a
+  part only when it has no other that can be a word (`apart?`), and nothing
+  under the word is made or dealt for it.
 
   The tokens under the word (`child?`) are placed by where they stand
   (2026-10-06). One as long as the word stays with it, and each new part
@@ -309,33 +332,57 @@
   does now. A row (`row?`) stays where the plain rule placed it, so a
   split moves no row. `typed?` says whether a new-body position holds typed
   text."
-  [^ints nw old-tokens placed word? part? typed? child? dealt? row?]
+  [^ints nw old-tokens placed {:keys [word? joinable? one-word? apart? part? typed? child? dealt? row?]}]
   (let [was (into {} (map (juxt :token/id identity)) old-tokens)
         letter-at? (fn [i] (and (not (typed? i)) (not (space? (aget nw i)))))
         ;; the old letters kept, by new position
         kept (fn [x y] (count (filter letter-at? (range x y))))
-        ;; old extent -> {:keep [x y] :pieces [[x y] ...] :layer}
+        ;; the parts of each word whitespace is typed in: id -> [[x y] ...]
+        cut-up (into {}
+                     (keep (fn [{:token/keys [id begin end] :as t}]
+                             (when (and (word? t) (not (::gone t)) (was id))
+                               ;; the whitespace runs holding typed whitespace
+                               (let [cuts (loop [i begin out [] run nil]
+                                            (if (< i end)
+                                              (if (space? (aget nw i))
+                                                (recur (inc i) out (let [[x t?] (or run [i false])] [x (or t? (typed? i))]))
+                                                (recur (inc i) (if (and run (second run)) (conj out [(first run) i]) out) nil))
+                                              out))]
+                                 (when (seq cuts)
+                                   (let [pieces (mapv vector (cons begin (map second cuts)) (concat (map first cuts) [end]))]
+                                     ;; a part with none of its old letters is
+                                     ;; text typed apart from it, in no word
+                                     [id (or (not-empty (filterv #(pos? (apply kept %)) pieces)) [(first pieces)])]))))))
+                     placed)
+        piece-of (fn [t [x y]] (assoc t :token/begin x :token/end y))
+        ;; the parts that are one word with a neighbour's: #{[id [x y]]}
+        given (into #{}
+                    (mapcat (fn [[_ ts]]
+                              (->> ts
+                                   (sort-by :token/begin)
+                                   (mapcat (fn [t] (if-let [ps (cut-up (:token/id t))] (map #(piece-of t %) ps) [t])))
+                                   (partition 2 1)
+                                   (mapcat (fn [[p q]]
+                                             (when (one-word? (was (:token/id p)) p (was (:token/id q)) q) [p q])))
+                                   (map (juxt :token/id (juxt :token/begin :token/end))))))
+                    (when (seq cut-up)
+                      (group-by :token/layer (filter #(and (joinable? %) (not (::gone %)) (was (:token/id %))) placed))))
+        ;; old extent -> {:keep [x y] :pieces [[x y] ...] :given #{[x y]} :layer},
+        ;; `:given` the parts beside the one it stays on that are a neighbour's
         splits (into {}
-                     (keep (fn [{:token/keys [id begin end layer] :as t}]
-                             (let [{ob :token/begin oe :token/end} (was id)]
-                               (when (and (word? t) (not (::gone t)) ob)
-                                 ;; the whitespace runs holding typed whitespace
-                                 (let [cuts (loop [i begin out [] run nil]
-                                              (if (< i end)
-                                                (if (space? (aget nw i))
-                                                  (recur (inc i) out (let [[x t?] (or run [i false])] [x (or t? (typed? i))]))
-                                                  (recur (inc i) (if (and run (second run)) (conj out [(first run) i]) out) nil))
-                                                out))]
-                                   (when (seq cuts)
-                                     (let [pieces (mapv vector (cons begin (map second cuts)) (concat (map first cuts) [end]))
-                                           best (reduce max (map #(apply kept %) pieces))
-                                           kp (first (filter #(= best (apply kept %)) pieces))]
-                                       ;; a part with none of its old letters is
-                                       ;; text typed apart from it, in no word
-                                       [[ob oe] {:keep kp
-                                                 :pieces (or (not-empty (filterv #(pos? (apply kept %)) pieces)) [kp])
-                                                 :layer layer
-                                                 :id id}])))))))
+                     (keep (fn [{:token/keys [id layer] :as t}]
+                             (when-let [pieces (cut-up id)]
+                               (let [given? #(contains? given [id %])
+                                     most (fn [ps] (when (seq ps)
+                                                     (let [best (reduce max (map #(apply kept %) ps))]
+                                                       (first (filter #(= best (apply kept %)) ps)))))
+                                     kp (most pieces)
+                                     kp (or (when (given? kp)
+                                              (most (remove #(or (given? %) (apart? (piece-of t %))) pieces)))
+                                            kp)]
+                                 [((juxt :token/begin :token/end) (was id))
+                                  {:keep kp :pieces pieces :layer layer :id id
+                                   :given (into #{} (filter #(and (not= kp %) (given? %))) pieces)}]))))
                      placed)
         live? (fn [t] (and (not (::gone t)) (was (:token/id t)) (not (part? t)) (not (word? t))))
         ;; by stored precedence, nulls last, then id, as the split route
@@ -352,7 +399,8 @@
         ;; those that go one to each part: id -> part
         shared (into {}
                      (mapcat (fn [[[w l] ts]]
-                               (let [pieces (:pieces (splits w))]
+                               (let [{:keys [pieces given]} (splits w)
+                                     pieces (remove given pieces)]
                                  (when (and (dealt? l) (= (count ts) (count pieces)))
                                    (map vector
                                         (map :token/id (by-precedence ts))
@@ -378,7 +426,7 @@
                                            [id {:word w :home home :others (filterv #(not= % home) reach)}]))))))
                            placed)
         made (into []
-                   (mapcat (fn [[w {kp :keep :keys [pieces layer id]}]]
+                   (mapcat (fn [[w {kp :keep :keys [pieces given layer id]}]]
                              ;; one new token per token reaching over a cut,
                              ;; even where two reach the same letters, each
                              ;; naming under `:token/from` the token it was
@@ -389,7 +437,7 @@
                                         (cons {:token/layer layer :token/begin (first p) :token/end (second p)
                                                :token/from id}
                                               (keep (fn [[[w2 l] ts]]
-                                                      (when (and (= w2 w) (not (shared (:token/id (first ts)))))
+                                                      (when (and (= w2 w) (not (given p)) (not (shared (:token/id (first ts)))))
                                                         ;; cut from nothing, so bare (HUNT-igt R4),
                                                         ;; first among the tokens it stands for,
                                                         ;; else 1 where none stores one
@@ -448,72 +496,67 @@
   number of words that come to touch are one, and words that touched before
   (a script without spaces, `ca` + `n't`) never join.
 
-  These stay apart though they touch:
+  These stay apart though they touch (`one-word?`, see `one-word-fn`):
   - a word that is only punctuation as the save leaves it, or one the
-    layer's ignored-tokens rule ignores (`apart?`, called with a token)
-  - words that were in two sentences (two tokens of a layer in
-    `partitioning`), since a word lies in one sentence and the save joins
-    none.
+    layer's ignored-tokens rule ignores
+  - words that were in two sentences, since a word lies in one sentence and
+    the save joins none.
 
-  The parts of a word a typed space split take part, each standing where its
-  word stood, so a space moved by one letter (`ab cd` as `a bcd`) moves the
-  letter. The joined word is the first of its words that is stored, else the
-  first the save makes, over the extent of them all. `:joins` says what the
-  save has then to merge: `{:into :gone :of}`, the id of the stored word that
-  stays, those of the stored words merged into it, in order, and those of
-  every word a part of it came from. The words of `:gone` are in no other list. What
-  lies under the words stays as it is, as after a merge of the tokens, and
-  the layer rules settle it, but for the bare token `split-spaced-words`
-  made to stand for a part that is no word of its own now."
-  [^ints o old-tokens kept made word? apart? partitioning]
+  The joined word is the first of its words that is stored, else the first
+  the save makes, over the extent of them all. Of the stored words of a run,
+  `:joins` says what the save has to merge: `{:into :gone}`, the id of the
+  one that stays and those of the others, in order, which are in no other
+  list. What lies under them stays as it is, as after a merge of the tokens,
+  and the layer rules settle it.
+
+  A run with one stored word is that word taking the letters a split gave it
+  (see `split-spaced-words`), as if they were typed against it: the tokens
+  that began or ended with it (`grows?`, no sentence and no row) take them
+  too, but on a layer with a token on those letters."
+  [old-tokens kept made {:keys [word? one-word? grows?]}]
   (let [was (into {} (map (juxt :token/id identity)) old-tokens)
         source (fn [t] (was (or (:token/id t) (:token/from t))))
-        parts (filter #(partitioning (:token/layer %)) old-tokens)
-        same-sentence? (fn [a b]
-                         (every? (fn [{:token/keys [begin end]}]
-                                   (= (and (<= begin (:token/begin a)) (< (:token/begin a) end))
-                                      (and (<= begin (:token/begin b)) (< (:token/begin b) end))))
-                                 parts))
-        joins? (fn [p q]
-                 (let [a (source p) b (source q)]
-                   (and (= (:token/end p) (:token/begin q))
-                        (some #(space? (aget o %)) (range (:token/end a) (:token/begin b)))
-                        (not (apart? p)) (not (apart? q))
-                        (same-sentence? a b))))
-        groups (into []
-                     (comp (mapcat (fn [[_ ts]]
-                                     (reduce (fn [gs t]
-                                               (if (and (seq gs) (joins? (peek (peek gs)) t))
-                                                 (conj (pop gs) (conj (peek gs) t))
-                                                 (conj gs [t])))
-                                             [] (sort-by :token/begin ts))))
-                           (filter next))
-                     (group-by :token/layer (filter #(and (word? %) (source %)
-                                                          (< (:token/begin %) (:token/end %)))
-                                                    (concat kept made))))]
-    (if (empty? groups)
+        runs (into []
+                   (comp (mapcat (fn [[_ ts]]
+                                   (reduce (fn [rs t]
+                                             (let [p (peek (peek rs))]
+                                               (if (and p (one-word? (source p) p (source t) t))
+                                                 (conj (pop rs) (conj (peek rs) t))
+                                                 (conj rs [t]))))
+                                           [] (sort-by :token/begin ts))))
+                         (filter next))
+                   (group-by :token/layer (filter #(and (word? %) (source %)
+                                                        (< (:token/begin %) (:token/end %)))
+                                                  (concat kept made))))]
+    (if (empty? runs)
       {:kept kept :made made :joins []}
-      (let [plans (mapv (fn [g]
-                          (let [stay (or (first (filter :token/id g)) (first g))]
+      (let [plans (mapv (fn [ts]
+                          (let [stay (or (first (filter :token/id ts)) (first ts))]
                             {:stay stay
-                             :wide (assoc stay :token/begin (:token/begin (first g)) :token/end (:token/end (peek g)))
-                             :rest (remove #(identical? stay %) g)
-                             :all g}))
-                        groups)
+                             :wide (assoc stay :token/begin (:token/begin (first ts)) :token/end (:token/end (peek ts)))
+                             :rest (remove #(identical? stay %) ts)}))
+                        runs)
             widened (into {} (map (juxt :stay :wide)) plans)
             gone (into #{} (mapcat :rest) plans)
-            ;; the extents of the parts that are no word of their own now
-            parted (into #{} (comp (mapcat :all) (remove :token/id) (map (juxt :token/begin :token/end))) plans)
-            stands-for? (fn [t] (and (not (:token/from t)) (parted [(:token/begin t) (:token/end t)])))
-            settle (fn [ts] (into [] (comp (remove gone) (map #(widened % %))) ts))]
-        {:kept (settle kept)
-         :made (into [] (remove stands-for?) (settle made))
+            settle (fn [ts] (into [] (comp (remove gone) (map #(widened % %))) ts))
+            given (filter (fn [{:keys [stay] rs :rest}] (and (:token/id stay) (not-any? :token/id rs))) plans)
+            ;; where such a word began, or ended, by where it does now
+            edges (fn [k] (into {} (keep (fn [{:keys [stay wide]}] (when (not= (k stay) (k wide)) [(k stay) (k wide)]))) given))
+            begins (edges :token/begin)
+            ends (edges :token/end)
+            free? (fn [layer x y] (not-any? #(and (= layer (:token/layer %)) (< (:token/begin %) y) (< x (:token/end %))) kept))
+            grow (fn [{:token/keys [layer begin end] :as t}]
+                   (let [b (begins begin) e (ends end)]
+                     (cond-> t
+                       (and b (free? layer b begin)) (assoc :token/begin b)
+                       (and e (free? layer end e)) (assoc :token/end e))))]
+        {:kept (cond->> (settle kept)
+                 (seq given) (mapv #(if (grows? %) (grow %) %)))
+         :made (settle made)
          :joins (into []
-                      (keep (fn [{:keys [stay all] gs :rest}]
-                              (when-let [id (:token/id stay)]
-                                {:into id
-                                 :gone (into [] (keep :token/id) gs)
-                                 :of (into [] (comp (map (comp :token/id source)) (distinct)) all)})))
+                      (keep (fn [{:keys [stay] rs :rest}]
+                              (when-let [ids (seq (keep :token/id rs))]
+                                {:into (:token/id stay) :gone (vec ids)})))
                       plans)}))))
 
 (defn- word-token?
@@ -963,6 +1006,14 @@
                               (assoc t ::gone true)))))
                       wide)
          placed (keep-to-words wide placed (:children save) word-layers)
+         joinable? (fn [t] (and ((:word? save) t)
+                                ;; a layer whose tokens may overlap holds nodes
+                                (or (contains? word-layers (:token/layer t))
+                                    (contains? (:exclusive save) (:token/layer t)))))
+         apart? (fn [{:token/keys [layer begin end] :as t}]
+                  (or (punct-only? nw letter-like t)
+                      (and ignored-word? (ignored-word? layer (mapv #(aget nw %) (range begin end))))))
+         one-word? (when split-on-space (one-word-fn o wide apart? partitioning))
          {placed :placed made :made}
          (if split-on-space
            (let [typed (let [a (boolean-array (alength nw))]
@@ -972,12 +1023,15 @@
              (split-spaced-words nw wide placed
                                  ;; only a word is split, so a space typed
                                  ;; in a row splits nothing (see `save-roles`)
-                                 (:word? save)
-                                 #(partitioning (:token/layer %))
-                                 #(aget typed (int %))
-                                 #((:child? save) (:token/layer %))
-                                 (:dealt? save)
-                                 #(row? (:token/layer %))))
+                                 {:word? (:word? save)
+                                  :joinable? joinable?
+                                  :one-word? one-word?
+                                  :apart? apart?
+                                  :part? #(partitioning (:token/layer %))
+                                  :typed? #(aget typed (int %))
+                                  :child? #((:child? save) (:token/layer %))
+                                  :dealt? (:dealt? save)
+                                  :row? #(row? (:token/layer %))}))
            {:placed placed})
          zero-r (when (seq zero) (apply-text-edits (gap-ops gaps) {:text/body old} zero))
          kept (filterv (complement ::gone) placed)
@@ -1069,16 +1123,10 @@
                                               (when (and (= a z x) (pos? m)) [(new-at g) (+ (new-at g) m)]))))))
          {:keys [kept made joins]}
          (if split-on-space
-           (join-parted-words o wide kept made
-                              ;; a layer whose tokens may overlap holds nodes
-                              #(and ((:word? save) %)
-                                    (or (contains? word-layers (:token/layer %))
-                                        (contains? (:exclusive save) (:token/layer %))))
-                              (fn [{:token/keys [layer begin end] :as t}]
-                                (or (punct-only? nw letter-like t)
-                                    (and ignored-word?
-                                         (ignored-word? layer (mapv #(aget nw %) (range begin end))))))
-                              partitioning)
+           (join-parted-words wide kept made
+                              {:word? joinable?
+                               :one-word? one-word?
+                               :grows? #(not (or (joinable? %) (partitioning (:token/layer %)) (row? (:token/layer %))))})
            {:kept kept :made made})]
      (cond-> {:text {:text/body new-body}
               ;; a point at the edge of a token of its layer that grew over it

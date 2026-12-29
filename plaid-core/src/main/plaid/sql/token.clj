@@ -909,13 +909,13 @@
   and sets the extent of `into` itself. What refers to them goes onto it, and
   they alone are deleted: the tokens of the layers under them stay, for the
   layer rules to settle. Give it
-  the provenance of whichever word in `of` most needs review (see
+  the provenance of whichever of them most needs review (see
   `plaid.sql.provenance/surviving`), so machine work nobody checked is not
   absorbed into a person's word. Its other metadata stays. A save is no
   review of a word, so it confirms nothing."
-  [tx {:keys [into gone of]}]
+  [tx {:keys [into gone]}]
   (let [metadata-of (memoize #(metadata/get-metadata tx "token" %))
-        prov (some-> (provenance/surviving metadata-of of) metadata-of
+        prov (some-> (provenance/surviving metadata-of (cons into gone)) metadata-of
                      (select-keys provenance/provenance-keys))
         own (metadata-of into)]
     (run! #(hand-over! tx into %) gone)

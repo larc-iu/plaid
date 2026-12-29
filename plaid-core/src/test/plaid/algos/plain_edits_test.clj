@@ -238,8 +238,13 @@
       (is (= ["cat." "cat"] (joined "|cat| ." (del 3 1))) "in no word"))
     (testing "words of two sentences"
       (is (= ["abcd" "ab" "cd"] (joined "|ab| /|cd|" (del 2 1)))))
-    (testing "a space moved by a letter"
-      (is (= ["a bcd" "a" "bcd"] (joined "|ab| |cd|" (ins 1 " ") (del 3 1)))))
+    (testing "a space moved: its letters change words, and each word keeps its morpheme (`view`)"
+      (is (= ["a bcd" "a" "bcd"] (joined "|ab| |cd|" (ins 1 " ") (del 3 1))))
+      (is (= ["abc d" "abc" "d"] (joined "|ab| |cd|" (del 2 1) (ins 3 " "))))
+      (is (= ["i traem" "i" "traem"] (joined "|itr| |aem|" (ins 1 " ") (del 4 1))) "the longer part too")
+      (is (= ["itraem x" "itraem" "x"] (joined "|itr| |aemx|" (del 3 1) (ins 6 " "))))
+      (is (= ["xa bcy" "xa" "bcy" 1] (joined "|x| |abc| |y|" (del 1 1) (ins 2 " ") (del 5 1)))
+          "a word all of whose parts have a neighbour is one word with the one its larger part touches"))
     (testing "a whole body saved"
       (is (= ["itraem" "itraem" 0]
              (let [{:keys [body tokens]} (doc "|itr| |aem|")]
