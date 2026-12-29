@@ -117,6 +117,8 @@ export const DocumentTabStrip = ({
   }, [sticky, failed]);
 
   // `document` here is the Plaid document, so the page is `window.document`.
+  // Measured again as the line below comes or goes, before the page is placed.
+  const hasBelow = !!below;
   useLayoutEffect(() => {
     const row = rowRef.current;
     if (!sticky || !row || typeof ResizeObserver === 'undefined') return undefined;
@@ -129,7 +131,7 @@ export const DocumentTabStrip = ({
       observer.disconnect();
       root.style.removeProperty('--plaid-tab-row-height');
     };
-  }, [sticky, failed, !!below]);
+  }, [sticky, failed, hasBelow]);
 
   const p = location.pathname;
   const active =
