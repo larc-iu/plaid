@@ -278,15 +278,12 @@ export const alternatives = {
   // placed by the guess ran off the window's edge (CW-BROWSER-2).
   _computeAltsPos(el, n, list = null) {
     const width = Math.max(160, el?.getBoundingClientRect?.().width ?? 0);
-    // Below the check mark too, where that stands between the two. Counted as
-    // height, it is given back whichever side of the cell the list is on.
-    const mark = this._acceptRoomUnder(el);
     const pos = anchoredPos(el, {
       width: Math.max(width, list?.offsetWidth ?? 0),
-      height: (list?.offsetHeight || Math.min(n, 8) * 24 + 10) + mark,
+      height: list?.offsetHeight || Math.min(n, 8) * 24 + 10,
       gap: 2,
     });
-    return pos && { ...pos, top: pos.top + mark, width };
+    return pos && { ...pos, width };
   },
 
   _repositionAlts() {

@@ -10,7 +10,7 @@ import {
 import { keys } from '@/lib/keymap.js';
 import { notifyError } from '@/utils/feedback';
 
-// The check mark that accepts a word (acceptMark.js): under the word pointed
+// The check mark that accepts a word (acceptMark.js): beside the word pointed
 // at or worked in while something stored on it awaits review by this writer,
 // and a press does what Ctrl+Enter does without moving on. The same mark is
 // after a sentence field's value.
@@ -146,6 +146,61 @@ describe('where the mark shows', () => {
     expect(marks()).toHaveLength(1);
     point($('.igt-labels'));
     expect(marks()).toHaveLength(0);
+  });
+
+  it('stands by the word’s form, before what the grid draws there', () => {
+    const { editor } = mount();
+    point(column('w-1'));
+    const face = column('w-1').querySelector('.igt-vocab__face');
+    expect(face.firstChild.contains(markOf('w-1'))).toBe(true);
+    editor._render(true);
+    expect(face.firstChild.contains(markOf('w-1'))).toBe(true);
+    expect(face.textContent.trim()).toBe('the');
+  });
+
+  it('leaves no timer and no listener behind', () => {
+    vi.useFakeTimers();
+    try {
+      const { editor } = mount();
+      point(column('w-1'));
+      const holder = editor._acceptHolders.pointer;
+      const box = (left, right) => () => ({ left, right, top: 0, bottom: 100 });
+      column('w-1').getBoundingClientRect = box(0, 50);
+      holder.getBoundingClientRect = box(50, 70);
+      const at = (el, type, clientX) => {
+        const e = new Event(type, { bubbles: true });
+        el.dispatchEvent(Object.assign(e, { pointerType: 'mouse', clientX, clientY: 50 }));
+      };
+      // Under the mark, over the next column: still the word's.
+      at(column('w-2'), 'pointerover', 60);
+      expect(editor._acceptAt.pointer).toBe('w-1');
+      vi.advanceTimersByTime(300);
+      at(column('w-2'), 'pointermove', 62);
+      vi.advanceTimersByTime(300);
+      expect(editor._acceptAt.pointer).toBe('w-1');
+      vi.advanceTimersByTime(100);
+      expect(editor._acceptAt.pointer).toBe('w-2');
+      // Past the mark: the next word's at once.
+      at(column('w-1'), 'pointerover', 10);
+      at(column('w-2'), 'pointerover', 60);
+      at(column('w-2'), 'pointermove', 71);
+      expect(editor._acceptAt.pointer).toBe('w-2');
+      at(column('w-1'), 'pointerover', 10);
+      at(column('w-2'), 'pointerover', 60);
+      const { host } = island;
+      const off = vi.spyOn(editor.container, 'removeEventListener');
+      const timers = vi.getTimerCount();
+      island.destroy();
+      island = null;
+      expect(vi.getTimerCount()).toBeLessThan(timers);
+      const gone = off.mock.calls.map(([type]) => type);
+      for (const type of ['pointerover', 'pointerleave', 'pointermove', 'focusin', 'focusout']) {
+        expect(gone).toContain(type);
+      }
+      expect(host.isConnected).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('not on a word with nothing to accept, nor where a finger lands', () => {

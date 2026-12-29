@@ -2,8 +2,9 @@ import PlaidClient, { cpLength } from '@larc-iu/plaid-client';
 import { test, expect, seedAuth, signInAdmin, openAnalyzeTab, CORE } from './fixtures.js';
 import { makeClient, initLayers, resolveLayers } from './fixtureProject.js';
 
-// The check mark that accepts a word (Luke, 2026-12-29): under the word
-// pointed at or worked in, while something of it is a machine's. A user had
+// The check mark that accepts a word (Luke, 2026-12-29): at the word's far
+// edge, after its comment badge, on the word pointed at or worked in, while
+// something of it is a machine's. A user had
 // accepted the glosses of a word with Enter and found no way to accept its
 // morphemes and part of speech. The same mark is on a sentence field's value.
 //
@@ -19,10 +20,12 @@ const ACCEPTED = { ...MACHINE, provConfirmed: true };
 const LATIN = [
   'islat wekari temmen a kelamu no sivareta menolu pikata ruvesi taloni gemmaro hesivu kolomera dafu merisanolu tikaro velum',
   'uno velamo',
+  'a Ébénẹ i kelamu “o” wekari, (temmen) u sivareta bhdlk pikata fÅÊl taloni gemmaro hesivu kolomera dafu',
 ];
 const ARABIC = [
   'قرأ الولد الكتاب و ذهب الى المدرسة القريبة من البيت الكبير في المدينة القديمة',
   'ذهب',
+  'و إلى أ المدرسة، ﴿القريبة﴾ من البيت الكبير في المدينة القديمة قرأ الولد الكتاب ذهب',
 ];
 
 let client;
@@ -46,7 +49,7 @@ async function seed(name, sentences, L, spans, entry) {
   const rows = sentences.map((s) => {
     const begin = at;
     at += cpLength(s) + 1;
-    const words = [...s.matchAll(/\S+/g)].map((m) => ({
+    const words = [...s.matchAll(/[\p{L}\p{M}]+/gu)].map((m) => ({
       text: m[0],
       begin: begin + m.index,
       end: begin + m.index + m[0].length,
@@ -92,9 +95,13 @@ async function seed(name, sentences, L, spans, entry) {
     await put(spans.Translation, [id], 'A sentence a machine translated', MACHINE);
   }
   await client.vocabLinks.create(entry, wordIds.slice(4, 6), MACHINE);
-  // Comment marks that show without pointing, one above the second band.
-  for (const i of [0, 3, 13]) {
-    await client.comments.create('token', wordIds[i], 'A question', words[i].text);
+  // Comment marks that show without pointing, one above the second band, on
+  // one-letter words, long ones beside others, and one of two digits.
+  const third = rows[0].words.length + rows[1].words.length;
+  for (const i of [0, 3, 13, third, third + 3, third + 7]) {
+    for (let n = i === third + 3 ? 11 : 1; n > 0; n--) {
+      await client.comments.create('token', wordIds[i], 'A question', words[i].text);
+    }
   }
   return { documentId, words: wordIds, sentences: sentenceIds };
 }
@@ -148,16 +155,52 @@ const boxes = (page) =>
       return { what: el.className, x: r.x, y: r.y, w: r.width, h: r.height };
     }),
   );
+const meets = (mark, b, by = 0.5) =>
+  mark.x < b.x + b.w - by &&
+  b.x < mark.x + mark.width - by &&
+  mark.y < b.y + b.h - by &&
+  b.y < mark.y + mark.height - by;
+// The mark stands on the empty top of the band, so a word is not its box but
+// its letters (`ink`). At the end of a line the gutter is a pixel or two short
+// of a badge and a mark side by side.
 const overlaps = (mark, all) =>
   all
-    .filter((b) => !/^igt-sentence( |$)/.test(b.what) && b.w > 0 && b.h > 0)
     .filter(
       (b) =>
-        mark.x < b.x + b.w - 0.5 &&
-        b.x < mark.x + mark.width - 0.5 &&
-        mark.y < b.y + b.h - 0.5 &&
-        b.y < mark.y + mark.height - 0.5,
-    );
+        !/^igt-(sentence|token-form|vocab__face|gap-form)( |$)/.test(b.what) && b.w > 0 && b.h > 0,
+    )
+    .filter((b) => meets(mark, b, b.what.startsWith('igt-cmt-badge') ? 5 : 0.5));
+// Where the letters of the words and of the text between them are drawn.
+const ink = (page) =>
+  page.evaluate(() => {
+    const ctx = document.createElement('canvas').getContext('2d');
+    return [
+      ...document.querySelectorAll(
+        '.igt-token-form .igt-vocab__face > span:not(.igt-accept-holder), .igt-gap-form',
+      ),
+    ].map((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const r = range.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const m = ctx.measureText(el.textContent.trim());
+      const base = r.y + (r.height - m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 2;
+      return {
+        what: `letters ${el.textContent.trim()}`,
+        x: r.x,
+        y: base + m.fontBoundingBoxAscent - m.actualBoundingBoxAscent,
+        w: r.width,
+        h: m.actualBoundingBoxAscent + m.actualBoundingBoxDescent,
+      };
+    });
+  });
+const scrollbars = (page) =>
+  page.evaluate(
+    () =>
+      [...document.querySelectorAll('.igt-grid')].filter((g) => g.scrollWidth > g.clientWidth)
+        .length,
+  );
 
 // Every word of the first document, first and last column and each band.
 for (const [name, doc, width] of [
@@ -166,12 +209,15 @@ for (const [name, doc, width] of [
   ['on a phone', () => latin, 390],
 ]) {
   test(`the mark moves nothing and covers nothing, ${name}`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 2600 });
+    test.setTimeout(120000);
+    await page.setViewportSize({ width, height: 4200 });
     await seedAuth(page);
     await openAnalyzeTab(page, projectId, doc().documentId);
     await away(page);
     await expect(wordMarks(page)).toHaveCount(0);
     const rest = await boxes(page);
+    const letters = await ink(page);
+    const wide = await scrollbars(page);
     for (const [i, id] of doc().words.entries()) {
       await column(page, id)
         .locator('.igt-token-form')
@@ -181,11 +227,16 @@ for (const [name, doc, width] of [
       if (i === 1) continue;
       const mark = await markOf(page, id).boundingBox();
       expect(overlaps(mark, rest), `word ${i + 1}`).toEqual([]);
+      expect(
+        letters.filter((b) => meets(mark, b)),
+        `word ${i + 1}`,
+      ).toEqual([]);
+      expect(await scrollbars(page), `word ${i + 1} gives a scrollbar`).toBe(wide);
       const card = await page
         .locator('.igt-sentence')
         .filter({ has: column(page, id) })
         .boundingBox();
-      expect(mark.y + mark.height).toBeLessThanOrEqual(card.y + card.height);
+      expect(mark.y).toBeGreaterThanOrEqual(card.y);
       // On top at its middle, so a press reaches it.
       expect(
         await markOf(page, id).evaluate((el) => {
@@ -194,8 +245,8 @@ for (const [name, doc, width] of [
           return el.contains(at);
         }),
       ).toBe(true);
-      if (i === 0) await shot(page, `word-${name.replaceAll(' ', '-')}`);
-      if (i === 4) await shot(page, `expression-${name.replaceAll(' ', '-')}`);
+      const what = { 0: 'commented', 3: 'one-letter-commented', 4: 'expression', 12: 'end' }[i];
+      if (what) await shot(page, `${what}-${name.replaceAll(' ', '-')}`);
     }
     for (const id of doc().sentences) {
       const row = page.locator(`.igt-sentence-anno:has([data-confirm-sentence="${id}"])`);
@@ -342,7 +393,58 @@ test('on a touch screen the word worked in has the mark', async ({ browser }) =>
   await context.close();
 });
 
-test('a list of alternatives opens below the mark', async ({ page }) => {
+test('a press accepts and gathers no word for an expression', async ({ page }) => {
+  await seedAuth(page);
+  await openAnalyzeTab(page, projectId, latin.documentId);
+  const [one, id] = latin.words.slice(9, 11);
+  await column(page, one)
+    .locator('.igt-token-form')
+    .click({ modifiers: ['Shift'], position: { x: 3, y: 12 } });
+  await expect(column(page, one).locator('.is-selected')).toHaveCount(1);
+  await column(page, id).locator('.igt-token-form').hover();
+  await markOf(page, id).click();
+  await expect(cellOf(page, id, 'Part of Speech')).toHaveClass(/igt-field--verified/);
+  await expect(page.locator('.igt-token-form.is-selected')).toHaveCount(0);
+  await saved(page);
+});
+
+// A long word's mark stands over the edge of the next column.
+for (const [name, doc] of [
+  ['left to right', () => latin],
+  ['right to left', () => arabic],
+]) {
+  test(`the pointer reaches the mark from the bottom of the column, ${name}`, async ({ page }) => {
+    await seedAuth(page);
+    await openAnalyzeTab(page, projectId, doc().documentId);
+    const id = doc().words[name === 'left to right' ? 11 : 7];
+    const next = doc().words[name === 'left to right' ? 12 : 8];
+    const gloss = await column(page, id).locator('.igt-morph-cell .igt-field').boundingBox();
+    const beside = await column(page, next).boundingBox();
+    await page.mouse.move(gloss.x + gloss.width / 2, gloss.y + gloss.height / 2);
+    const mark = await markOf(page, id).boundingBox();
+    const to = { x: mark.x + mark.width / 2, y: mark.y + mark.height / 2 };
+    // It does cross the next column.
+    expect(to.x).toBeGreaterThan(beside.x);
+    expect(to.x).toBeLessThan(beside.x + beside.width);
+    // Along the bottom first, then up.
+    await page.mouse.move(to.x, gloss.y + gloss.height / 2, { steps: 8 });
+    await page.mouse.move(to.x, to.y, { steps: 30 });
+    await expect(markOf(page, id)).toBeVisible();
+    expect(await markOf(page, id).evaluate((el) => el.matches(':hover'))).toBe(true);
+    // Resting there on the way is pointing at the next word, and so is going on.
+    await page.mouse.move(gloss.x + gloss.width / 2, gloss.y + gloss.height / 2);
+    await page.mouse.move(to.x, gloss.y + gloss.height / 2, { steps: 8 });
+    await expect(markOf(page, id)).toBeVisible();
+    await expect(markOf(page, next)).toBeVisible();
+    await expect(markOf(page, id)).toHaveCount(0);
+    await page.mouse.move(gloss.x + gloss.width / 2, gloss.y + gloss.height / 2);
+    await page.mouse.move(beside.x + beside.width / 2, gloss.y + gloss.height / 2, { steps: 8 });
+    await expect(wordMarks(page)).toHaveCount(1, { timeout: 100 });
+    await expect(markOf(page, next)).toHaveCount(1, { timeout: 100 });
+  });
+}
+
+test('an open list and the mark leave each other free', async ({ page }) => {
   // Last, since the glosses are in a tagset from here on.
   await client.spanLayers.setConfig(spanLayers.Gloss, 'igt', 'tagset', 'Classes');
   await seedAuth(page);
@@ -352,9 +454,13 @@ test('a list of alternatives opens below the mark', async ({ page }) => {
   await cell.click();
   const list = page.locator('.igt-alts');
   await expect(list).toBeVisible();
-  const [mark, box] = [await markOf(page, id).boundingBox(), await list.boundingBox()];
-  expect(box.y).toBeGreaterThanOrEqual(mark.y + mark.height);
-  expect(box.y).toBeLessThan(mark.y + mark.height + 6);
+  const [mark, box, at] = [
+    await markOf(page, id).boundingBox(),
+    await list.boundingBox(),
+    await cell.boundingBox(),
+  ];
+  expect(box.y).toBeGreaterThan(mark.y + mark.height);
+  expect(box.y).toBeLessThan(at.y + at.height + 6);
   await shot(page, 'list');
   await markOf(page, id).click();
   await expect(cellOf(page, id, 'Part of Speech')).toHaveClass(/igt-field--verified/);

@@ -405,7 +405,7 @@
    link | Copy | caret in an Arabic sentence too. ---- */
 .igt-sentence__tools {
   position: absolute;
-  top: 8px;
+  top: 0;
   inset-inline-end: 10px;
   z-index: 6;
   opacity: 0;
@@ -419,6 +419,13 @@
      under its quiet buttons. */
   background: var(--igt-surface);
   border-radius: calc(var(--radius) - 2px);
+}
+/* As high as the room over the grid, where a word's check mark begins. The
+   ring is drawn inside, since the card's edge cuts it off. */
+.igt-sentence__toolrow > button,
+.igt-copy > button {
+  height: 20px;
+  --tw-ring-inset: inset;
 }
 .igt-sentence:hover .igt-sentence__tools,
 .igt-sentence__tools:focus-within {
@@ -536,11 +543,6 @@
      but `clip` computes back to `hidden` whenever the other axis scrolls, so
      it does nothing here.) */
   padding-top: 8px;
-  /* And at the foot, for the check mark under a word of the last band (the
-     bands above have the row gap for it). The margin takes the room back, so
-     that only what follows the grid decides how far below it stands. */
-  padding-bottom: 16px;
-  margin-bottom: -16px;
   scrollbar-width: thin;
 }
 
@@ -652,7 +654,6 @@
 }
 
 .igt-token-col {
-  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 72px;
@@ -865,42 +866,41 @@
 }
 
 /* ---- the check mark that accepts a word or a sentence field ----
-   Under the word's column, in the gap below the band, where nothing else
-   stands: over the word are its comment badge and the sentence's tools. It
-   touches the column, so the pointer reaches it without leaving the word.
-   Gray: violet is a machine's value and nothing else. */
+   A word's hangs off the word's far edge beside its comment badge
+   (`.igt-cmt-badge`), a little higher: a long word leaves the badge alone the
+   room before the next one, so the mark stands over the letters of that one.
+   Its inline margin, the badge's width, is written by acceptMark.js. */
 .igt-accept-holder {
   position: absolute;
-  top: 100%;
-  inset-inline: 0;
-  z-index: 1;
+  top: -13px;
+  inset-inline-start: 100%;
+  z-index: 3;
   display: flex;
-  justify-content: center;
-  /* A morpheme's field stands 1px out of its row. */
-  padding-top: 1px;
 }
 .igt-accept {
+  flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  width: 28px;
+  width: 15px;
   height: 15px;
   padding: 0;
-  border: 1px solid var(--igt-line);
+  border: 1px solid hsl(var(--success) / 0.5);
   border-radius: 999px;
   background: var(--igt-surface);
-  color: var(--igt-gray-600);
+  color: hsl(var(--success));
   cursor: pointer;
 }
 .igt-accept__icon {
-  width: 12px;
-  height: 12px;
+  width: 11px;
+  height: 11px;
+  stroke-width: 3;
 }
 .igt-accept:hover {
-  background: var(--igt-hover);
-  border-color: var(--igt-gray-400);
-  color: var(--igt-gray-900);
+  background: hsl(var(--success));
+  border-color: hsl(var(--success));
+  color: hsl(var(--primary-foreground));
 }
 .igt-accept:focus-visible {
   outline: 2px solid var(--igt-ring);
@@ -921,7 +921,6 @@
   position: absolute;
   inset-inline-start: 3px;
   top: 0;
-  width: 18px;
   visibility: hidden;
 }
 .igt-sentence-anno:hover .igt-accept,
@@ -1651,10 +1650,6 @@
   gap: 8px;
   margin-inline-end: var(--igt-badge-gutter);
 }
-/* With no sentence field between, below the grid's own room (.igt-grid). */
-.igt-grid + .igt-sentence-links {
-  margin-top: 16px;
-}
 .igt-sentence-links__label {
   flex: 0 0 var(--igt-label-w);
   min-width: var(--igt-label-w);
@@ -1733,8 +1728,7 @@
 }
 
 .igt-sentence-annos {
-  /* The room of the check mark under the last band's words. */
-  margin-top: 16px;
+  margin-top: 6px;
   display: flex;
   flex-direction: column;
   gap: 4px;

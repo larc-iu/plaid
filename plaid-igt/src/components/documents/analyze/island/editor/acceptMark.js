@@ -7,19 +7,23 @@ import { cellByKey, isDrawn } from './shared.js';
 
 // lucide's Check, the Media tab's own mark for accepting a transcript row.
 const CHECK = svg`<path d="M20 6 9 17l-5-5" />`;
-// The mark's height and the pixel over it (igt-editor.css).
-const MARK_ROOM = 16;
+// The mark's width (igt-editor.css).
+const MARK_W = 15;
+// How long a pointer may rest on its way to a mark before the word under it
+// is the one it points at.
+const REST_MS = 400;
 
-// The check mark that accepts a word (Luke, 2026-12-29): under the column of
-// the word pointed at and of the word being worked in, while something stored
-// there awaits review by this writer. A press does what the accept key does
-// (review.js _acceptWord) and leaves focus and the view where they are.
+// The check mark that accepts a word (Luke, 2026-12-29): at the top of the
+// word's far edge, after its comment badge, on the word pointed at and on the
+// word being worked in, while something stored there awaits review by this
+// writer. A press does what the accept key does (review.js _acceptWord) and
+// leaves focus and the view where they are.
 //
 // A page holds hundreds of words and shows two marks at most, so they are not
 // in the grid's template: two holders, one for the pointer and one for focus,
-// are put into the word's column by hand. A column's children are a static
-// template, so lit never meets the holder, and a column it takes away takes
-// the holder with it. Each draw puts the holders where they belong again.
+// are put into the word's face by hand, before anything lit draws there, so
+// lit never meets them. A face it takes away takes the holder with it. Each
+// draw puts the holders where they belong again.
 export const acceptMark = {
   _initAcceptMarks() {
     const holder = () => {
@@ -29,10 +33,19 @@ export const acceptMark = {
     };
     this._acceptAt = { pointer: null, focus: null };
     this._acceptHolders = { pointer: holder(), focus: holder() };
+    // The word the pointer is over, while it may still be going to the mark of
+    // the one before: that mark can stand over the next column's edge.
+    this._acceptNext = undefined;
+    this._acceptRest = null;
     // A finger points at nothing: its word is the one it puts focus in.
     this._onAcceptPointer = (e) => {
       if (e.pointerType === 'touch') return;
-      this._acceptOn('pointer', e.type === 'pointerleave' ? null : this._wordColOf(e.target));
+      const col = e.type === 'pointerleave' ? null : this._wordColOf(e.target);
+      if (this._goingToMark(col, e)) {
+        this._acceptNext = col;
+        clearTimeout(this._acceptRest);
+        this._acceptRest = setTimeout(() => this._pointAt(this._acceptNext), REST_MS);
+      } else this._pointAt(col);
     };
     // Focus leaving for another cell is told by the focusin that follows. One
     // a drawing moves is read once the drawing is done (_placeAcceptMarks).
@@ -52,6 +65,36 @@ export const acceptMark = {
     this.container.removeEventListener('pointerleave', this._onAcceptPointer);
     this.container.removeEventListener('focusin', this._onAcceptFocus);
     this.container.removeEventListener('focusout', this._onAcceptFocus);
+    this._endAcceptWay();
+  },
+
+  _endAcceptWay() {
+    clearTimeout(this._acceptRest);
+    this._acceptNext = undefined;
+    this.container.removeEventListener('pointermove', this._onAcceptPointer);
+  },
+
+  _pointAt(col) {
+    this._endAcceptWay();
+    this._acceptOn('pointer', col);
+  },
+
+  // Whether a pointer that left the word whose mark shows is still in its
+  // column widened to reach the mark. Its moves are followed for as long.
+  _goingToMark(col, { clientX: x, clientY: y }) {
+    const { pointer: holder } = this._acceptHolders;
+    const from = this._wordColOf(holder);
+    if (!from || !holder.isConnected || col === from) return false;
+    const [a, b] = [from, holder].map((el) => el.getBoundingClientRect());
+    const near =
+      x >= Math.min(a.left, b.left) &&
+      x <= Math.max(a.right, b.right) &&
+      y >= Math.min(a.top, b.top) &&
+      y <= a.bottom;
+    if (near && this._acceptNext === undefined) {
+      this.container.addEventListener('pointermove', this._onAcceptPointer);
+    }
+    return near;
   },
 
   _wordColOf(el) {
@@ -65,7 +108,7 @@ export const acceptMark = {
     this._placeAcceptMarks();
   },
 
-  // Put each mark under its word, or take it away. After a drawing as well:
+  // Put each mark at its word, or take it away. After a drawing as well:
   // what a word holds, and where it is, may have changed.
   _placeAcceptMarks({ drawn = false } = {}) {
     const at = this._acceptAt;
@@ -94,20 +137,33 @@ export const acceptMark = {
       this._acceptButton({
         title: t('Accept word · {key}', { key: keys.words('analyze.accept') }),
         label: t('Accept {word}', { word }),
-        run: () => this._pressAcceptWord(wordId),
+        // The word's own click gathers it for an expression. What a click
+        // anywhere closes, this one closes too.
+        run: (e) => {
+          e.stopPropagation();
+          this._onDocClick(e);
+          this._pressAcceptWord(wordId);
+        },
       }),
       holder,
     );
-    if (holder.parentNode !== col) col.append(holder);
+    const face = col.querySelector('.igt-vocab__face');
+    if (holder.parentNode !== face) face.prepend(holder);
+    const start = `${this._acceptStart(face)}px`;
+    if (holder.style.marginInlineStart !== start) holder.style.marginInlineStart = start;
   },
 
-  // The room the mark takes right under `el`, a cell in its word's last row: a
-  // list opening there stands below it. None under a cell higher up.
-  _acceptRoomUnder(el) {
-    const col = this._wordColOf(el);
-    if (!col || this.readOnly || !this._wordHasUnverified(col.dataset.wordCol)) return 0;
-    const under = col.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom;
-    return under < MARK_ROOM ? under + MARK_ROOM : 0;
+  // How far past the word its mark stands: after the comment badge, whose
+  // width goes by its count, but never past the grid's edge, which would
+  // give the sentence a scrollbar.
+  _acceptStart(face) {
+    const badge = face.querySelector('.igt-cmt-badge')?.offsetWidth ?? 0;
+    const [word, grid] = [face, face.closest('.igt-tokens')].map((el) =>
+      el.getBoundingClientRect(),
+    );
+    const rtl = getComputedStyle(face).direction === 'rtl';
+    const room = Math.floor(rtl ? word.left - grid.left : grid.right - word.right);
+    return room < badge ? badge : Math.min(badge, Math.max(0, room - MARK_W));
   },
 
   // The same mark after a sentence field's value (grid.js _sentenceAnnos), in
