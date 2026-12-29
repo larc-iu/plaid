@@ -65,6 +65,18 @@ const joinRow = (id) => {
     (b) => b.textContent.trim() === 'Join with next word',
   );
 };
+// A value typed in the word's POS cell, refused by the server with focus
+// elsewhere, and waiting there to be sent again.
+const refusedCell = async (id) => {
+  const cell = col(id).querySelector('.igt-field[aria-label^="POS"]');
+  const key = cell.dataset.cellKey;
+  col('w-1').querySelector('.igt-field').focus();
+  const ticket = editor._cells.sending(key, { saved: '', typed: 'typed' });
+  editor._cells.settle(ticket, { landed: false, status: 500, readBack: true });
+  await settle(2);
+  expect(editor._cells.unsentOf(key)).toBeTruthy();
+  return cell;
+};
 const forms = (doc) => doc.sentences.flatMap((s) => s.tokens.map((w) => w.content));
 const answer = () => {
   let say;
@@ -121,14 +133,12 @@ describe('a space in the Respell box', () => {
     expect(box()).toBeNull();
   });
 
-  it('is refused in the box when it deletes a word with an unsaved cell', () => {
+  it('is refused in the box when it deletes a word with an unsaved cell', async () => {
     const { ask } = answer();
     const { doc } = mount({ confirmWordSplit: ask });
-    col('w-2').querySelector('.igt-field').focus();
+    await refusedCell('w-2');
+    chip('w-2').focus();
     key(document.activeElement, 'F2');
-    const cell = col('w-2').querySelector('.igt-field[data-cell-key]');
-    cell.dataset.orig = '';
-    cell.value = 'typed';
     box().value = 'ko ta';
     key(box(), 'Enter');
     expect(ask).not.toHaveBeenCalled();
@@ -184,13 +194,25 @@ describe('Join with next word', () => {
     expect(joinRow('w-2')).toBeTruthy();
   });
 
-  it('goes to a cell of either word that is not saved, and joins nothing', () => {
+  it('joins two words whose cells were typed in and left', () => {
     const { doc } = mount();
-    const row = joinRow('w-2');
-    const cell = col('w-3').querySelector('.igt-field[data-cell-key]');
-    cell.dataset.orig = '';
-    cell.value = 'typed';
-    click(row);
+    for (const id of ['w-2', 'w-3']) {
+      const cell = col(id).querySelector('.igt-field[aria-label^="POS"]');
+      cell.focus();
+      cell.value = `pos-${id}`;
+      cell.dispatchEvent(new Event('input', { bubbles: true }));
+      cell.blur();
+    }
+    click(joinRow('w-2'));
+    expect(notifyWarning).not.toHaveBeenCalled();
+    expect(forms(doc)).toEqual(['kai', 'imer', 'da']);
+    expect(doc.sentences[0].tokens[1].annotations.POS.value).toBe('pos-w-2 | pos-w-3');
+  });
+
+  it('goes to a cell of either word that is not saved, and joins nothing', async () => {
+    const { doc } = mount();
+    const cell = await refusedCell('w-3');
+    click(joinRow('w-2'));
     expect(forms(doc)).toEqual(['kai', 'im', 'er', 'da']);
     expect(document.activeElement).toBe(cell);
     expect(notifyWarning).toHaveBeenCalledWith(

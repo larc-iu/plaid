@@ -28,19 +28,17 @@ export const wordJoin = {
     };
   },
 
-  // A cell of the word whose text is not stored: typed and refused, or held
-  // to be sent again.
+  // A cell of the word holding text that is not stored: refused and waiting to
+  // be sent again, or in conflict with another person's (the cell engine). What
+  // is typed in any other cell was sent as the cell was left, on the way here.
+  // Not told by the input's `dataset.orig`, which is the value the cell was
+  // last entered with, and still that after the text typed over it is saved.
   _unsavedCellOf(tokenId) {
     const cells = this.container.querySelectorAll(
       `[data-word-col="${tokenId}"] .igt-field[data-cell-key]`,
     );
-    return [...cells].find((el) => {
-      const key = el.dataset.cellKey;
-      return (
-        this._cells.unsentOf(key) ||
-        this._cells.conflictOf(key) ||
-        (el.dataset.orig != null && el.value !== el.dataset.orig)
-      );
+    return [...cells].find(({ dataset: { cellKey } }) => {
+      return this._cells.unsentOf(cellKey) || this._cells.conflictOf(cellKey);
     });
   },
 
