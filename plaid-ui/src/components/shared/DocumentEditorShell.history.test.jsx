@@ -297,6 +297,24 @@ describe('a History entry in the address', () => {
     await view.unmount();
   });
 
+  it('pins the line over an entry under the tabs of the editor alone, and in a wide window', async () => {
+    const line = 'This is the document as of';
+    await mount('/p/p1/d/d1?tab=analyze&history=g1');
+    expect(seen.strip.below).not.toBeNull();
+    expect(view.container.textContent.split(line)).toHaveLength(2);
+    const width = window.innerWidth;
+    window.innerWidth = 900;
+    await view.step(() => window.dispatchEvent(new Event('resize')));
+    expect(seen.strip.below).toBeNull();
+    expect(view.container.textContent.split(line)).toHaveLength(2);
+    window.innerWidth = width;
+    await view.unmount();
+    await mount('/p/p1/d/d1?tab=baseline&history=g1');
+    expect(seen.strip.below).toBeNull();
+    expect(view.container.textContent.split(line)).toHaveLength(2);
+    await view.unmount();
+  });
+
   describe('Highlight changes', () => {
     const marks = {
       steps: [

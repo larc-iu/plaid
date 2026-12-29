@@ -92,38 +92,9 @@ export const createPlaceKeeper = () => {
       pending = null;
       settled = true;
       const same = el.dataset.place === place.id && view === place.view;
-      const header = headerBottom();
-      const { top, height } = el.getBoundingClientRect();
-      // The header may have grown over what was left showing of it.
-      const want =
-        same && place.top + height > header + SLIVER ? place.top : Math.max(place.top, header);
-      window.scrollBy(0, top - want);
+      const want = same ? place.top : Math.max(place.top, headerBottom());
+      window.scrollBy(0, el.getBoundingClientRect().top - want);
       landed = { place, el, top: el.getBoundingClientRect().top };
-    },
-    /**
-     * Keep the sentence at the top of the window where it is while `change`
-     * slides the page to another width, which the text above it wraps to: the
-     * browser does not hold a page still while its padding changes. For as
-     * long as the slide runs, and no longer.
-     */
-    holdThrough(change) {
-      const here = topPlace();
-      change();
-      if (!here || typeof ResizeObserver === 'undefined') return;
-      const keep = () => {
-        const el = placeEl(here.id);
-        if (el) window.scrollBy(0, el.getBoundingClientRect().top - here.top);
-      };
-      const slides = document
-        .getAnimations()
-        .filter((a) => a.transitionProperty === 'padding-left');
-      keep();
-      const observer = new ResizeObserver(keep);
-      observer.observe(document.body);
-      Promise.allSettled(slides.map((a) => a.finished)).then(() => {
-        keep();
-        observer.disconnect();
-      });
     },
     /** The reader is going somewhere of their own choosing. */
     drop() {

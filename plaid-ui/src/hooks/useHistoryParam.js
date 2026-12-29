@@ -69,8 +69,9 @@ export function useHistoryParam({ selectedId, ready, open }) {
 
   const select = useCallback((id) => setParams((p) => write(p, id, chosen)), [setParams, chosen]);
   const clear = useCallback(() => setParams((p) => write(p, null), { replace: true }), [setParams]);
-  // The view of the entry on screen as the reader chose it, named with it, since the address may name
-  // the entry before, or none, while a pick is on its way.
+  // The view of the entry on screen as the reader chose it, named with it,
+  // since the address may name the entry before, or none, while a pick is on
+  // its way.
   const setView = useCallback(
     (next) => {
       setChosen(next);

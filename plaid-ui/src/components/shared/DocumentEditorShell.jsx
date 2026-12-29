@@ -36,6 +36,7 @@ import { DocumentHistoryPanel } from './DocumentHistoryPanel.jsx';
 import { DocumentTabStrip } from './DocumentTabStrip.jsx';
 import { EdgeRail } from './EdgeRail.jsx';
 import { HistoricalBanner } from './HistoricalBanner.jsx';
+import { useWideEnoughToDock } from '../assistant/useDock.js';
 import { KeepPlace } from './KeepPlace.jsx';
 import { createPlaceKeeper } from '../../lib/placeKeeper.js';
 import { useHistoryHighlight } from '../../hooks/useHistoryHighlight.js';
@@ -99,14 +100,14 @@ import { t, tc } from '../../lib/i18n.js';
 // - `roleWords`, `layerWords`: History's words for the app's rows.
 // - `historyChanges(context)`, optional: the app's view of what a History
 //   entry changed. Given, the line over a picked entry stays pinned under the
-//   tabs and switches between the document as of the entry and what it
-//   changed, shown in place of the tab (`?historyView=changes`). It opens on
-//   the one last chosen there, the document until one was. Not given, an entry
-//   shows the document as of it, with no switch. The context carries
-//   `historySnapshot`, the document after the entry once it has been read
-//   (null until then), and `backToNow()`, for a write the view makes from
-//   History (an undo): it leaves the entry for the document now, read again,
-//   with the rail read again, as a restore does.
+//   tabs of the editor, in a window with room for it, and switches between
+//   the document as of the entry and what it changed, shown in place of the
+//   tab (`?historyView=changes`). It opens on the one last chosen there, the
+//   document until one was. Not given, an entry shows the document as of it,
+//   with no switch. The context carries `historySnapshot`, the document after
+//   the entry once it has been read (null until then), and `backToNow()`, for
+//   a write the view makes from History (an undo): it leaves the entry for the
+//   document now, read again, with the rail read again, as a restore does.
 // - `useHistoryChanges({ client, documentId, pastEntry, historySnapshot,
 //   wanted })`, a hook, with `historyChanges`: reads what the entry open
 //   changed, once `wanted`, for that view (handed to it as `changes` on the
@@ -392,17 +393,12 @@ const DocumentEditor = ({ app, documentClient }) => {
   // timing).
   useEffect(() => {
     const root = window.document.documentElement;
-    place.holdThrough(() =>
-      root.style.setProperty(
-        '--plaid-history-width',
-        history.drawerOpen ? `${HISTORY_DRAWER_WIDTH}px` : '0px',
-      ),
+    root.style.setProperty(
+      '--plaid-history-width',
+      history.drawerOpen ? `${HISTORY_DRAWER_WIDTH}px` : '0px',
     );
-  }, [history.drawerOpen, place]);
-  useEffect(
-    () => () => window.document.documentElement.style.removeProperty('--plaid-history-width'),
-    [],
-  );
+    return () => root.style.removeProperty('--plaid-history-width');
+  }, [history.drawerOpen]);
   const pastEntry = history.selectedEntry;
   const shown = history.snapshot ?? doc;
   const onPastTab = app.tabs.past.includes(tab);
@@ -529,6 +525,7 @@ const DocumentEditor = ({ app, documentClient }) => {
   // ask, and only on the tab whose content it points into. The PANEL itself is
   // the shell's and is open on every tab.
   const onEditor = tab === app.tabs.editor;
+  const roomToPin = useWideEnoughToDock();
   const assistantAvailable = useAssistantAvailable(client, projectId, app.assistantApp);
   // A citation into THIS document scrolls the editor instead of opening a
   // second browser tab: the URL params the annotation editor already watches,
@@ -638,6 +635,10 @@ const DocumentEditor = ({ app, documentClient }) => {
     place,
   };
 
+  // With the steps between changes on it, the line is wanted far down the
+  // editor too. Anywhere else it stands over the page and scrolls with it, and
+  // in a narrow window, where it wraps to half the height.
+  const bannerPinned = changesShown && onEditor && roomToPin;
   const banner = (
     <HistoricalBanner
       entry={pastEntry}
@@ -645,7 +646,7 @@ const DocumentEditor = ({ app, documentClient }) => {
       view={historyParam.view}
       onView={changesShown ? historyParam.setView : undefined}
       highlight={highlight.control(changes)}
-      className={changesShown ? 'mb-1' : 'mb-4'}
+      className={bannerPinned ? 'mb-1' : 'mb-4'}
     />
   );
 
@@ -725,13 +726,12 @@ const DocumentEditor = ({ app, documentClient }) => {
             </Button>
           </>
         }
-        // With controls on it the line is wanted far down a document too.
-        below={changesShown ? banner : null}
+        below={bannerPinned ? banner : null}
       />
 
-      {((pastEntry && !changesShown) || lockBanner || jobBanner) && (
+      {((pastEntry && !bannerPinned) || lockBanner || jobBanner) && (
         <div className={wide ? DOC_GUTTER : cn('max-w-[1320px]', DOC_GUTTER)}>
-          {!changesShown && banner}
+          {!bannerPinned && banner}
           {lockBanner && <RunBanner {...lockBanner} />}
           {jobBanner && (
             <RunBanner

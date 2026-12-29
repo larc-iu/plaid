@@ -99,6 +99,18 @@ test('a reader stays at the sentence from entry to entry, and back to the docume
   await expect(page).toHaveURL(/page=3/);
 });
 
+// The page wraps to a narrower width beside the rail, above the reader too.
+test('opening and closing the rail holds the text where it is', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await open(page);
+  await expect(sentence(page, 58)).toBeAttached({ timeout: 20000 });
+  await scrollTo(page, 58, 60);
+  await openRail(page);
+  await near(sentence(page, 58), 60);
+  await pressHistory(page);
+  await near(sentence(page, 58), 60);
+});
+
 test('Changes opens at the sentence, or the nearest changed, and the document takes the reader back', async ({
   page,
 }) => {
