@@ -3,6 +3,7 @@
 // the server answers. The browser spec (e2e/analyze-words.spec.js) runs both
 // on a real server.
 import { beforeEach, describe, expect, it } from 'vitest';
+import { refusal } from '../../../plaid-client-js/src/testing.js';
 import { buildRawDoc, makeFakeClient, makeIgtDoc, resetIds, settle } from './test-helpers.js';
 import { nextWordOf } from './nextWord.js';
 
@@ -191,5 +192,58 @@ describe('a join and a merge on the Tokenize tab', () => {
     // The transcript row's text changed, as in a respell of the word.
     const respelled = await run(user, 'im er', 3, (d) => d.respellWord('w-1', 'om'));
     expect(joined.segment.metadata).toEqual(respelled.segment.metadata);
+  });
+});
+
+describe('a text changed elsewhere before the write arrives', () => {
+  // The server refuses the first send, and holds `body` when read again.
+  const against = (body, words) => {
+    const { doc, client } = open({ body: 'im er da' });
+    const { doc: theirs } = open({ body, words });
+    theirs.raw.textLayers[0].text.digest = 'digest-elsewhere';
+    client.documents.get = async () => theirs.raw;
+    const answer = client._postBatch;
+    let refused = false;
+    client._postBatch = async (...args) => {
+      if (refused) return answer(...args);
+      refused = true;
+      throw refusal(409, { error: 'text-changed' });
+    };
+    const errors = [];
+    doc.onError = (m) => errors.push(m);
+    return { doc, client, errors };
+  };
+  const moved = [
+    { id: 'w-0', begin: 0, end: 2 },
+    { id: 'w-1', begin: 3, end: 5 },
+    { id: 'w-2', begin: 6, end: 8 },
+    { id: 'w-3', begin: 9, end: 11 },
+  ];
+
+  it('is joined, or split, at the place the words have there', async () => {
+    const join = against('oh im er da', moved);
+    expect(await join.doc.joinWithNextWord('w-1')).toBe(true);
+    const cuts = join.client.calls.filter((c) => c.kind === 'texts.update');
+    expect(cuts.at(-1).args[1]).toEqual([{ type: 'delete', index: 5, value: 1 }]);
+    expect(cuts.at(-1).args[3].base).toBe('digest-elsewhere');
+
+    const split = against('oh im er da', moved);
+    expect(await split.doc.respellWord('w-1', 'i m')).toBe(true);
+    const edits = split.client.calls.filter((c) => c.kind === 'texts.edit');
+    expect(edits.at(-1).args[1]).toEqual([{ type: 'insert', index: 4, value: ' ' }]);
+  });
+
+  it('is left alone when a word reads otherwise there', async () => {
+    const words = [
+      { id: 'w-1', begin: 0, end: 2 },
+      { id: 'w-2', begin: 3, end: 5 },
+      { id: 'w-3', begin: 6, end: 8 },
+    ];
+    const { doc, client, errors } = against('im ar da', words);
+    expect(await doc.joinWithNextWord('w-1')).toBe(false);
+    expect(client.calls.filter((c) => c.kind === 'texts.update')).toHaveLength(1);
+    await settle(3);
+    expect(doc.body).toBe('im ar da');
+    expect(errors.join()).toContain('“im er” was changed elsewhere. Not joined.');
   });
 });
