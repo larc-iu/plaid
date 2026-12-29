@@ -629,9 +629,21 @@ The word keeps its morphemes, glosses, lexicon links, multi-word expressions, an
 A word with one morpheme spelled as the word gets the new spelling there too.
 A word split into morphemes keeps their forms as they are.
 
-A spelling must have at least one character and no space.
-To split a word, use the Tokenize tab.
+A spelling must have at least one character.
 To add or delete words, edit the text of the sentence.
+
+== Splitting and joining words
+
+To split a word in Analyze, respell it with a space: `imer` typed as `im er` becomes two words, and two spaces make three.
+The part that holds more of the word keeps its morphemes, glosses, links, and comments, and the first does when two hold as much.
+A part you typed whole is a word only when the project tokenizes new text.
+Plaid IGT asks first when the new spelling deletes something, as when none of the word's letters are left.
+
+**Join with next word** in a word's popover makes one word of it and the next word of the sentence, and deletes the space between them.
+What the two words keep and lose is what they do when you merge them on the Tokenize tab, and Plaid IGT asks first when annotations are deleted.
+It is not in the popover of the last word of a sentence, or of a word with punctuation between it and the next.
+
+To split a word where no space belongs, as in a script written without spaces, use the Tokenize tab.
 
 == Editing the text of a sentence
 
@@ -1349,7 +1361,7 @@ Some changes are skipped:
 
 * One that would leave a word, a morpheme form, or an entry empty.
 * One a closed tagset refuses.
-* A word whose new spelling the **Respell** box in Analyze would refuse.
+* A word whose new spelling has a space, or is one the **Respell** box in Analyze would refuse.
 * A place that changed after the preview. The message after **Apply** says how many. In **Replace in a field**, this is any match whose sentence reads differently where the pattern looks.
 
 A long preview is paged, and a document's heading ticks every match in that document.
@@ -3207,7 +3219,7 @@ Moving and editing:
 
 | **Enter** (sentence field) | Save the value and leave the field, accepting a marked value you have not changed. **Shift+Enter** starts a new line, and **Tab** moves to the same field of the next sentence.
 
-| **F2** | Respell the current word in a box over it, its text selected. **Enter** saves, **Esc** or clicking elsewhere cancels.
+| **F2** | Respell the current word in a box over it, its text selected. A space splits it. **Enter** saves, **Esc** or clicking elsewhere cancels.
 
 | **Shift+F2** | Edit the text of the sentence in a box above its words. **Enter** saves, and **Esc** cancels.
 
@@ -3370,7 +3382,7 @@ A later edit of the baseline follows these rules, beyond the ones under <<_later
 * When a space splits a word, the part holding more of the word keeps its analysis, and the other part is a new word with none.
 * Deleting everything between two words joins them too, and so does typing letters in place of the space. More than two words can become one.
 * Words of two different sentences are never joined, and neither is a word that is only punctuation or that the project ignores.
-* Two words that already stood together with no space between them stay two words. Merge them on the Tokenize tab.
+* Two words that already stood together with no space between them stay two words. Merge them on the Tokenize tab, or with **Join with next word** in Analyze.
 * Punctuation the ignored tokens rule splits words at, typed at the start or end of a word on the Baseline or Media tab, stays out of the word.
 * **Ctrl/Cmd+Z** in the box undoes typing, and **Ctrl/Cmd+Shift+Z** redoes it.
 
@@ -3429,9 +3441,15 @@ When a detection run is stopped or fails, or the **Media** tab is left during it
 
 A spelling is refused when it:
 
-* has no character, or has a space,
+* has no character,
 * starts with a combining mark,
 * is an ignored token (see <<_ignored_tokens>>).
+
+With a space in it, each part is held to the same.
+Spaces at the ends are left out, and several in a row count as one.
+A space is refused where a typed space does not split words, and in a word that holds a space already.
+
+A word is not joined with the next while a cell of either holds text that is not saved.
 
 === Keys at the edge of a page
 
