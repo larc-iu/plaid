@@ -52,6 +52,7 @@ import { vocabPopover } from './editor/vocabPopover.js';
 import { pairPicker } from './editor/pairPicker.js';
 import { conflicts } from './editor/conflicts.js';
 import { respell } from './editor/respell.js';
+import { wordJoin } from './editor/wordJoin.js';
 import { redraw } from './editor/redraw.js';
 import { suggestions } from './editor/suggestions.js';
 import { analysisSuggestions } from './editor/analysisSuggestions.js';
@@ -80,6 +81,8 @@ export class IgtEditor {
       canComment = false,
       canDeleteAnyComment = false,
       confirmDeleteComment = null,
+      confirmWordSplit = null,
+      confirmWordJoin = null,
       assistantOnline = false,
       onNavigateTab = null,
       onOpenAutoAnalyze = null,
@@ -123,6 +126,11 @@ export class IgtEditor {
     // entry and no restore, and a mis-click on a colleague's thread is
     // permanent. A mount that cannot ask does not get to delete.
     this.confirmDeleteComment = confirmDeleteComment;
+    // Asked before a word is split (its edits, respell.js) or joined with
+    // the next (the two words): null when nothing is lost, else a promise of
+    // the answer.
+    this.confirmWordSplit = confirmWordSplit;
+    this.confirmWordJoin = confirmWordJoin;
     // Whether a sentence offers "Ask". Discovered after mount, so it also has
     // a setter (see editor/assistant.js).
     this.assistantOnline = assistantOnline;
@@ -1255,6 +1263,7 @@ Object.assign(
   telemetry,
   conflicts,
   respell,
+  wordJoin,
   redraw,
   sentenceLinks,
   suggestions,

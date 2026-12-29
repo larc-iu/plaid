@@ -305,5 +305,8 @@
   "Channel {n}: {speaker}": "Canal {n} : {speaker}",
   "Channel {n}: no speaker": "Canal {n} : aucun locuteur",
   "{summary}. Proposed segments edited.": "{summary}. Segments proposés modifiés.",
-  "Edit the text of the sentence": "Modifier le texte de la phrase"
+  "Edit the text of the sentence": "Modifier le texte de la phrase",
+  "Failed to join words": "Échec de la fusion des mots",
+  "The saved text could not be read. Reload the page.": "Le texte enregistré n’a pas pu être lu. Rechargez la page.",
+  "“{word}” was changed elsewhere. Not joined.": "« {word} » a été modifié ailleurs. Mots non fusionnés."
 }

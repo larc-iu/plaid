@@ -16,7 +16,8 @@ import { useVocabularyHomes, vocabularyHome } from '../../../hooks/useVocabulary
 import { useAskAssistant } from '@ui/components/assistant/subject.js';
 import { onSentenceFocus } from '../hooks/focusHandoff.js';
 import { readLastSentence, writeLastSentence } from './lastSentence.js';
-import { t } from '@ui/lib/i18n.js';
+import { joinQuestion, splitQuestion } from './wordQuestions.js';
+import { t, tc } from '@ui/lib/i18n.js';
 
 // Thin React shell around the vanilla IgtEditor island. Consumes the single
 // shared IgtDocument from DocumentContext (the same instance the other tabs use)
@@ -206,6 +207,19 @@ export const AnalyzeIsland = () => {
         ? { sentenceId: focusParamRef.current }
         : last && { ...last, keepPage: pageAskedRef.current };
     }
+    // The question before a word is split or joined, null for none. The island
+    // puts focus on the word after it, and it closes with the island.
+    const left = new AbortController();
+    const ask = (description, said) =>
+      description
+        ? confirmRef.current({
+            ...said,
+            description,
+            destructive: true,
+            returnFocus: false,
+            signal: left.signal,
+          })
+        : null;
     editorRef.current = new IgtEditor(hostRef.current, doc, {
       readOnly,
       // Not `!readOnly`: an Auto-analyze run takes the document read-only for
@@ -226,6 +240,13 @@ export const AnalyzeIsland = () => {
           description: t('This cannot be undone.'),
           confirmLabel: t('Delete'),
           destructive: true,
+        }),
+      confirmWordSplit: (gaps) =>
+        ask(splitQuestion(doc, gaps), { title: t('Split word?'), confirmLabel: t('Split') }),
+      confirmWordJoin: (words) =>
+        ask(joinQuestion(doc, words), {
+          title: t('Join words?'),
+          confirmLabel: tc('words', 'Join'),
         }),
       assistantOnline,
       onNavigateTab: (tab) => {
@@ -263,6 +284,7 @@ export const AnalyzeIsland = () => {
         editorRef.current.destroy();
         editorRef.current = null;
       }
+      left.abort();
     };
     // readOnly intentionally excluded — synced via the effect below without
     // tearing down the island. doc identity changes on (re)load / time-travel.

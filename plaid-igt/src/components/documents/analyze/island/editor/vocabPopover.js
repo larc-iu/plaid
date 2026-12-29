@@ -203,6 +203,7 @@ export const vocabPopover = {
   // from a morpheme.
   _spreadPopover(tokenId, formText, kind) {
     const like = kind === 'mwe' ? null : this._sameFormUnanalyzed(tokenId);
+    const join = kind === 'word' ? this._joinRow(tokenId) : null;
     const pos = this._popoverPos;
     const posStyle = pos
       ? `position:fixed;left:${pos.left}px;top:${pos.top}px;transform:none;margin-top:0;`
@@ -262,6 +263,19 @@ export const vocabPopover = {
             }}
           >
             ${t('Respell')}
+          </button>`
+        : nothing}
+      ${join
+        ? html`<button
+            type="button"
+            class="igt-vocab-pop__all"
+            title=${join.title}
+            @click=${(e) => {
+              e.stopPropagation();
+              join.onSelect();
+            }}
+          >
+            ${join.label}
           </button>`
         : nothing}
       ${kind === 'morpheme'
@@ -398,6 +412,8 @@ export const vocabPopover = {
         onSelect: () => this._openRespell(tokenId),
       });
     }
+    const join = kind === 'word' ? this._joinRow(tokenId) : null;
+    if (join) extraRows.push(join);
     // Rows the keyboard can land on: every item, the create row, the extras.
     const total = limited.length + (canCreate ? 1 : 0) + extraRows.length;
     // The row the render picked, told apart from one the user moved to, so a
@@ -792,7 +808,7 @@ export const vocabPopover = {
               r.onSelect();
             }}
           >
-            ${r.kind === 'respell'
+            ${r.kind === 'respell' || r.kind === 'join'
               ? nothing
               : html`<svg viewBox="0 0 16 12" aria-hidden="true">
                   <path d="M1.5 3v6h13V3" stroke-width="1.2" stroke-linecap="round"></path>

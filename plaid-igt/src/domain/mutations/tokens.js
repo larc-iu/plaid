@@ -43,6 +43,8 @@ import {
   sameStoredValue,
   FORM_PROBS_KEY,
   retypedSegmentStamps,
+  PLAID_NAMESPACE,
+  PRESERVE_ON_SPLIT_KEY,
 } from '@larc-iu/plaid-client';
 import {
   newHalfMetadata,
@@ -52,18 +54,23 @@ import {
 } from '../tokenReshape.js';
 import { reparentSpans, reparentVocabLinks } from './reparent.js';
 import { applyMergeRules, sendJoinedStamps } from '../igtConstraints.js';
-import { applyTextEditsLocally, removeTokensLocally } from '../textEdits.js';
+import { applyGapsLocally, applyTextEditsLocally, removeTokensLocally } from '../textEdits.js';
 import {
   RESPELL_UNCHANGED,
   respellIgnoredRule,
   respellOps,
   RESPELL_IGNORED,
+  respellParts,
   respellRefusal,
-  respelling,
+  splitsOnSpace,
+  splitWord,
 } from '../respell.js';
+import { countSubWordAnnotationLoss } from '../annotationLoss.js';
+import { nextWordOf } from '../nextWord.js';
 import { soleForms } from '../soleMorphemeForms.js';
 import { applyReshape } from '@ui/domain/textReshape.js';
-import { reshapeVocabLinks } from './document.js';
+import { reshapeVocabLinks, tokenizeLayerOf } from './document.js';
+import { sidedOps } from './alignment.js';
 import { pendingId, settledId } from '@ui/domain/pendingIds.js';
 import { notSetUp } from '@ui/domain/setupGuard.js';
 import { t, msg } from '@ui/lib/i18n.js';
@@ -117,6 +124,63 @@ export const mergeAbsorbs = (info, body, words) => {
   );
 };
 
+// What was changed elsewhere since a word edit was made: said as a notice.
+const changedElsewhere = (message) =>
+  Object.assign(new Error(message), { status: 409, changedElsewhere: true, notice: true });
+
+// A word respelled as several (respell.js `splitWord`) shown as the server
+// leaves it (plaid-core `split-spaced-words`): the word and its morphemes on
+// the part `home`, each other part that holds one of its letters a new word
+// with a bare morpheme where the word had one, and a part typed whole a word
+// only when new text gets words (`tokenizes`). None of its letters left, the
+// word is deleted. `ids` are the new rows' (`{ word, morpheme }` by part).
+const showWordSplit = (
+  next,
+  infoNext,
+  vocabs,
+  { textId, wordId, begin, end, split, ids, tokenizes },
+) => {
+  const layer = infoNext.primaryTokenLayer;
+  const word = (layer?.tokens || []).find((tok) => settledId(tok.id) === settledId(wordId));
+  if (!word) return;
+  const metadata = word.metadata || {};
+  const morphemes = (infoNext.morphemeTokenLayer?.tokens || []).filter(
+    (m) => m.begin === begin && m.end === end,
+  );
+  const under = new Set(morphemes.map((m) => m.id));
+  const precedence = morphemes.map((m) => m.precedence).find((p) => p != null) ?? 1;
+  applyGapsLocally(next, textId, split.gaps);
+  const home = split.parts[split.home];
+  if (!home) removeTokensLocally(next, textId, [word.id, ...under], vocabs);
+  const onto = (l, ids) => {
+    if (!l || !home) return;
+    l.tokens = l.tokens.map((tok) =>
+      ids.has(tok.id) ? { ...tok, begin: home.begin, end: home.end } : tok,
+    );
+  };
+  onto(layer, new Set([word.id]));
+  onto(infoNext.morphemeTokenLayer, under);
+  const inherited = Object.fromEntries(
+    (layer.config?.[PLAID_NAMESPACE]?.[PRESERVE_ON_SPLIT_KEY] || [])
+      .filter((key) => metadata[key] !== undefined)
+      .map((key) => [key, metadata[key]]),
+  );
+  split.parts.forEach((part, i) => {
+    if (i === split.home || (!part.kept && !tokenizes)) return;
+    const at = { text: textId, begin: part.begin, end: part.end };
+    layer.tokens = [
+      ...layer.tokens,
+      { id: ids[i].word, ...at, metadata: part.kept ? inherited : {} },
+    ].sort((a, b) => a.begin - b.begin);
+    if (part.kept && under.size) {
+      infoNext.morphemeTokenLayer.tokens = [
+        ...infoNext.morphemeTokenLayer.tokens,
+        { id: ids[i].morpheme, ...at, precedence, metadata: {} },
+      ];
+    }
+  });
+};
+
 export const tokenMutations = {
   // Set or update a per-orthography metadata key (`orthographyKey(name)`) on a word
   // token. Orthographies derive from the token's metadata at render time, so
@@ -155,42 +219,65 @@ export const tokenMutations = {
   // refuses it (respellRefusal), and a spelling that is the word's own sends
   // nothing. A text changed since is read again and respelled when the word
   // still reads as it did, else refused, as Bulk Edit's replan does.
+  //
+  // A space typed in it splits the word (Luke, 2026-12-29), where the text
+  // splits words at a space (splitsOnSpace). The text then goes as Edit text
+  // sends its edits (texts.edit: the edits at their places, by which the
+  // server splits), in the same batch, and the parts are shown at once
+  // (`showWordSplit`) under ids the answer's take the place of. The sole
+  // morpheme follows the part the word goes on as.
   async respellWord(tokenId, typed) {
     const info = this.layerInfo;
     const textId = info.primaryTextLayer?.text?.id;
     const word = (info.primaryTokenLayer?.tokens || []).find((tok) => tok.id === tokenId);
     if (!textId || !word) return this.refuse(t('Word not found'));
     const old = cpSlice(this.body, word.begin, word.end);
-    const refusal = respellRefusal(old, typed, respellIgnoredRule(info));
+    const splits = splitsOnSpace(info);
+    const refusal = respellRefusal(old, typed, respellIgnoredRule(info), { splits });
     if (refusal === RESPELL_UNCHANGED) return true;
     if (refusal) return this.refuse(refusal);
-    const value = respelling(typed);
+    const parts = respellParts(old, typed, splits);
+    const value = parts.join(' ');
+    // Several words of it, at the place the word has when it is asked.
+    const splitAt = (w) => (parts.length > 1 ? splitWord(old, parts, w.begin) : null);
+    const ownPart = splitAt(word);
+    const form = ownPart ? parts[ownPart.home] : value;
     const label = msg('Failed to respell');
     if (!this._canWrite(label)) return false;
     const sole = soleForms(info, this.body).get(tokenId) ?? null;
     const morpheme = sole
       ? (info.morphemeTokenLayer?.tokens || []).find((m) => m.id === sole.morphemeId)
       : null;
-    const formOps = morpheme
-      ? [
-          { op: 'set', path: ['form'], value },
-          ...metadataOps(
-            this.valueEditStamp(morpheme.metadata, {
-              changes: !sameStoredValue(morpheme.metadata?.form ?? null, value),
-              value,
-              probsKey: FORM_PROBS_KEY,
-            }) || {},
-          ),
-        ]
-      : null;
+    // Nothing where the word stays as it is, with words typed beside it.
+    const formOps =
+      morpheme && form && form !== sole.form
+        ? [
+            { op: 'set', path: ['form'], value: form },
+            ...metadataOps(
+              this.valueEditStamp(morpheme.metadata, {
+                changes: !sameStoredValue(morpheme.metadata?.form ?? null, form),
+                value: form,
+                probsKey: FORM_PROBS_KEY,
+              }) || {},
+            ),
+          ]
+        : null;
     const planned = this._plannedText();
     // Each segment the word lies in, as the layer reads it then.
     const segmentsOver = (fresh, w) =>
       retypedSegmentStamps(fresh.alignmentTokenLayer?.tokens, [w], (md) =>
         this.segmentTextStamp(md),
       ).map(({ id, metadata }) => ({ id, metadata: metadataOps(metadata) }));
-    const show = (ops, segs) => (next, infoNext, vocabs) => {
-      applyTextEditsLocally(next, textId, ops, vocabs);
+    const tokenizeLayer = tokenizeLayerOf(info);
+    const ids = parts.map(() => ({ word: pendingId(), morpheme: pendingId() }));
+    const show = (w, segs) => (next, infoNext, vocabs) => {
+      const split = splitAt(w);
+      if (split) {
+        const { begin, end } = w;
+        const tokenizes = !!tokenizeLayer;
+        const what = { textId, wordId: tokenId, begin, end, split, ids, tokenizes };
+        showWordSplit(next, infoNext, vocabs, what);
+      } else applyTextEditsLocally(next, textId, opsOn(w), vocabs);
       for (const seg of infoNext.alignmentTokenLayer?.tokens || []) {
         const hit = segs.find((s) => settledId(s.id) === settledId(seg.id));
         if (hit) seg.metadata = applyMetadataOps(seg.metadata || {}, hit.metadata);
@@ -202,57 +289,96 @@ export const tokenMutations = {
       if (m) m.metadata = applyMetadataOps(m.metadata, formOps);
     };
     // A respell never goes without the digest of the text it was made on.
-    const send = (ops, segs) => (base) => {
+    const send = (w, segs) => (base) => {
       if (!base)
         throw new Error(t('The saved text could not be read. Reload the page and respell again.'));
+      const split = splitAt(w);
       return this._client.batched(async (b) => {
-        b.texts.update(textId, ops, undefined, { base, versioned: true });
+        if (split) {
+          const how = { base, versioned: true, tokenizeLayer };
+          b.texts.edit(textId, sidedOps(split.gaps), undefined, how);
+        } else b.texts.update(textId, opsOn(w), undefined, { base, versioned: true });
         if (formOps) b.tokens.bulkUpdate([{ id: settledId(morpheme.id), metadata: formOps }]);
         if (segs.length)
           b.tokens.bulkUpdate(segs.map((s) => ({ id: settledId(s.id), metadata: s.metadata })));
       });
     };
     const opsOn = (w) => respellOps([{ begin: w.begin, end: w.end, new: value }]);
-    const ops = opsOn(word);
     const segs = segmentsOver(info, word);
-    this._applyRawPatch(show(ops, segs));
-    const state = { planned, send: send(ops, segs) };
+    this._applyRawPatch(show(word, segs));
+    const state = { planned, send: send(word, segs) };
+    // Where the word was when it was sent.
+    let sentAt = word;
+    // The new words and morphemes shown, by the ids the server gave them:
+    // `made`, tokens with their `layer`, found by where they are.
+    const settleParts = (made) => {
+      const split = splitAt(sentAt);
+      if (!split) return;
+      const layers = [
+        ['word', info.primaryTokenLayer?.id],
+        ['morpheme', info.morphemeTokenLayer?.id],
+      ];
+      const found = new Map();
+      split.parts.forEach((part, i) => {
+        if (i === split.home) return;
+        for (const [kind, layer] of layers) {
+          const own = made.find(
+            (tok) => tok.layer === layer && tok.begin === part.begin && tok.end === part.end,
+          );
+          if (own) found.set(ids[i][kind], own.id);
+        }
+      });
+      this._settle(found);
+    };
     const wordIn = (fresh) =>
       (fresh.primaryTokenLayer?.tokens || []).find(
         (tok) => settledId(tok.id) === settledId(tokenId),
       );
     const reads = (fresh, w) => cpSlice(fresh.primaryTextLayer?.text?.body ?? '', w.begin, w.end);
+    // Whether the respelling is stored: the word reads as respelled, and
+    // stands in the whole of it when it was split.
+    const landed = (fresh) => {
+      const w = wordIn(fresh);
+      if (!w) return false;
+      const split = splitAt({ begin: 0 });
+      const begin = split ? w.begin - split.parts[split.home]?.begin : w.begin;
+      const end = split ? begin + [...value].length : w.end;
+      if (!(begin >= 0) || reads(fresh, { begin, end }) !== value) return false;
+      if (split) sentAt = { begin };
+      return !split || w.end === begin + split.parts[split.home].end;
+    };
     const write = async () => {
       const results = await this._sendOverSegmentText(state, {
         replan: (fresh, updated) => {
           const w = wordIn(fresh);
           if (!w || reads(fresh, w) !== old) {
             return {
-              refusal: Object.assign(
-                new Error(t('“{word}” was changed elsewhere. Not respelled.', { word: old })),
-                {
-                  status: 409,
-                  changedElsewhere: true,
-                  notice: true,
-                },
+              refusal: changedElsewhere(
+                t('“{word}” was changed elsewhere. Not respelled.', { word: old }),
               ),
             };
           }
-          const again = opsOn(w);
           const againSegs = segmentsOver(fresh, w);
+          sentAt = w;
           return {
-            send: send(again, againSegs),
-            show: () => this._showRead(updated, show(again, againSegs)),
+            send: send(w, againSegs),
+            show: () => this._showRead(updated, show(w, againSegs)),
           };
         },
-        landed: (fresh) => {
-          const w = wordIn(fresh);
-          return !!w && reads(fresh, w) === value;
-        },
+        landed,
         readOnRefusal: true,
       });
-      if (!results) return; // found stored already
+      if (!results) {
+        // Found stored already, and read: what was typed in the new words
+        // meanwhile goes to the words stored.
+        const { primaryTokenLayer: words, morphemeTokenLayer: under } = this.layerInfo;
+        settleParts(
+          [words, under].flatMap((l) => (l?.tokens || []).map((tok) => ({ ...tok, layer: l.id }))),
+        );
+        return;
+      }
       const answer = results?.[0]?.body;
+      settleParts(answer?.reshape?.tokens ?? []);
       this._heardText(textId, answer);
       const text = this.layerInfo.primaryTextLayer?.text;
       if (
@@ -266,6 +392,12 @@ export const tokenMutations = {
         return;
       }
       this._applyRawPatch((next, infoNext, vocabs) => {
+        // A part the server made no word of, or another one than shown.
+        const unmade = new Set(ids.flatMap((of) => Object.values(of)));
+        for (const layer of [infoNext.primaryTokenLayer, infoNext.morphemeTokenLayer]) {
+          if (parts.length > 1 && layer?.tokens?.some((tok) => unmade.has(tok.id)))
+            layer.tokens = layer.tokens.filter((tok) => !unmade.has(tok.id));
+        }
         Object.assign(next, applyReshape(next, textId, answer));
         reshapeVocabLinks(vocabs, answer.reshape);
       });
@@ -374,8 +506,19 @@ export const tokenMutations = {
     const label = msg('Failed to merge tokens');
     if (!this._canWrite(label)) return false;
 
+    const plan = this._planMerge(info, toMerge);
+    this._applyRawPatch(plan.show);
+    return this._queueWrite(label, () =>
+      this._client.batched(async (b) => {
+        plan.send(b);
+      }),
+    );
+  },
+
+  // The merge of the words `toMerge`, in the order of the text, on the layers
+  // `info`: `show`, its patch, and `send(b)`, its writes on a batch.
+  _planMerge(info, toMerge) {
     const firstToken = toMerge[0];
-    const lastToken = toMerge[toMerge.length - 1];
     const coincident = findCoincidentMorphemeIds(info.morphemeTokenLayer?.tokens || [], toMerge);
     // What the survivor had before the merge, which the server's rules keep
     // over what the merge moves onto it, and where each moved annotation's
@@ -411,18 +554,25 @@ export const tokenMutations = {
     const removedMorphIds = new Set(coincident);
     // Punctuation tokens between the words (ud's, say) read as text here, so
     // the merged word takes their place, as it would over untokenized text.
-    const absorbed = mergeAbsorbs(info, this.body, toMerge).map((tok) => tok.id);
+    const absorbed = mergeAbsorbs(info, info.primaryTextLayer?.text?.body ?? '', toMerge).map(
+      (tok) => tok.id,
+    );
     const textId = info.primaryTextLayer?.text?.id;
     // The fields the merge joins a value into, stamped as a contributor's
     // edit when the writer is one (stampJoinedSpan).
     const joined = new Set();
 
-    this._applyRawPatch((next, infoNext, vocabs) => {
+    const mergedIds = new Set(toMerge.map((tok) => tok.id));
+    const show = (next, infoNext, vocabs) => {
       if (absorbed.length) removeTokensLocally(next, textId, absorbed, vocabs);
       if (infoNext.primaryTokenLayer?.tokens) {
         const first = infoNext.primaryTokenLayer.tokens.find((tok) => tok.id === firstToken.id);
         if (first) {
-          first.end = lastToken.end;
+          first.end = Math.max(
+            ...infoNext.primaryTokenLayer.tokens
+              .filter((tok) => mergedIds.has(tok.id))
+              .map((tok) => tok.end),
+          );
           if (patch) first.metadata = mergeMetadata(first.metadata || {}, patch);
         }
         infoNext.primaryTokenLayer.tokens = infoNext.primaryTokenLayer.tokens.filter(
@@ -447,22 +597,126 @@ export const tokenMutations = {
       for (const sp of applyMergeRules(infoNext, vocabs, firstToken.id, beginOf, own)) {
         joined.add(this.stampJoinedSpan(sp));
       }
-    });
+    };
 
-    return this._queueWrite(label, async () => {
+    const send = (b) => {
       const first = settledId(firstToken.id);
-      await this._client.batched(async (b) => {
-        if (coincident.length > 0) b.tokens.bulkDelete(coincident.map(settledId));
-        if (absorbed.length > 0) b.tokens.bulkDelete(absorbed.map(settledId));
-        // Sequential merges into firstToken in begin-order. The server processes
-        // batch ops sequentially, so each merge sees firstToken's widened extent.
-        for (let i = 1; i < toMerge.length; i++) {
-          b.tokens.merge(first, settledId(toMerge[i].id));
-        }
-        if (patch) b.tokens.patchMetadata(first, metadataOps(patch));
-        sendJoinedStamps(b, joined, this.joinedSpanStamp);
-      });
-    });
+      if (coincident.length > 0) b.tokens.bulkDelete(coincident.map(settledId));
+      if (absorbed.length > 0) b.tokens.bulkDelete(absorbed.map(settledId));
+      // Sequential merges into firstToken in begin-order. The server processes
+      // batch ops sequentially, so each merge sees firstToken's widened extent.
+      for (let i = 1; i < toMerge.length; i++) {
+        b.tokens.merge(first, settledId(toMerge[i].id));
+      }
+      if (patch) b.tokens.patchMetadata(first, metadataOps(patch));
+      sendJoinedStamps(b, joined, this.joinedSpanStamp);
+    };
+    return { show, send };
+  },
+
+  // One word joined with the next of its sentence (Analyze's word popover,
+  // Luke 2026-12-29), by the merge above: the space between them is deleted in
+  // the same batch, before it. Two that touch are only merged. A text changed
+  // since is read again, and the two are joined when they still read as they
+  // did with nothing but whitespace between them and lose what the person was
+  // asked about. Otherwise nothing is written.
+  async joinWithNextWord(tokenId) {
+    const found = nextWordOf(this, tokenId);
+    if (!found) return this.refuse(t('Not enough tokens to merge'));
+    const { word, next, space } = found;
+    // An audit label, project data.
+    const operation = `Join ${word.content} + ${next.content}`; // i18n-ignore
+    if (space.begin === space.end) {
+      return this.labelled(operation, () => this.mergeTokens([word.id, next.id]));
+    }
+    const label = msg('Failed to join words');
+    if (!this._canWrite(label)) return false;
+    const info = this.layerInfo;
+    const textId = info.primaryTextLayer?.text?.id;
+    const planned = this._plannedText();
+    const wordsIn = (fresh) =>
+      [word, next].map((w) =>
+        (fresh.primaryTokenLayer?.tokens || []).find(
+          (tok) => settledId(tok.id) === settledId(w.id),
+        ),
+      );
+    const reads = (fresh, begin, end) =>
+      cpSlice(fresh.primaryTextLayer?.text?.body ?? '', begin, end);
+    const loss = (fresh, words) =>
+      JSON.stringify(countSubWordAnnotationLoss(fresh, this._vocabularies, words));
+    const plan = (fresh, words) => {
+      const [first, second] = words;
+      const cut = { type: 'delete', index: first.end, value: second.begin - first.end };
+      const merge = this._planMerge(fresh, words);
+      const segs = retypedSegmentStamps(
+        fresh.alignmentTokenLayer?.tokens,
+        [{ begin: first.end, end: second.begin }],
+        (md) => this.segmentTextStamp(md),
+      ).map(({ id, metadata }) => ({ id, metadata: metadataOps(metadata) }));
+      return {
+        show: (nextRaw, infoNext, vocabs) => {
+          applyTextEditsLocally(nextRaw, textId, [cut], vocabs);
+          for (const seg of infoNext.alignmentTokenLayer?.tokens || []) {
+            const hit = segs.find((x) => settledId(x.id) === settledId(seg.id));
+            if (hit) seg.metadata = applyMetadataOps(seg.metadata || {}, hit.metadata);
+          }
+          merge.show(nextRaw, infoNext, vocabs);
+        },
+        send: (base) => {
+          if (!base) throw new Error(t('The saved text could not be read. Reload the page.'));
+          return this._client.batched(async (b) => {
+            b.texts.update(textId, [cut], undefined, { base, versioned: true });
+            merge.send(b);
+            if (segs.length)
+              b.tokens.bulkUpdate(segs.map((x) => ({ id: settledId(x.id), metadata: x.metadata })));
+          });
+        },
+      };
+    };
+    const words = wordsIn(info);
+    const asked = loss(info, words);
+    const first = plan(info, words);
+    this._applyRawPatch(first.show);
+    const state = { planned, send: first.send };
+    return this._queueWrite(
+      label,
+      async () => {
+        const results = await this._sendOverSegmentText(state, {
+          replan: (fresh, updated) => {
+            const now = wordsIn(fresh);
+            const [a, b] = now;
+            const same =
+              a &&
+              b &&
+              a.end < b.begin &&
+              reads(fresh, a.begin, a.end) === word.content &&
+              reads(fresh, b.begin, b.end) === next.content &&
+              !/[^\s\u0085]/u.test(reads(fresh, a.end, b.begin)) &&
+              loss(fresh, now) === asked;
+            if (!same) {
+              return {
+                refusal: changedElsewhere(
+                  t('“{word}” was changed elsewhere. Not joined.', {
+                    word: `${word.content} ${next.content}`,
+                  }),
+                ),
+              };
+            }
+            const again = plan(fresh, now);
+            return { send: again.send, show: () => this._showRead(updated, again.show) };
+          },
+          landed: (fresh) => {
+            const [a, b] = wordsIn(fresh);
+            return !!a && !b && reads(fresh, a.begin, a.end) === word.content + next.content;
+          },
+          readOnRefusal: true,
+        });
+        if (!results) return; // found stored already
+        this._heardText(textId, results[0]?.body);
+        if (state.again || wasReplayed(results)) this._reloadOnceDrained();
+      },
+      operation,
+    );
   },
 
   // Delete a single word token. The server cascades the morpheme deletion
