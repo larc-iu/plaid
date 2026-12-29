@@ -624,7 +624,7 @@ PLAN: add text at the end of a document, one sentence per line, tokenized into w
 
 ### retype_sentence
 
-PLAN: replace the baseline text of one sentence (fix a transcript: insert, remove, or respell words). A word edited with a letter of it left keeps its analysis (gloss, morphemes, links) under its new spelling, a word all of whose letters change or go loses it, and new words start unanalyzed. When a respelled word is a different word, its old analysis is wrong: tell the user, and once the retype is applied, plan its new analysis. The sentence's own fields stay. Newlines in the new text split it into several sentences. The baseline is the user's own transcription: plan this only for a change to the text they asked for, never to tidy it for an analysis (the project already ignores punctuation when it tokenizes).
+PLAN: replace the baseline text of one sentence (fix a transcript: insert, remove, or respell words). A word edited with a letter of it left keeps its analysis (gloss, morphemes, links) under its new spelling, a word all of whose letters change or go loses it, and new words start unanalyzed. Two words whose space the new text drops become one word, as with merge_words. When a respelled word is a different word, its old analysis is wrong: tell the user, and once the retype is applied, plan its new analysis. The sentence's own fields stay. Newlines in the new text split it into several sentences. The baseline is the user's own transcription: plan this only for a change to the text they asked for, never to tidy it for an analysis (the project already ignores punctuation when it tokenizes).
 
 - `document` (string, required): Document id or exact name (see project_overview).
 - `ref` (string, required): The sentence, sN.
