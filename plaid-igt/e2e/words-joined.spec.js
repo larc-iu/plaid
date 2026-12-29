@@ -53,6 +53,10 @@ const stored = async () => {
     words: inOrder(ROLES.WORD).map(read),
     pos: inOrder(ROLES.WORD).map((t) => pos.find((s) => s.tokens[0] === t.id)?.value ?? ''),
     morphemes: inOrder(ROLES.MORPHEME).map(read),
+    glosses: layerOf(tl, ROLES.MORPHEME)
+      .spanLayers.flatMap((l) => l.spans)
+      .map((x) => x.value)
+      .sort(),
   };
 };
 const columns = (page) => page.locator('.igt-island .igt-token-col[data-word-col]');
@@ -128,4 +132,33 @@ test("Edit text in Analyze joins two glossed words after asking, and the word ke
   expect(now.morphemes).not.toContain('er');
   await page.reload();
   await showsWords(page, ['kai', 'imer', 'da']);
+});
+
+test('a space moved on the Baseline tab moves the letters, asks nothing and keeps both words', async ({
+  page,
+}) => {
+  await open(page, 'space moved baseline', [
+    [glossed('itr', 'n'), glossed('aem', 'v'), bare('da')],
+  ]);
+  await goTo(page, 'baseline');
+  await page.getByRole('button', { name: 'Edit text' }).click();
+  const box = page.getByPlaceholder('Type or paste the text');
+  await expect(box).toHaveValue('itr aem da');
+  await deleteAt(box, page, 3);
+  await box.evaluate((el) => el.setSelectionRange(1, 1));
+  await page.keyboard.type(' ');
+  await expect(box).toHaveValue('i traem da');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByRole('button', { name: 'Edit text' })).toBeVisible();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect.poll(async () => (await stored()).words).toEqual(['i', 'traem', 'da']);
+  const now = await stored();
+  expect(now.ids).toEqual(small.words.map((w) => w.id));
+  expect(now).toMatchObject({
+    pos: ['n', 'v', ''],
+    morphemes: ['i', 'traem'],
+    glosses: ['AEM', 'ITR'],
+  });
+  await goTo(page, 'analyze');
+  await showsWords(page, ['i', 'traem', 'da']);
 });
