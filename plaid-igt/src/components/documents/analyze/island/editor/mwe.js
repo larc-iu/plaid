@@ -490,7 +490,7 @@ export const mwe = {
     }
     return html`<button
         type="button"
-        class="igt-mwe__label ${provClass('igt-mwe__label', state)}"
+        class="igt-mwe__label ${provClass('igt-mwe__label', state)} ${this._markCls(key)}"
         dir="auto"
         data-vocab-opener=${key}
         data-pop-opener=${`vocab:${key}`}

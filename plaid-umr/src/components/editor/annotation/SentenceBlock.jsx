@@ -1804,6 +1804,8 @@ export const SentenceBlock = React.memo(function SentenceBlock({
       // Somewhere for focus to land when the node that had it is deleted.
       tabIndex={-1}
       data-sentence-index={sentence.index}
+      data-place={sentence.tokenId}
+      data-place-at={sentence.index}
       onKeyDown={handleKeyDown}
       onFocus={() => setFocusWithin(true)}
       // A blur to nothing (a click on empty canvas, a word, another window)

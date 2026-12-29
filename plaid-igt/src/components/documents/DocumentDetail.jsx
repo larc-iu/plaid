@@ -29,6 +29,7 @@ import { useComposeProject } from '@/hooks/useCompose';
 import { IGT_ASSISTANT } from '../projects/assistant/adapter.js';
 import { AssistantButton } from '../projects/assistant/AssistantButton.jsx';
 import { DocumentHistoryChanges } from './history/DocumentHistoryChanges.jsx';
+import { useEntryChanges } from './history/useEntryChanges.js';
 import { t, tx, msg } from '@ui/lib/i18n.js';
 
 // The Media tab (the timeline, waveform, speech detection, and recording
@@ -122,8 +123,10 @@ const IGT_SHELL = {
   headerActions: ({ projectId, client }) => (
     <AssistantButton projectId={projectId} client={client} narrowOnly size="sm" />
   ),
-  // What a History entry changed, keyed by the entry so the filter and the
-  // sentences shown start over on the next.
+  // What a History entry changed, read once for the view of it and for the
+  // marks in the grid. The view is keyed by the entry, so an Undo dialog open
+  // on one is not left open on the next.
+  useHistoryChanges: useEntryChanges,
   historyChanges: (context) => <HistoryChanges key={context.pastEntry.id} context={context} />,
   // Landing on a sentence: the ?focusSentence= handoff, and a citation asking
   // for one of this document's sentences while the reader is on the grid.
@@ -171,6 +174,8 @@ const DocumentBody = ({ tab, context }) => {
     runSlot,
     assistantAvailable,
     goToTab,
+    place,
+    highlight,
   } = context;
   const { user, client: session } = useAuth();
   const navigate = useNavigate();
@@ -247,6 +252,10 @@ const DocumentBody = ({ tab, context }) => {
         // How a tab sends the reader to another tab. AnalyzeIsland hands it
         // to the island, which is not React and has no context to read.
         goToTab,
+        // Where the reader was before the page changed what it shows, and the
+        // changes of the History entry open, to be marked in the grid, or null.
+        place,
+        highlight,
       }}
     >
       {!isViewingHistorical && permissions.isReadOnly && (

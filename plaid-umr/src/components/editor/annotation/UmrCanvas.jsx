@@ -13,6 +13,7 @@ import { CrossLinks } from './CrossLinks.jsx';
 import { RunBarPager } from '@ui/components/shared/RunBar.jsx';
 import { useUnsavedGuard } from '@ui/hooks/useUnsavedDraft.js';
 import { usePagedList, pageKey, TALL_LIST_PAGE_SIZE } from '@ui/hooks/usePagedList';
+import { useKeptPlace } from '@ui/hooks/useKeptPlace.js';
 import { readProjectLanguage } from '../../../utils/umrLayerUtils.js';
 import { loadFrames } from '../../../domain/lexicon.js';
 import { EMPTY_LEXICON } from '../../../domain/vocabLexicon.js';
@@ -121,6 +122,9 @@ export const UmrCanvas = ({
   // The editor's run row, drawn over the sentences with their count or pager
   // in it: `top(pager)`. The canvas owns the paging, so it hands the pager up.
   top = () => null,
+  // The shell's place keeper: a History entry opened or left keeps the reader
+  // at the sentence.
+  place = null,
 }) => {
   const frames = useFrames(readProjectLanguage(doc.project));
   // The project's vocabularies, as the document read them (AnnotationEditor's
@@ -145,6 +149,8 @@ export const UmrCanvas = ({
     urlParam: 'page',
   });
   const { page, setPage } = paged;
+  const spots = useMemo(() => sentences.map((s) => ({ id: s.tokenId, at: s.index })), [sentences]);
+  useKeptPlace(place, { items: spots, page: { page, setPage, pageSize: TALL_LIST_PAGE_SIZE } });
   // A page turn takes the page's text editors with it, so it asks first when
   // a graph is typed in one and not applied. Whether the page was turned.
   const guard = useUnsavedGuard();

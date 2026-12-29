@@ -326,6 +326,15 @@
   animation: igt-flash 2.4s ease-out;
 }
 
+/* What the History entry shown changed: a cell, a word, a link, and the number
+   of its sentence. The search hit's fill, and nothing else, so that nothing
+   moves and the marks of provenance (dashes, violet, italic) show on it. */
+.igt-island .igt-changed,
+.igt-island .igt-field.igt-changed:disabled {
+  background-color: hsl(var(--plaid-highlight));
+  border-radius: 2px;
+}
+
 .igt-sentence__num {
   position: absolute;
   inset-inline-start: 8px;

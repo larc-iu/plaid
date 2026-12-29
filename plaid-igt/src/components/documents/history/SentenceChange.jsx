@@ -32,6 +32,8 @@ const lineLabel = (line) => (LINE_LABELS[line.kind] ? t(LINE_LABELS[line.kind]) 
 export const SentenceChange = ({ s, dir, projectId, documentId }) => (
   <section
     data-sentence={s.id}
+    data-place={s.id}
+    data-place-at={s.place?.at ?? 0}
     data-replaced={s.replaced || undefined}
     className="rounded-lg border bg-card px-3 py-2 text-sm"
   >

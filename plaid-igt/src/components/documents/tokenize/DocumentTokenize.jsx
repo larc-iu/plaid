@@ -1,5 +1,5 @@
 import { cpLength } from '@larc-iu/plaid-client';
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import { Info, ChevronUp, Scissors } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import {
@@ -27,6 +27,7 @@ import {
 import { clearSentencesFits, TOO_MANY_SENTENCES } from '@/domain/mutations/sentences.js';
 import { useDocumentCtx } from '../contexts/DocumentContext.jsx';
 import { useDocumentModel } from '@ui/domain/useDocumentModel.js';
+import { useKeptPlace } from '@ui/hooks/useKeptPlace.js';
 import { TokenizeDialog } from './TokenizeDialog.jsx';
 import Lazy from '../../lazy';
 import './DocumentTokenize.css';
@@ -44,11 +45,13 @@ const strong = (c) => <strong>{c}</strong>;
 const RESTORE_NOTE = msg('A project maintainer can restore the document from History.');
 
 export function DocumentTokenize() {
-  const { doc, readOnly, canWrite, writeLock } = useDocumentCtx();
+  const { doc, readOnly, canWrite, writeLock, place } = useDocumentCtx();
   useDocumentModel(doc);
   const ops = useTokenOperations();
 
   const sentences = doc.sentences;
+  const spots = useMemo(() => (sentences || []).map((s, at) => ({ id: s.id, at })), [sentences]);
+  useKeptPlace(place, { items: spots });
   const layers = doc.layerInfo;
   const text = doc.document.text;
   const existingTokens = sentences?.flatMap((s) => s.tokens || []) || [];
@@ -545,7 +548,9 @@ export function SentenceComponent({
 
   const preview = (
     <div style={{ position: 'relative' }}>
-      <div className="sentence-content">{sentence.pieces.map((p) => p.content).join('')}</div>
+      <div className="sentence-content sentence-content--preview">
+        {sentence.pieces.map((p) => p.content).join('')}
+      </div>
       <div className="blur-overlay" />
     </div>
   );
@@ -554,6 +559,8 @@ export function SentenceComponent({
       className="sentence-row"
       contentPreview={preview}
       data-sentence-id={sentence.id}
+      data-place={sentence.id}
+      data-place-at={index}
       dir={dir}
     >
       <div>

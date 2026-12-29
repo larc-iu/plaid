@@ -615,7 +615,8 @@ const derived = (raw, vocabularies) => {
  * in reading order: `{id, number, state, columns, lines, fields, mwes, text,
  * changes, replaced}`, `number` counting from 1 in the document after the
  * entry (in the one before it, for a sentence the entry deleted),
- * `changedSince` when someone changed one of its rows after the entry. And
+ * `changedSince` when someone changed one of its rows after the entry, and
+ * `place` where it stands in the document after the entry (`{id, at}`). And
  * `elsewhere`, the rows igt draws in no sentence, counted where they are
  * (`{transcript, other, deleted}`, see placeRows): a row placed only in
  * sentences that show no change is one of `other`, since igt draws nothing
@@ -642,6 +643,19 @@ export function sentenceChanges({ raw, vocabularies }, rows) {
   const pick = (side) => side.bundle.sentences.filter((s) => ids.has(s.id));
   const pairs = mergeById(pick(before), pick(after));
   const number = (side, id) => (side.bundle.sentenceIndexLookup.get(id) ?? 0) + 1;
+  // Where a sentence stands in the document after the entry, `{id, at}`: a
+  // sentence the entry deleted stands at the one before it that is left, or at
+  // the first. Null when none is.
+  const inAfter = after.bundle.sentenceIndexLookup;
+  const placeOf = (id) => {
+    if (inAfter.has(id)) return { id, at: inAfter.get(id) };
+    const list = before.bundle.sentences;
+    for (let i = (before.bundle.sentenceIndexLookup.get(id) ?? 0) - 1; i >= 0; i -= 1) {
+      if (inAfter.has(list[i].id)) return { id: list[i].id, at: inAfter.get(list[i].id) };
+    }
+    const first = after.bundle.sentences[0];
+    return first ? { id: first.id, at: 0 } : null;
+  };
   const sentences = [];
   for (const p of pairs) {
     const b = p.before && sentenceModel(p.before, fields, before.vocabularies);
@@ -650,6 +664,7 @@ export function sentenceChanges({ raw, vocabularies }, rows) {
     if (d.changes === 0) continue;
     d.number = p.after ? number(after, p.id) : number(before, p.id);
     d.changedSince = since.has(p.id);
+    d.place = placeOf(p.id);
     sentences.push(d);
   }
   const drawn = new Set(sentences.map((s) => s.id));

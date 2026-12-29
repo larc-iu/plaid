@@ -1712,7 +1712,13 @@ Each entry is one action as you performed it, such as "Merge morphemes" or "Toke
 An edit made in a cell names the field, the word or morpheme, the sentence and the value, such as `Gloss of "dogs" in sentence 3: DOG`.
 
 Selecting an entry shows the document as it was right after that action, read-only, and **Changes** above it shows what the entry changed (see <<_changes_in_an_entry>>).
+The next entry you select opens on whichever of **Changes** and **Document** you chose last.
 An entry made of several changes expands to show each one.
+
+You stay at the sentence you were reading as you go from one entry to the next, to **Changes** and back, and back to the current document.
+
+On the Analyze tab, **Highlight changes** marks what the entry changed in yellow, in the document as it was right after it: each value, word, morpheme and link, and the number of each sentence with a change.
+The arrows beside it go to the next changed sentence and the one before.
 
 Actions performed by a service show up the same way, under the service's name and naming the person who ran it: `LLM translation (12 sentences), requested by Ana`.
 A change made through an API token names the token too.
@@ -1800,6 +1806,7 @@ It lists every change to the vocabulary and its entries, but not links, which be
 
 Selecting a history entry shows the vocabulary's entries as they were at that point, read-only.
 **Changes** above it shows what the entry changed: the entries it created, changed, merged or deleted, before and after, and the links it moved, removed or made, counted per document.
+As in a document, the next entry you select opens on the view you chose last.
 
 To put one entry back as it was, open it in the past state and click **Restore**.
 An entry deleted since comes back whole, but without its links in documents.
@@ -3746,6 +3753,15 @@ Two buttons settle such a field, and neither changes an annotation:
 === A document's history
 
 Selecting one change of an expanded entry shows the document right after it, with what that one change did under **Changes**.
+
+In **Changes**, you are taken to the sentence you were reading, or to the nearest one shown there.
+
+**Highlight changes**:
+
+* It is on until you turn it off, and stays as you left it in this browser.
+* A sentence that lost a word, a morpheme or a link has its number marked. For a sentence the entry deleted, the number of the one before it is marked.
+* The first arrow you click starts from the sentence at the top of the window.
+* An entry too large for **Changes** has no highlight.
 
 === Undo
 

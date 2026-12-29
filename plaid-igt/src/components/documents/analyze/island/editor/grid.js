@@ -2,6 +2,7 @@ import { html, nothing } from 'lit-html';
 import { repeat } from 'lit-html/directives/repeat.js';
 import { cpLength, provOrigin, PROV_STATES } from '@larc-iu/plaid-client';
 import { allowedGuess } from '@/domain/glossGuess';
+import { linkMark, wordMark } from '@/domain/historyMarks.js';
 import { jointBetween, piecesInOrder, tieLines } from '@/domain/wordPieces.js';
 import { KINDS } from '@/domain/precedent';
 import { extractAnalysis } from '@/domain/analysisMemory.js';
@@ -416,7 +417,9 @@ export const grid = {
         ? 'igt-field--guess'
         : ''} ${provClass('igt-field', prov)} ${confidence?.doubtful
         ? 'igt-field--doubtful'
-        : ''} ${conflict ? 'igt-field--conflict' : ''} ${unsent ? 'igt-field--unsent' : ''}"
+        : ''} ${conflict ? 'igt-field--conflict' : ''} ${unsent
+        ? 'igt-field--unsent'
+        : ''} ${this._markCls(formKey)}"
       data-cell-key=${formKey}
       data-tier=${cellTier('mf', null)}
       data-word=${word.id}
@@ -492,7 +495,9 @@ export const grid = {
                 class="igt-piece-copy ${provClass(
                   'igt-piece-copy',
                   provDisplay(span?.metadata),
-                )} ${value && capsAreSmallCaps(value, reading) ? 'igt-piece-copy--smallcaps' : ''}"
+                )} ${value && capsAreSmallCaps(value, reading)
+                  ? 'igt-piece-copy--smallcaps'
+                  : ''} ${this._markCls(key)}"
                 dir="auto"
                 aria-hidden="true"
                 >${value}</span
@@ -767,7 +772,9 @@ export const grid = {
       const sub = this._itemNumber(vocabItem);
       opener = html`<button
         type="button"
-        class="igt-vocab__opener igt-vocab__hint ${stateClass}"
+        class="igt-vocab__opener igt-vocab__hint ${stateClass} ${this._markCls(
+          linkMark(this._linkTokenOf(id)),
+        )}"
         dir="auto"
         data-vocab-opener=${id}
         data-pop-opener=${`vocab:${id}`}
@@ -843,7 +850,11 @@ export const grid = {
     // column (see _mweBrackets).
     return html`
       <span class="igt-vocab">
-        <span class="igt-vocab__face">${face}${opts.badge ?? nothing}</span>
+        <span class="igt-vocab__face"
+          >${kind === 'word'
+            ? html`<span class=${this._markCls(wordMark(id))}>${face}</span>`
+            : face}${opts.badge ?? nothing}</span
+        >
         ${kind === 'word'
           ? html`<span class="igt-vocab__mwe-lanes">${opts.laneRows ?? nothing}</span>`
           : nothing}

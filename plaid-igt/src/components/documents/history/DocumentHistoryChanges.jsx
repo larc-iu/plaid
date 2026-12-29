@@ -9,7 +9,7 @@ import { t, tx } from '@ui/lib/i18n.js';
 import { canManageProject } from '@ui/domain/permissions.js';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { documentViewSearch } from '@ui/hooks/useHistoryParam.js';
-import { documentRowChanges, entryChanges, sentenceChanges } from '@/domain/historyChanges.js';
+import { useKeptPlace } from '@ui/hooks/useKeptPlace.js';
 import { documentPlacer } from '@/domain/undoPlaces.js';
 import { fromTextValue } from '@/domain/fromText.js';
 import { isJobUndo } from '@/domain/undoSummary.js';
@@ -18,12 +18,9 @@ import { SentenceChange } from './SentenceChange.jsx';
 import { EntryChangeList } from './EntryChangeList.jsx';
 import { ChangeValue } from './ChangeValue.jsx';
 import { countLine } from './changeMarks.js';
-import { useChangeRows } from './useChangeRows.js';
 import { UndoDialog } from './UndoDialog.jsx';
 
-// How many sentences are drawn at once. Every row is read before any is
-// drawn, and drawing is what a long entry pages.
-const SENTENCES_SHOWN = 50;
+const NONE = [];
 
 /**
  * What a History entry changed in this document, the default view of a whole
@@ -33,12 +30,13 @@ const SENTENCES_SHOWN = 50;
  * outside the sentences. A line over it says what it changed, by kind, and
  * how many of those replaced a person's value, which a switch shows alone.
  *
- * Read whole from core before anything is drawn (useChangeRows): this
- * document's rows, and each of its vocabularies' entry rows, since a page of
- * them can hold a text edit's shifted tokens without its text. The sentences
- * are placed in the document as of the entry's end (`historySnapshot`), which
- * the shell reads for the entry anyway, and drawn SENTENCES_SHOWN at a time.
- * An entry with a row beyond CHANGE_ROWS_CEILING is not drawn: it says so, with a link
+ * Read whole from core before anything is drawn (`changes`, useEntryChanges,
+ * the read the marks in the grid share): this document's rows, and each of its
+ * vocabularies' entry rows, since a page of them can hold a text edit's
+ * shifted tokens without its text. The sentences are placed in the document as
+ * of the entry's end (`historySnapshot`), which the shell reads for the entry
+ * anyway, and drawn a number at a time. It opens at the sentence the reader
+ * was at (`place`), or the nearest of those drawn. An entry with a row beyond CHANGE_ROWS_CEILING is not drawn: it says so, with a link
  * to the document as of it.
  *
  * Over the changes, Undo for those who may restore (`user` a maintainer of
@@ -55,66 +53,15 @@ export const DocumentHistoryChanges = ({ context, user = null }) => {
     historySnapshot: after,
     liveDoc,
     backToNow,
+    changes,
+    place: keeper,
   } = context;
   const canUndo =
     canManageProject(context.project, user) && !context.writeLockHeld && !isJobUndo(pastEntry);
   const [undoOpen, setUndoOpen] = useState(false);
-  const vocabIds = Object.keys(after?.vocabularies || {}).sort();
-  const vocabKey = vocabIds.join(',');
-  const streams = useMemo(
-    () => [
-      { key: 'document', opts: { documentId } },
-      ...(vocabKey ? vocabKey.split(',') : []).map((id) => ({
-        key: `vocab:${id}`,
-        opts: { vocabLayerId: id },
-      })),
-    ],
-    [documentId, vocabKey],
-  );
-  const data = useChangeRows(client, after ? pastEntry.id : null, streams);
-  const [only, setOnly] = useState('all');
-  const [shown, setShown] = useState(SENTENCES_SHOWN);
+  const { data, docRows, entryRows, view, only, setOnly, shown, showMore } = changes;
   const { search } = useLocation();
   const errors = Object.values(data.errors);
-  const whole = !data.reading && !errors.length && !Object.keys(data.over).length;
-
-  const docRows = whole ? data.rows.document : null;
-  const entryRows = useMemo(
-    () => (whole ? streams.slice(1).flatMap((s) => data.rows[s.key] || []) : null),
-    [whole, streams, data.rows],
-  );
-  const view = useMemo(() => {
-    if (!after || !docRows) return null;
-    const { sentences, elsewhere } = sentenceChanges(
-      { raw: after.raw, vocabularies: after.vocabularies },
-      docRows,
-    );
-    const entries = entryChanges(
-      [...entryRows, ...docRows.filter((r) => r.kind === 'vocab-link')],
-      after.vocabularies,
-    );
-    const documentFields = documentRowChanges(
-      docRows,
-      after.alignmentTokens,
-      after.layerInfo?.alignmentTokenLayer?.id,
-    );
-    const changes =
-      sentences.reduce((n, s) => n + s.changes, 0) +
-      entries.length +
-      documentFields.length +
-      elsewhere.transcript +
-      elsewhere.other +
-      elsewhere.deleted;
-    const replaced = sentences.reduce((n, s) => n + s.replaced, 0);
-    // What the count is made of, by kind (RP-3).
-    const kinds = {};
-    const add = (k, n) => n > 0 && (kinds[k] = (kinds[k] ?? 0) + n);
-    sentences.forEach((s) => Object.entries(s.kinds || {}).forEach(([k, n]) => add(k, n)));
-    add('entries', entries.length);
-    add('details', documentFields.length);
-    add('other', elsewhere.transcript + elsewhere.other + elsewhere.deleted);
-    return { sentences, entries, documentFields, elsewhere, changes, replaced, kinds };
-  }, [after, docRows, entryRows]);
 
   // What the Undo dialog needs of the rows: the role of each token row, and
   // the vocabularies whose entries the entry changed.
@@ -140,6 +87,18 @@ export const DocumentHistoryChanges = ({ context, user = null }) => {
     () => documentPlacer(liveDoc, { projectId, documentId, rows: docRows || [] }),
     [liveDoc, projectId, documentId, docRows],
   );
+
+  const persons = only === 'persons';
+  const picked = useMemo(() => {
+    const all = view?.sentences ?? NONE;
+    return persons ? all.filter((s) => s.replaced > 0) : all;
+  }, [view, persons]);
+  const sentences = useMemo(() => picked.slice(0, shown), [picked, shown]);
+  const spots = useMemo(
+    () => sentences.map((s) => ({ id: s.id, at: s.place?.at ?? 0 })),
+    [sentences],
+  );
+  useKeptPlace(keeper, { items: spots, view: 'changes', ready: !!after && !!view });
 
   if (!after) return <Loading label={t('Loading changes…')} />;
   if (data.reading) {
@@ -173,9 +132,6 @@ export const DocumentHistoryChanges = ({ context, user = null }) => {
       </div>
     );
   }
-  const persons = only === 'persons';
-  const picked = persons ? view.sentences.filter((s) => s.replaced > 0) : view.sentences;
-  const sentences = picked.slice(0, shown);
   const { elsewhere } = view;
   const dir = after.textDirection;
 
@@ -192,10 +148,7 @@ export const DocumentHistoryChanges = ({ context, user = null }) => {
             <SegmentedControl
               label={t('Filter')}
               value={only}
-              onChange={(next) => {
-                setOnly(next);
-                setShown(SENTENCES_SHOWN);
-              }}
+              onChange={setOnly}
               options={[
                 { value: 'all', label: t('All changes') },
                 {
@@ -238,7 +191,7 @@ export const DocumentHistoryChanges = ({ context, user = null }) => {
       ))}
       {picked.length > shown && (
         <div>
-          <Button variant="outline" size="sm" onClick={() => setShown((n) => n + SENTENCES_SHOWN)}>
+          <Button variant="outline" size="sm" onClick={showMore}>
             {t('Show more sentences')}
           </Button>
         </div>

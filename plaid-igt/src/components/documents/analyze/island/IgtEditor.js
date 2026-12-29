@@ -91,6 +91,7 @@ export class IgtEditor {
       onEditSentenceText = null,
       onTextBoxHost = null,
       textBox = null,
+      marks = null,
     } = {},
   ) {
     // Event handlers handed to lit templates, bound so `this` survives.
@@ -187,6 +188,9 @@ export class IgtEditor {
     document.body.appendChild(this._altsRoot);
     this.doc = doc;
     this.readOnly = readOnly;
+    // The places to mark as changed, `{keys, ids}` (domain/historyMarks.js),
+    // or null for none. Read by the drawing of each cell, word and link.
+    this._marks = marks;
     this.canAutoAnalyze = canAutoAnalyze;
     this._lastDataVersion = -1;
     this._pendingFocus = null;
@@ -435,7 +439,8 @@ export class IgtEditor {
     if (this._page !== page) this._tell(this._page, { replace: true });
     this._render(true);
     this._consumeFocusRequest();
-    if (openOn) this._showSentence(openOn);
+    if (openOn && openAt.land) this._landOn(openOn, openAt.land);
+    else if (openOn) this._showSentence(openOn);
   }
 
   // Where the document opens: `openAt` is `{sentenceId, index, keepPage}`, the
@@ -477,6 +482,16 @@ export class IgtEditor {
     return this.container.querySelector(`.igt-sentence[data-sentence-id="${sentenceId}"]`);
   }
 
+  // Put the reader back at a sentence, as the page around has it (`land`, told
+  // the sentence's element, scrolls to it). At once, before anything is
+  // painted, and over real heights (_drawAll).
+  _landOn(sentenceId, land) {
+    const el = this._sentenceEl(sentenceId);
+    if (!el) return;
+    this._drawAll();
+    land(el);
+  }
+
   // Put the sentence the document opens at in view, unless all of it is.
   _showSentence(sentenceId) {
     requestAnimationFrame(() => {
@@ -507,13 +522,21 @@ export class IgtEditor {
   // page is drawn for the scroll, and each keeps the height it was drawn at
   // when the rule comes back. With `nearest`, one wholly in view stays put.
   _scrollSentenceIntoView(el, { nearest = false } = {}) {
-    this.container.classList.add('igt-editor--all-drawn');
+    this._drawAll();
     const header = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
     const { top, bottom, height } = el.getBoundingClientRect();
     if (!nearest || top < header || bottom > window.innerHeight) {
       el.scrollIntoView({ block: height <= window.innerHeight - header ? 'center' : 'start' });
     }
-    requestAnimationFrame(() => this.container?.classList.remove('igt-editor--all-drawn'));
+  }
+
+  // Two frames, since a height is kept only once a frame has been drawn with
+  // it, and the next frame's callbacks run before it is.
+  _drawAll() {
+    this.container.classList.add('igt-editor--all-drawn');
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => this.container?.classList.remove('igt-editor--all-drawn')),
+    );
   }
 
   // Search click-through: the handoff (focusHandoff.js analyzeFocus) names a
@@ -598,6 +621,20 @@ export class IgtEditor {
   // vocabulary was read), so the popover and its type are drawn again.
   refreshEntryRights() {
     this._render(true);
+  }
+
+  // The places to mark as changed (`_marks`), or null. Only the sentences on
+  // the page whose marks come or go are drawn again.
+  setMarks(marks) {
+    if (this._marks === marks) return;
+    const ids = new Set([...(this._marks?.ids ?? []), ...(marks?.ids ?? [])]);
+    this._marks = marks;
+    this._render(true, [...ids]);
+  }
+
+  // The class of a place changed in the History entry shown (igt-editor.css).
+  _markCls(key) {
+    return this._marks?.keys.has(key) ? 'igt-changed' : '';
   }
 
   // Whether this user may run Auto-analyze at all, which is NOT `!readOnly`:
@@ -1040,6 +1077,7 @@ export class IgtEditor {
       p && confidence?.doubtful ? 'igt-field--doubtful' : '',
       conflict ? 'igt-field--conflict' : '',
       unsent ? 'igt-field--unsent' : '',
+      this._markCls(key),
     ];
     const cls = (...own) => [...sharedClass, ...own, extraClass].filter(Boolean).join(' ');
     const hasTagset = tagset ? '1' : nothing;

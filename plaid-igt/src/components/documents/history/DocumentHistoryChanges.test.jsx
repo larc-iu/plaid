@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { renderComponent, all } from '@ui/test/renderComponent.jsx';
 import { buildRawDoc, makeIgtDoc } from '@/domain/test-helpers.js';
 import { DocumentHistoryChanges } from './DocumentHistoryChanges.jsx';
+import { useEntryChanges } from './useEntryChanges.js';
 import { CHANGE_ROWS_CEILING, CHANGE_ROWS_PAGE } from './useChangeRows.js';
 
 // A document's History entry, read as what it changed. Core gives the rows a
@@ -56,6 +57,12 @@ const clientOf = (pages) => {
   return { audit: { changesPage } };
 };
 
+// As the document's shell hands them over: the changes read by the one hook.
+const Changes = ({ context, user }) => {
+  const changes = useEntryChanges({ ...context, wanted: true });
+  return <DocumentHistoryChanges user={user} context={{ ...context, changes }} />;
+};
+
 let view;
 afterEach(async () => {
   await view?.unmount();
@@ -65,7 +72,7 @@ afterEach(async () => {
 const mount = async (doc, client) => {
   view = await renderComponent(
     <MemoryRouter>
-      <DocumentHistoryChanges
+      <Changes
         context={{
           client,
           projectId: 'proj-1',
@@ -754,7 +761,7 @@ describe('DocumentHistoryChanges', () => {
           '/projects/proj-1/documents/doc-1?tab=analyze&history=g1&historyView=changes',
         ]}
       >
-        <DocumentHistoryChanges
+        <Changes
           context={{
             client,
             projectId: 'proj-1',

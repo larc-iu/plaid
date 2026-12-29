@@ -11,6 +11,7 @@ const feedback = vi.hoisted(() => ({ notifySuccess: vi.fn(), notifyError: vi.fn(
 vi.mock('@/utils/feedback', () => feedback);
 
 const { DocumentHistoryChanges } = await import('./DocumentHistoryChanges.jsx');
+const { useEntryChanges } = await import('./useEntryChanges.js');
 
 const doc = () => {
   const raw = buildRawDoc();
@@ -38,6 +39,12 @@ const PROJECT = {
   readers: ['rea'],
 };
 
+// As the document's shell hands them over: the changes read by the one hook.
+const Changes = ({ context, user }) => {
+  const changes = useEntryChanges({ ...context, wanted: true });
+  return <DocumentHistoryChanges user={user} context={{ ...context, changes }} />;
+};
+
 let view;
 afterEach(async () => {
   await view?.unmount();
@@ -63,7 +70,7 @@ const mount = async ({
   };
   view = await renderComponent(
     <MemoryRouter>
-      <DocumentHistoryChanges
+      <Changes
         user={user}
         context={{
           client,

@@ -54,6 +54,12 @@
   white-space: pre-wrap;
 }
 
+/* A line of text as tall as a line of tokens, so that a row does not grow, and
+   move the ones under it, as it is drawn. */
+.sentence-content--preview {
+  line-height: 28.8px;
+}
+
 /* A row carries the document's direction, and everything inside it is
    logical. Its own margin undoes the container's left padding, which is
    outside the row and does not mirror, so that one stays physical. */

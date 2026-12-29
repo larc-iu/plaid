@@ -17,6 +17,7 @@ import { useGridTab } from './hooks/useGridTab.js';
 import { useSentenceDeepLink } from './hooks/useSentenceDeepLink.js';
 import { usePrecedent } from './hooks/usePrecedent.js';
 import { usePagedList, pageKey, TALL_LIST_PAGE_SIZE } from '@ui/hooks/usePagedList';
+import { useKeptPlace } from '@ui/hooks/useKeptPlace.js';
 import { useWideEnoughToDock } from '@ui/components/assistant/useDock.js';
 import { EditorLegend } from './annotation/EditorLegend.jsx';
 import { cn } from '@ui/lib/utils.js';
@@ -74,6 +75,7 @@ export const AnnotationEditor = () => {
     doc: shown,
     liveDoc: doc,
     pastEntry: selectedEntry,
+    place,
     project,
     comments,
     canComment,
@@ -173,6 +175,13 @@ export const AnnotationEditor = () => {
     urlParam: 'page',
   });
   const { page, setPage } = paged;
+
+  // A History entry opened or left keeps the reader at the sentence.
+  const spots = useMemo(
+    () => processedSentences.map((s, at) => ({ id: String(s.id), at })),
+    [processedSentences],
+  );
+  useKeptPlace(place, { items: spots, page: { page, setPage, pageSize: TALL_LIST_PAGE_SIZE } });
 
   const indexById = useMemo(() => {
     const map = new Map();
@@ -622,6 +631,8 @@ export const AnnotationEditor = () => {
                     <div
                       key={stableKey(sentenceData.id)}
                       data-sentence-row={sentenceData.id}
+                      data-place={sentenceData.id}
+                      data-place-at={index}
                       className="transition-shadow duration-300"
                       style={
                         flashSentId === String(sentenceData.id)
