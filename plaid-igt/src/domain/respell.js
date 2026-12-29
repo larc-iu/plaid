@@ -37,7 +37,7 @@ export const respellIgnoredRule = (layerInfo) =>
   readIgnoredTokens(layerInfo?.primaryTokenLayer?.config);
 
 /** The spelling a respell sends for `typed`: composed (NFC), as text is stored. */
-export const respelling = (typed) => String(typed ?? '').normalize('NFC');
+const respelling = (typed) => String(typed ?? '').normalize('NFC');
 
 /**
  * Whether a space typed inside a word splits it, on the text of `layerInfo`:

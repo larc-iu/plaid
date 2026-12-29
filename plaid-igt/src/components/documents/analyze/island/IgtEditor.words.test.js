@@ -121,6 +121,23 @@ describe('a space in the Respell box', () => {
     expect(box()).toBeNull();
   });
 
+  it('is refused in the box when it deletes a word with an unsaved cell', () => {
+    const { ask } = answer();
+    const { doc } = mount({ confirmWordSplit: ask });
+    col('w-2').querySelector('.igt-field').focus();
+    key(document.activeElement, 'F2');
+    const cell = col('w-2').querySelector('.igt-field[data-cell-key]');
+    cell.dataset.orig = '';
+    cell.value = 'typed';
+    box().value = 'ko ta';
+    key(box(), 'Enter');
+    expect(ask).not.toHaveBeenCalled();
+    expect(host.querySelector('.igt-respell__note').textContent).toBe(
+      'A cell of this word is not saved',
+    );
+    expect(doc.body).toBe('kai im er da');
+  });
+
   it('is sent after a yes', async () => {
     const { ask, say } = answer();
     const { doc } = mount({ confirmWordSplit: ask });

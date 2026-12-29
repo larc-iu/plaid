@@ -301,6 +301,7 @@ test('a space in Respell splits a word, whose larger part keeps the analysis', a
   // Focus on the first part, under the id the server gave it.
   await expect.poll(() => focusedWord(page)).toBe(now.ids[1]);
   expect(await messages()).toContain('Respell imerda → im erda');
+  await shot(page, 'after-split');
   // A value typed in it goes to it.
   await page.getByRole('textbox', { name: 'Gloss for morpheme im' }).fill('IN');
   await page.keyboard.press('Enter');

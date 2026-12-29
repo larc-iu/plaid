@@ -98,7 +98,15 @@ export const respell = {
     const word = this.doc.tokenLookup?.get(open.tokenId);
     const parts = refusal ? [] : respellParts(open.old, typed, splits);
     if (parts.length > 1 && word) {
-      const asked = this.confirmWordSplit?.(splitWord(open.old, parts, word.begin).gaps);
+      const { gaps, home } = splitWord(open.old, parts, word.begin);
+      // A word none of whose letters are left goes, and what is held unsaved
+      // in a cell of it would go unasked.
+      if (home < 0 && this._unsavedCellOf(open.tokenId)) {
+        open.error = t('A cell of this word is not saved');
+        this._render(true);
+        return;
+      }
+      const asked = this.confirmWordSplit?.(gaps);
       if (asked) {
         open.asking = true;
         const yes = await asked;

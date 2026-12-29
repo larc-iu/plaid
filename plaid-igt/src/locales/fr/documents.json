@@ -488,5 +488,6 @@
   "Join [words]": "Fusionner",
   "Join with next word": "Fusionner avec le mot suivant",
   "Join “{word}” and “{next}” into one word": "Fusionner « {word} » et « {next} » en un seul mot",
+  "A cell of this word is not saved": "Une cellule de ce mot n’est pas enregistrée",
   "A cell of these words is not saved": "Une cellule de ces mots n’est pas enregistrée"
 }
