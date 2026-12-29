@@ -484,11 +484,12 @@ export class IgtEditor {
 
   // Put the reader back at a sentence, as the page around has it (`land`, told
   // the sentence's element, scrolls to it). At once, before anything is
-  // painted, and over real heights (_drawAll).
+  // painted, and over the real heights of the sentences above it (_drawAll),
+  // which the first of the page has none of.
   _landOn(sentenceId, land) {
     const el = this._sentenceEl(sentenceId);
     if (!el) return;
-    this._drawAll();
+    if (el !== this.container.querySelector('.igt-sentence')) this._drawAll();
     land(el);
   }
 
