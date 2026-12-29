@@ -48,6 +48,13 @@ describe('the words a save joins', () => {
     expect(joined('|a| |b| |c|', [gap(1, 2), gap(3, 4)])).toEqual([['w0', 'w1', 'w2']]);
   });
 
+  it('is none for a space moved, whose letters go to the word they now touch', () => {
+    expect(joined('|itr| |aem|', [gap(1, 1, ' '), gap(3, 4)])).toEqual([]);
+    expect(joined('|ab| |cd|', [gap(2, 3), gap(4, 4, ' ')])).toEqual([]);
+    // Both parts of the middle word have a neighbour.
+    expect(joined('|x| |abc| |y|', [gap(1, 2), gap(3, 3, ' '), gap(5, 6)])).toEqual([['w1', 'w2']]);
+  });
+
   it('counts code points, not UTF-16 units', () => {
     expect(joined('😀 |im| |er|', [gap(4, 5)])).toEqual([['w0', 'w1']]);
   });

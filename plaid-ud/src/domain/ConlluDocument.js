@@ -1302,7 +1302,7 @@ export class ConlluDocument extends DocumentModel {
       annotations: annotations + other.annotations,
       relations: relations.size,
       links: other.links,
-      joined: joined.filter((group) => group.length > 1).flat().length,
+      joined: joined.flat().length,
       sentences: sentences.length,
       sentenceFields,
     };

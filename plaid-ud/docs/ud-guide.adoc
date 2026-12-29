@@ -167,6 +167,7 @@ You can edit the text after it is tokenized, and the tokens follow your typing b
 * A token all of whose letters you replace, by selecting it and typing or by pasting over it, is deleted with its annotations.
 * A space typed inside a token splits it. The part holding more of its letters keeps the annotations, and the other part is a new token with none.
 * Deleting the space between two tokens makes them one token. Their words are deleted, with the annotations and relations on them.
+* When you move a space, as in _itr aem_ typed as _i traem_, the letters it crosses change tokens, and both tokens keep their annotations.
 * Tokens of two different sentences are never joined, and neither is a token that is only punctuation. Tokens that already stood together with no space between them stay as they are.
 * A sentence whose exact text you replace keeps its fields.
 

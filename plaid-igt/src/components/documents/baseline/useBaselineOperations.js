@@ -136,7 +136,7 @@ export function baselineLossSentence(doc, ranges, joined = []) {
     ].filter(Boolean),
   );
   const cut = lossPhrase(loss.shortened);
-  const merged = joined.filter((words) => words.length > 1).flat().length;
+  const merged = joined.flat().length;
   return [
     asks && merged && t('Joins {n} words.', { n: merged }),
     asks && what && t('Deletes {what}.', { what }),

@@ -264,13 +264,16 @@ def retype_effects(project, body: str, words, begin: int, old: str, text: str, e
     return max(0, new - kept), changed
 
 
-def _joined(project, body: str, words, text: str, found: List[list]) -> List[list]:
+def _joined(project, body: str, words, text: str, found: List[list], kept) -> List[list]:
     """``found`` (``[lo, hi, word id]`` in ``text``, the words the sentence
-    had, in order) with each run of words the retype joins as one, on a word
-    layer that splits on space (core's ``join-parted-words``): two words with
-    whitespace between them in ``body`` that touch in ``text`` are one word
-    under the first one's id, and the ids of the others follow it. A word that
-    is only punctuation, or one the project ignores, joins none."""
+    had, in order, ``kept`` the places in ``text`` of the characters it had)
+    with each run of words the retype joins as one, on a word layer that
+    splits on space (core's ``join-parted-words``): two words with whitespace
+    between them in ``body`` that touch in ``text`` are one word under the
+    first one's id, and the ids of the others follow it. A word that is only
+    punctuation, or one the project ignores, joins none, and neither does a
+    word a typed space parts that keeps a part of its own: a neighbour takes
+    the letters of the part it touches (core's ``split-spaced-words``)."""
     if not project.split_on_space:
         return [f + [[]] for f in found]
     cfg = project.ignored_cfg
@@ -281,19 +284,50 @@ def _joined(project, body: str, words, text: str, found: List[list]) -> List[lis
         return is_token_ignored(said, cfg) or all(
             is_ignorable_char(c, cfg) and (listed is None or c in listed) for c in said)
 
+    def letters(part) -> int:
+        return sum(1 for i in range(part[0], part[1]) if i in kept and not is_js_space(text[i]))
+
     by_id = {w.id: w for w in words}
-    out: List[list] = []
-    last = None
+    runs: List[list] = []
+    parts_of: Dict[str, list] = {}
     for lo, hi, wid in found:
-        w = by_id[wid]
-        if (last is not None and last[1] == lo and not apart(last[0], last[1]) and not apart(lo, hi)
-                and any(is_js_space(c) for c in body[last[2].end:w.begin])):
-            out[-1][1] = hi
-            out[-1][3].append(wid)
-        else:
-            out.append([lo, hi, wid, []])
-        last = (lo, hi, w)
+        parts = [p for p in _parts(text, lo, hi, kept) if letters(p)] or [(lo, hi)]
+        parts_of[wid] = parts
+        for lo_, hi_ in parts:
+            last = runs[-1][-1] if runs else None
+            if (last is not None and last[1] == lo_ and last[2] != wid
+                    and not apart(last[0], last[1]) and not apart(lo_, hi_)
+                    and any(is_js_space(c) for c in body[by_id[last[2]].end:by_id[wid].begin])):
+                runs[-1].append((lo_, hi_, wid))
+            else:
+                runs.append([(lo_, hi_, wid)])
+    given = {p[:2] for run in runs if len(run) > 1 for p in run}
+    home = {}
+    for wid, parts in parts_of.items():
+        most = max(parts, key=letters)
+        others = [p for p in parts if p not in given and not apart(*p)]
+        home[wid] = max(others, key=letters) if most in given and others else most
+    out = []
+    for run in runs:
+        ids = [wid for lo, hi, wid in run if home[wid] == (lo, hi)]
+        if ids:
+            out.append([run[0][0], run[-1][1], ids[0], ids[1:]])
     return out
+
+
+def _parts(text: str, lo: int, hi: int, kept) -> List[Tuple[int, int]]:
+    """``text[lo:hi]``, a word, cut at each stretch of whitespace holding some
+    the retype typed (outside ``kept``)."""
+    out, start, i = [], lo, lo
+    while i < hi:
+        j = i
+        while j < hi and is_js_space(text[j]):
+            j += 1
+        if any(x not in kept for x in range(i, j)):
+            out.append((start, i))
+            start = j
+        i = max(j, i + 1)
+    return out + [(start, hi)]
 
 
 def planned_words(project, body: str, words, begin: int, old: str, text: str,
@@ -360,7 +394,7 @@ def words_once_retyped(project, body: str, words, begin: int, old: str, text: st
             lo -= 1
         taken.update(range(lo, hi))
         found.append([lo, hi, w.id])
-    found = _joined(project, body, words, text, found)
+    found = _joined(project, body, words, text, found, kept)
     if project.tokenize_new_text:
         j = 0
         while j < len(text):

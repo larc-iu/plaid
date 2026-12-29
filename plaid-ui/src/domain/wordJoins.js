@@ -39,8 +39,9 @@ const keptOut = (ignored) =>
 
 /**
  * The words a save of `gaps` over `body` joins, as groups in the order of the
- * text: each group the stored words that are one word after it. A group of one
- * word is a word that takes in a part a typed space split off its neighbour.
+ * text: each group the stored words, two or more, that are one word after it.
+ * Letters a typed space cuts off a word that then touch its neighbour go to the
+ * neighbour (`itr aem` typed as `i traem`), which joins no words.
  *
  * @param {string} body the stored text
  * @param {{start: number, end: number, value: string}[]} gaps the edits, code
@@ -75,8 +76,8 @@ export function joinedWords(body, gaps, { words, sentences = [], ignored = null 
   keepTo(cps.length);
 
   // Each word's parts: its letters left, cut where whitespace was typed
-  // between two of them. The word goes on with the part holding the most.
-  const parts = [];
+  // between two of them.
+  const cutUp = [];
   let next = 0;
   for (const word of tokens) {
     const letters = [];
@@ -93,21 +94,25 @@ export function joinedWords(body, gaps, { words, sentences = [], ignored = null 
       if (cut) own.push({ word, first: i, last: i, count: 1 });
       else Object.assign(part, { last: i, count: part.count + 1 });
     }
-    const most = Math.max(...own.map((p) => p.count));
-    own.find((p) => p.count === most).home = true;
-    parts.push(...own);
+    cutUp.push(own);
   }
+  const parts = cutUp.flat();
 
   // A part with the text typed against it, which a word only of punctuation
-  // takes none of. What is typed between two parts goes to the first that
+  // takes none of, but where the edit deletes up to that end of it. What is typed between two parts goes to the first that
   // takes it.
   const takes = ({ word }) => !cps.slice(word.begin, word.end).every(isPunct);
   const typed = (x) => x && x.old === null && !isWordSpace(x.c) && !staysOut(x.c);
+  const deleted = changes.filter((g) => g.start < g.end);
   let taken = 0;
   for (const part of parts) {
     let [from, to] = [part.first, part.last + 1];
-    if (takes(part)) {
+    const { begin, end } = part.word;
+    const all = takes(part);
+    if (all || deleted.some((g) => g.start === begin && g.end <= end)) {
       while (from > taken && typed(text[from - 1])) from -= 1;
+    }
+    if (all || deleted.some((g) => g.start >= begin && g.end === end)) {
       while (typed(text[to])) to += 1;
     }
     taken = to;
@@ -124,22 +129,28 @@ export function joinedWords(body, gaps, { words, sentences = [], ignored = null 
     !a.apart &&
     !b.apart;
 
-  const groups = [];
-  let run = [];
-  const close = () => {
-    const stored = run.filter((p) => p.home).map((p) => p.word);
-    if (run.length > 1 && stored.length) groups.push(stored);
-  };
+  const runs = [];
   for (const part of parts) {
-    if (run.length && joins(run[run.length - 1], part)) {
-      run.push(part);
-    } else {
-      close();
-      run = [part];
-    }
+    const run = runs.at(-1);
+    if (run && joins(run.at(-1), part)) run.push(part);
+    else runs.push([part]);
   }
-  close();
-  return groups;
+
+  // The part each word stays on: the one holding the most of its letters, or,
+  // when that one is a neighbour's now, the most of the others that can be a
+  // word.
+  const most = (own) => own.reduce((a, b) => (b.count > a.count ? b : a));
+  const given = new Set(runs.filter((run) => run.length > 1).flat());
+  const homes = new Set(
+    cutUp.map((own) => {
+      const home = most(own);
+      const others = own.filter((p) => !given.has(p) && !p.apart);
+      return given.has(home) && others.length ? most(others) : home;
+    }),
+  );
+  return runs
+    .map((run) => run.filter((p) => homes.has(p)).map((p) => p.word))
+    .filter((words) => words.length > 1);
 }
 
 /**
