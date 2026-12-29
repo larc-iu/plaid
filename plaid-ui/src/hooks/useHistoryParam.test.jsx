@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { renderComponent } from '../test/renderComponent.jsx';
 import { documentViewSearch, historyChangesHref, useHistoryParam } from './useHistoryParam.js';
@@ -13,6 +13,7 @@ const seen = {};
 const Probe = ({ selectedId }) => {
   const param = useHistoryParam({ selectedId, ready: true, open: vi.fn() });
   seen.setView = param.setView;
+  seen.select = param.select;
   seen.search = useLocation().search;
   return null;
 };
@@ -23,6 +24,22 @@ const mount = (at, selectedId) =>
       <Probe selectedId={selectedId} />
     </MemoryRouter>,
   );
+
+beforeEach(() => localStorage.clear());
+
+describe('useHistoryParam select', () => {
+  it('names the view last chosen, and only that', async () => {
+    const m = await mount('/d?history=e1&historyView=changes', 'e1');
+    await m.step(() => seen.select('e2'));
+    expect(seen.search).toBe('?history=e2');
+    await m.step(() => seen.setView('changes'));
+    await m.step(() => seen.select('e3'));
+    expect(seen.search).toBe('?history=e3&historyView=changes');
+    await m.step(() => seen.select(null));
+    expect(seen.search).toBe('');
+    await m.unmount();
+  });
+});
 
 describe('useHistoryParam setView', () => {
   it('names the entry on screen when the address still names the one before', async () => {
