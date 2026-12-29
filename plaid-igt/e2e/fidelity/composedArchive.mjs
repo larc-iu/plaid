@@ -11,10 +11,10 @@
 // and create the text with its tokens' edges.
 //
 // fixtures/mark-word-glued.zip is an archive written decomposed with a tone
-// mark that is a word of its own right after "ka" (what a text edit makes of
-// "ka, a space, the mark, ma" when the space goes). fixtures/mark-word-spaced.zip has the space,
-// which the text edit then deletes on the server. Both came from the H12-IO
-// hunt (polish campaign, 2026-10-09).
+// mark that is a word of its own right after "ka". fixtures/mark-word-spaced.zip
+// has a space between them, which the text edit then deletes on the server. That
+// joins the two into one word (Luke, 2026-12-29), its letter and mark one
+// character. Both came from the H12-IO hunt (polish campaign, 2026-10-09).
 //
 // The core is a private one (core.mjs), never the dev core.
 
@@ -104,8 +104,6 @@ async function throughFormat(client, label, projectId, format) {
 }
 
 async function roundTrip(client, label, projectId) {
-  const before = await markKept(client, label, projectId);
-  if (!before) return;
   const exported = await exportProject(client, projectId, 'native');
   const again = await importProject(client, 'native', exported.bytes, `${label} again`);
   const diffs = diffSnapshots(
@@ -137,7 +135,9 @@ try {
       await fixture('mark-word-glued.zip'),
       'Glued',
     );
-    await roundTrip(client, 'glued archive', glued.projectId);
+    if (await markKept(client, 'glued archive', glued.projectId)) {
+      await roundTrip(client, 'glued archive', glued.projectId);
+    }
     for (const format of ['cldf', 'elan']) {
       try {
         await throughFormat(client, 'glued archive', glued.projectId, format);
@@ -149,7 +149,7 @@ try {
     fail(`glued archive: ${err.message}`);
   }
 
-  console.log('\na text edit that glues the mark, then the round trip');
+  console.log('\na text edit that joins the mark to the word before it, then the round trip');
   try {
     const spaced = await importProject(
       client,
@@ -166,8 +166,15 @@ try {
       undefined,
       { base: found.text.digest },
     );
-    if (cpLength(res.body) !== cpLength(found.text.body) - 1) {
-      fail('text edit: the body did not lose just the space');
+    if (cpLength(res.body) !== cpLength(found.text.body) - 2 || res.body !== res.body.normalize()) {
+      fail('text edit: the body did not lose the space and compose the letter with its mark');
+    }
+    const [joined] = (await client.documents.get(found.docId, true)).textLayers
+      .flatMap((tl) => tl.tokenLayers || [])
+      .filter((l) => l.config?.plaid?.role === 'word')
+      .map((l) => l.tokens.filter((t) => t.begin === at));
+    if (joined?.length !== 1 || joined[0].end !== at + 2) {
+      fail('text edit: "ka" and its mark are not one word');
     }
     await roundTrip(client, 'edited text', spaced.projectId);
   } catch (err) {
