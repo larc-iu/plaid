@@ -3,7 +3,7 @@
 // `base`). An edit inside a word or touching it changes that word and keeps
 // its analysis. A space typed inside a word splits it: the larger half keeps
 // the word's token, and the other half is a new word. Backspace over a space
-// joins two words, and both tokens stay. A save that deletes a token asks
+// makes two words one, under the first one's token. A save that deletes a token asks
 // first, and Cancel keeps the typed text in the box (R44).
 // Two tabs saving different passages both land, and a tab that changed the
 // passage another tab saved first is refused with its text kept. After each
@@ -152,7 +152,7 @@ test('a space typed inside a word splits it, and the larger half keeps its token
   expect(shown.sentences.flat()).toEqual(['the', 'dog', 'house', 'runs']);
 });
 
-test('Backspace over a space keeps both words', async ({ page }) => {
+test('Backspace over a space makes the two words one', async ({ page }) => {
   const body = 'the dog runs';
   const S = await seed('join', body, [
     [0, 3],
@@ -172,12 +172,11 @@ test('Backspace over a space keeps both words', async ({ page }) => {
   const { words } = await stored(S);
   expect(words).toEqual([
     [before[0][0], 0, 3],
-    [before[1][0], 4, 7],
-    [before[2][0], 7, 11],
+    [before[1][0], 4, 11],
   ]);
 
   const shown = await expectScreenIsStored(page, S);
-  expect(shown.sentences).toEqual([['the', 'dog', 'runs']]);
+  expect(shown.sentences).toEqual([['the', 'dogruns']]);
 });
 
 test('a letter fixed inside a word and a word typed after it keep the word and its analysis', async ({
