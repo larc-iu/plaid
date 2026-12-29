@@ -3364,6 +3364,7 @@ A later edit of the baseline follows these rules, beyond the ones under <<_later
 * A new line typed after a sentence joins that sentence, and one typed before the first sentence becomes a sentence of its own.
 * To make a new line a sentence, **Ctrl/Cmd+click** its first word on the Tokenize tab.
 * When a space splits a word, the part holding more of the word keeps its analysis, and the other part is a new word with none.
+* When you move a space, as in _itr aem_ typed as _i traem_, the letters it crosses change words, and both words keep their analyses.
 * Deleting everything between two words joins them too, and so does typing letters in place of the space. More than two words can become one.
 * Words of two different sentences are never joined, and neither is a word that is only punctuation or that the project ignores.
 * Two words that already stood together with no space between them stay two words. Merge them on the Tokenize tab.

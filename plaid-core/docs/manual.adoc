@@ -504,6 +504,7 @@ With `splitOnSpace`, words follow the spaces in the text:
 
 * A space typed inside a word splits it into two words.
 * Two words with whitespace between them before a save that touch after it are one word. In `im er da`, deleting the first space gives the words `imer` and `da`. The same holds when letters beside the space are deleted, or typed in its place, and for any number of words that come to touch.
+* A space moved from one side of some letters to the other moves those letters from one word to the next. In `itr aem` typed as `i traem`, the word `itr` is now `i` and `aem` is now `traem`, and nothing on either is deleted.
 * Words that touched before the save stay as they are.
 * A word made only of punctuation, or one the layer's `ignoredTokens` rule ignores, is not joined to another, and neither are words of two sentences.
 
