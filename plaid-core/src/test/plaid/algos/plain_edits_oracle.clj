@@ -182,17 +182,29 @@
                    2 (max 0 (dec (:token/begin w)))
                    3 (min n (inc (:token/end w)))
                    (.nextInt rng (inc n)))))
+        ;; the whitespace between two words that follow each other, deleted
+        ;; (`:seams`, how often), at times with letters beside it or with
+        ;; text typed in its place
+        seam (fn []
+               (let [i (.nextInt rng (count words))
+                     [p q] (subvec words i (min (count words) (+ i 2)))]
+                 (when q
+                   {:start (max 0 (- (:token/end p) (max 0 (dec (.nextInt rng 3)))))
+                    :end (min n (+ (:token/begin q) (max 0 (dec (.nextInt rng 3)))))
+                    :value (if (< (.nextDouble rng) 0.7) "" (pick (:typed opts typed)))})))
         one (fn []
-              (let [a (spot)
-                    k (case (.nextInt rng 4)
-                        0 0
-                        1 (.nextInt rng 3)
-                        2 (.nextInt rng 8)
-                        (.nextInt rng (max 1 (:reach opts 20))))
-                    b (min n (+ a k))
-                    v (if (< (.nextDouble rng) 0.3) "" (pick (:typed opts typed)))]
-                (when (or (< a b) (seq v))
-                  {:start a :end b :value v})))
+              (if (and (:seams opts) (< (.nextDouble rng) (:seams opts)))
+                (seam)
+                (let [a (spot)
+                      k (case (.nextInt rng 4)
+                          0 0
+                          1 (.nextInt rng 3)
+                          2 (.nextInt rng 8)
+                          (.nextInt rng (max 1 (:reach opts 20))))
+                      b (min n (+ a k))
+                      v (if (< (.nextDouble rng) 0.3) "" (pick (:typed opts typed)))]
+                  (when (or (< a b) (seq v))
+                    {:start a :end b :value v}))))
         want (inc (.nextInt rng (:carets opts 1)))]
     (->> (repeatedly (* 4 want) one)
          (remove nil?)
@@ -517,7 +529,8 @@
    ;; words, which leaves punctuation out of a word typed against
    :apps-ignoring [{:id :s :overlap-mode "partitioning"}
                    {:id :w :overlap-mode "non-overlapping" :parent :s
-                    :kept-out? (:kept-out? (ta/ignored-rule {"plaid" {"ignoredTokens" {"type" "unicodePunctuation" "whitelist" []}}}))}
+                    :kept-out? (:kept-out? (ta/ignored-rule {"plaid" {"ignoredTokens" {"type" "unicodePunctuation" "whitelist" []}}}))
+                    :ignored-word? (:ignored-word? (ta/ignored-rule {"plaid" {"ignoredTokens" {"type" "unicodePunctuation" "whitelist" []}}}))}
                    {:id :m :overlap-mode "any" :parent :w}
                    {:id :x :overlap-mode "non-overlapping" :parent :w}
                    {:id :a :overlap-mode "non-overlapping"}
@@ -555,7 +568,7 @@
   ([old tokens ops] (run old tokens ops :apps false))
   ([old tokens ops layout split?]
    (let [{:keys [partitioning deciders] :as r} (roles layout split?)]
-     (th/plain-edits old tokens ops partitioning deciders (select-keys r [:split-on-space :children :dealt :exclusive :head-layers :kept-out?])))))
+     (th/plain-edits old tokens ops partitioning deciders (dissoc r :partitioning :deciders)))))
 
 (defn kept-out-of
   "What the words of `layout` leave out of a word they are typed against,
@@ -592,7 +605,7 @@
   "`[gaps result]` of a whole-body save of `new`, the layers as `layout` has
   them (see `plain-body-gaps`)."
   [old new tokens layout split?]
-  (let [roles (select-keys (roles layout split?) [:partitioning :deciders :split-on-space :children :dealt :exclusive :head-layers :kept-out?])
+  (let [roles (roles layout split?)
         gaps (ta/plain-body-gaps old new)]
     [gaps (ta/apply-plain-gaps old tokens gaps roles)]))
 

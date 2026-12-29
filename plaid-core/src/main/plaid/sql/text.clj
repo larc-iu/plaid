@@ -261,7 +261,8 @@
           ;; layer setting `splitOnSpace` (ud's words) has a space typed inside
           ;; a word split it, for every word of the text, the tokens under
           ;; the word placed by where they stand, or dealt one to each part
-          ;; on a layer of role `syntactic-word`. A character a layer's
+          ;; on a layer of role `syntactic-word`, and a space deleted between
+          ;; two words join them (`joins`, written by `token/join-words!`). A character a layer's
           ;; ignored-tokens rule calls letter-like is a letter to the
           ;; punctuation rule (see ta/ignored-rule). Edits are taken as
           ;; their net change (see ta/plain-edit-gaps), a whole body as its
@@ -276,7 +277,8 @@
                                                     (some-> (:config r) psc/parse-config)))
                                layer-rows))
           indexed-old (reduce (fn [m t] (assoc m (:token/id t) t)) {} tokens)
-          [gaps {new-text :text sent-tokens :tokens deleted-ids :deleted sent-heads :heads sent-made :made}]
+          [gaps {new-text :text sent-tokens :tokens deleted-ids :deleted sent-heads :heads sent-made :made
+                 joins :joins}]
           (cond
             (or edits (string? new-body-or-ops))
             (let [gaps (if edits
@@ -372,6 +374,9 @@
        ;; token offsets, so the unit must match.
        :new-text-length (cp/cp-count new-body)
        :deleted-ids deleted-ids
+       ;; the words the save joins, whose merged-away tokens are among
+       ;; neither the survivors nor `:deleted-ids`
+       :joins joins
        ;; Surviving tokens whose extent changed, as [id attrs] in source
        ;; order, so the audit_writes rows follow the document.
        :survivor-updates (->> new-tokens
@@ -452,7 +457,7 @@
          (when (nil? pre)
            (throw (ex-info (psc/err-msg-not-found "Text" eid) {:code 404 :id eid})))
          (vreset! op (assoc (select-keys psaw/*op* [:id :ts]) :document (:document_id pre)))
-         (let [{:keys [new-body new-text-length deleted-ids survivor-updates survivors heads]}
+         (let [{:keys [new-body new-text-length deleted-ids joins survivor-updates survivors heads]}
                (or (save-plan tx eid change base tokenize-layer)
                    (throw (ex-info (psc/err-msg-not-found "Text" eid) {:code 404 :id eid})))
                multi-delete! token/multi-delete!
@@ -460,6 +465,11 @@
            ;; 1. Cascade-delete tokens that collapsed into a deletion range.
            (when (seq deleted-ids)
              (multi-delete! tx deleted-ids))
+           ;;    The words it joins, merged as the merge of two tokens merges
+           ;;    them. The layer rules then settle what they gathered, at the
+           ;;    end of the transaction.
+           (doseq [join joins]
+             (token/join-words! tx join))
            ;; 2. One bulk UPDATE for the surviving tokens whose extent changed.
            ;;    The audit-skip semantics inside bulk-update-by-id! (pre ==
            ;;    post) match the per-row helper's behavior.
@@ -597,7 +607,8 @@
   Writes, all inside the transaction:
     1. Tokens whose extent falls entirely inside a deletion range are
        deleted via plaid.sql.token/multi-delete! (audited cascade
-       through spans/relations/vocab_links).
+       through spans/relations/vocab_links), and the words the save joins
+       are merged (plaid.sql.token/join-words!).
     2. Tokens whose extent shifts get their new extent.
     3. The texts row's body is updated.
     4. The tokens the save makes are inserted (among them one over the
@@ -656,33 +667,44 @@
                         :order-by [[:ts :asc] [:seq :asc]]})
         ;; the last image of each row, and whether it went
         last-of (reduce (fn [m {:keys [target_table target_id change_type post_image]}]
-                          (assoc m [target_table target_id]
-                                 {:deleted? (= "delete" change_type)
-                                  :inserted? (or (= "insert" change_type)
-                                                 (:inserted? (clojure.core/get m [target_table target_id])))
-                                  :post (some-> post_image psc/read-json)}))
+                          (let [was (clojure.core/get m [target_table target_id])
+                                post (some-> post_image psc/read-json)]
+                            (assoc m [target_table target_id]
+                                   {:deleted? (= "delete" change_type)
+                                    :inserted? (or (= "insert" change_type) (:inserted? was))
+                                    ;; only a write of a row's metadata has it in
+                                    ;; its image, and only one of its tokens those,
+                                    ;; and a joined word's spans can take both
+                                    :restamped? (or (contains? post :metadata) (:restamped? was))
+                                    :post (when post (merge (select-keys (:post was) [:tokens]) post))})))
                         {}
                         rows)
         ordered (distinct (map (juxt :target_table :target_id) rows))
         of (fn [table] (filter #(= table (first %)) ordered))
         gone (fn [table] (vec (keep (fn [k] (when (:deleted? (last-of k)) (second k))) (of table))))
-        live (fn [table f] (vec (keep (fn [k] (let [{:keys [deleted? inserted? post]} (last-of k)]
+        live (fn [table f] (vec (keep (fn [k] (let [{:keys [deleted? inserted? restamped? post]} (last-of k)]
                                                 (when (and (not deleted?) post)
-                                                  (f (second k) (cond-> post inserted? (assoc ::inserted true))))))
+                                                  (f (second k) (cond-> post
+                                                                  inserted? (assoc ::inserted true)
+                                                                  restamped? (assoc ::restamped true))))))
                                       (of table))))]
     ;; a token the save made (a sentence over a line typed before the first
     ;; one, a part of a split word) comes with its layer, text, precedence
-    ;; and metadata (what preserveOnSplit gave it), for a read to take it in
+    ;; and metadata (what preserveOnSplit gave it), for a read to take it in,
+    ;; and a token or a span whose metadata the save wrote (the provenance of
+    ;; a joined word and of a value joined on it) with its metadata
     {:tokens (live "tokens" (fn [id p] (cond-> {:id id :begin (:begin p) :end (:end_ p)}
                                          (::inserted p)
                                          (assoc :layer (:token_layer_id p) :text (:text_id p)
-                                                :precedence (:precedence p)
-                                                :metadata (metadata/get-metadata db "token" id)))))
+                                                :precedence (:precedence p))
+                                         (or (::inserted p) (::restamped p))
+                                         (assoc :metadata (or (metadata/get-metadata db "token" id) {})))))
      ;; with the value, which a layer rule's remedy may have rewritten
      :spans (live "spans" (fn [id p] (when (or (some? (:tokens p)) (contains? p :value))
                                        (cond-> {:id id}
                                          (some? (:tokens p)) (assoc :tokens (vec (:tokens p)))
-                                         (contains? p :value) (assoc :value (some-> (:value p) psc/read-json))))))
+                                         (contains? p :value) (assoc :value (some-> (:value p) psc/read-json))
+                                         (::restamped p) (assoc :metadata (or (metadata/get-metadata db "span" id) {}))))))
      :vocab-links (live "vocab_links" (fn [id p] (when (some? (:tokens p)) {:id id :tokens (vec (:tokens p))})))
      :deleted {:tokens (gone "tokens")
                :spans (gone "spans")

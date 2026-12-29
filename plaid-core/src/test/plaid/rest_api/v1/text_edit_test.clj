@@ -411,9 +411,9 @@
         ;; under it on each layer the word had one as long as it on
         (is (= 3 (count made) (count (distinct (map :layer made)))) "a word, a morpheme and the other layer's token")
         (is (every? #(= [13 14 "c"] (extent (:id %))) made))))
-    (testing "a deleted space keeps both words"
+    (testing "a deleted space joins the two words (Luke, 2026-12-29, see `word-join-test`)"
       (assert-ok (edit-text text {:edits [(del 1 1)] :base (digest-of)}))
-      (is (= [[0 1 "a"] [1 6 "walkd"]] [(extent (words 0)) (extent (words 1))])))))
+      (is (= [[0 6 "awalkd"] nil] [(extent (words 0)) (extent (words 1))])))))
 
 (deftest a-split-word-keeps-its-morphemes-and-deals-out-only-syntactic-words
   ;; FX6-SPLIT (N1-CASCADE-5, 2026-10-06): a project whose word layer splits

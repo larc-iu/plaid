@@ -147,7 +147,16 @@
   words that began or ended with it begins or ends where it does, and
   nothing else differs. A row (a token of a layer that forbids overlap
   beside the words) is where it is without `splitOnSpace`: it keeps every
-  old letter it held. `gaps` are the change as the server takes it."
+  old letter it held.
+
+  And a word joins the word before it (Luke, 2026-12-29) when, with every
+  word where the above puts it, the two touch, the old text had whitespace
+  between them, one old sentence held them both and neither is punctuation
+  alone. The words of such a run are one word over them all: the first that
+  was a word before, the others merged into it (`:joins`), or a new word when
+  none was. What is under them stays where the above puts it, less a new
+  token as long as a part that is no word now. `gaps` are the change as the
+  server takes it."
   [^String old tokens gaps plain split dealt]
   (let [o (cps old)
         nw (cps (:text/body (:text plain)))
@@ -229,9 +238,41 @@
                                          [id [home (remove #(= % home) reach) layer]])))))
                            tokens)
         ;; one new token per token reaching over a cut
+        ;; every word, each part of a split one alone, in the order of the new
+        ;; text, in runs that are one word
+        spelled (fn [[b e]] (map #(aget nw %) (range b e)))
+        one-word? (fn [x y]
+                    (let [[_ x-old-end] (:was x) [y-old-begin _] (:was y)]
+                      (and (= (second (:at x)) (first (:at y)))
+                           (some #(ws? (aget o %)) (range x-old-end y-old-begin))
+                           (not-any? #(every? punct? (spelled (:at %))) [x y])
+                           (some (fn [s] (<= (:token/begin s) (first (:was x)) y-old-begin (dec (:token/end s))))
+                                 (filter #(= :s (:token/layer %)) tokens)))))
+        runs (->> (for [{:token/keys [id layer begin end]} tokens
+                        :let [t (p id)]
+                        :when (and (= :w layer) t (< begin end))
+                        piece (or (pieces-of [begin end]) [[(:token/begin t) (:token/end t)]])]
+                    {:at piece :was [begin end] :word id
+                     :id (when (or (not (moved [begin end])) (= piece (moved [begin end]))) id)})
+                  (sort-by :at)
+                  (reduce (fn [rs x] (if (and (seq rs) (one-word? (peek (peek rs)) x))
+                                       (conj (pop rs) (conj (peek rs) x))
+                                       (conj rs [x])))
+                          [])
+                  (filter next))
+        run-extent (fn [r] [(first (:at (first r))) (second (:at (peek r)))])
+        joined (into {} (mapcat (fn [r]
+                                  (when-let [ids (seq (keep :id r))]
+                                    (cons [(first ids) (run-extent r)] (map #(vector % nil) (rest ids))))))
+                     runs)
+        want-joins (set (keep (fn [r] (when-let [ids (seq (keep :id r))]
+                                        {:into (first ids) :gone (vec (rest ids)) :of (vec (distinct (map :word r)))}))
+                              runs))
+        in-run (into #{} (mapcat #(map :at %)) runs)
         want-made (sort (concat
+                         (for [r runs :when (not-any? :id r)] (into [:w] (run-extent r)))
                          (mapcat (fn [[w ps]]
-                                   (for [piece ps :when (not= piece (moved w))
+                                   (for [piece ps :when (not (or (= piece (moved w)) (in-run piece)))
                                          l (cons :w (keep (fn [[[w2 l] ts]] (when (and (= w2 w) (not (shared (:token/id (first ts))))) l)) under))]
                                      [l (first piece) (second piece)]))
                                  pieces-of)
@@ -241,6 +282,9 @@
         out (transient [])]
     (when (not= want-made (sort (map (juxt :token/layer :token/begin :token/end) (:made split))))
       (conj! out (str "made " (pr-str (:made split)) ", want " (pr-str want-made))))
+    (when (not= want-joins (set (:joins split)))
+      (conj! out (str "joins " (pr-str (:joins split)) ", want " (pr-str want-joins))))
+    (when (some (set (mapcat :gone (:joins split))) (:deleted split)) (conj! out "a merged word is named deleted"))
     (when (not= (:text split) (:text plain)) (conj! out "body"))
     (doseq [{:token/keys [id layer begin end]} tokens
             :let [t (p id)
@@ -261,6 +305,8 @@
                                 (not= (< (:token/begin got) he) (< (:token/begin t) he))))
                          got
                          (or (nil? t) (= :s layer)) t
+                         (contains? joined id) (when-let [[b e] (joined id)]
+                                                 (assoc t :token/begin b :token/end e))
                          over (let [[b e] (trim-ws nw (sentence-now over))] (assoc t :token/begin b :token/end e))
                          ;; a row keeps every old letter it held and the text
                          ;; typed inside it, so a typed space that splits a
@@ -289,12 +335,19 @@
 
 (deftest a-layer-that-splits-on-space-differs-only-there
   ;; ud (Luke, 2026-09-30): the plain rule, but a word given a space splits
-  ;; and (Q2-UD-POLISH-2) each other part of the word is a word of its own
+  ;; and (Q2-UD-POLISH-2) each other part of the word is a word of its own.
+  ;; And words the save made touch are one word (Luke, 2026-12-29), most of
+  ;; the cases with `:seams`
   (doseq [[layout opts] [[:apps {:carets 3 :spaced 0.4 :child 0.7 :nodes true :glue 0.1}]
                          [:apps-dealt {:carets 3 :spaced 0.4 :child 0.7 :nodes true :glue 0.1}]
+                         [:apps {:carets 4 :seams 0.7 :spaced 0.2 :child 0.7 :nodes true :glue 0.1}]
+                         [:apps-dealt {:carets 4 :seams 0.7 :spaced 0.2 :child 0.7 :glue 0.1 :reach 30}]
+                         [:apps-ignoring {:carets 4 :seams 0.7 :spaced 0.2 :child 0.7 :nodes true :glue 0.1}]
+                         [:script {:carets 4 :seams 0.7 :spaced 0.2 :sub 0.6 :glue 0.1}]
                          ;; a script's words with morphemes inside them
                          [:script {:carets 3 :spaced 0.3 :sub 0.6 :glue 0.1 :typed ["Q" " " "Q R" " Q " "XZ XZ"]}]]]
-    (let [fails (atom [])]
+    (let [fails (atom [])
+          joins (atom 0)]
       (dotimes [seed cases-per-config]
         (let [rng (java.util.Random. (+ seed 5151 (if (#{:apps :apps-dealt} layout) 0 7)))
               {:keys [body tokens]} (gen-doc rng opts)
@@ -315,8 +368,10 @@
                                               (save body new-body tokens layout true)
                                               (first (save-read body new-body tokens layout false))]]]
             (let [ps (split-problems body tokens sgaps plain split (:dealt (roles layout false)))]
+              (swap! joins + (count (:joins split)))
               (when (seq ps) (swap! fails conj {:layout layout :seed seed :reading rname :old body :gaps gaps :problems (take 3 ps)}))))))
-      (testing (str layout)
+      (testing (str layout opts)
+        (when (:seams opts) (is (< 500 @joins)))
         (is (empty? @fails) (str (count @fails) " " (pr-str (take 3 @fails))))))))
 
 ;; ---------------------------------------------------------------- sentence starts by the caret

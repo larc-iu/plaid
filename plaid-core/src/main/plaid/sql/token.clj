@@ -26,6 +26,7 @@
             [plaid.sql.crud :as crud]
             [plaid.sql.operation :refer [submit-operation!]]
             [plaid.sql.metadata :as metadata]
+            [plaid.sql.provenance :as provenance]
             [plaid.sql.span :as span]
             [clojure.string]
             [plaid.sql.constraints.token :as tc]
@@ -893,6 +894,37 @@
 ;; Merge-tokens (combine two adjacent/overlapping tokens into one)
 ;; ============================================================
 
+(defn gather-tokens!
+  "The part of a merge every merge of tokens shares: what refers to the
+  tokens `gone-ids`, in order, is moved onto token `into-id` (each span and
+  vocabulary link that names one of them names `into-id` instead, once), and
+  they are deleted. Only they go: the tokens of the layers under them stay,
+  for the layer rules to settle. The extent of `into-id` is the caller's to
+  set. Behind the merge route (`merge-tokens`) and a text save that joins
+  words (`plaid.sql.text`)."
+  [tx into-id gone-ids]
+  (doseq [gone gone-ids]
+    (reparent-junction! tx :spans into-id gone)
+    (reparent-junction! tx :vocab_links into-id gone))
+  (multi-delete! tx (vec gone-ids)))
+
+(defn join-words!
+  "Merge the words `gone` into the word `into`, as `gather-tokens!` does, for a
+  text save that joined them (see `plaid.algos.text`, `:joins`), and give it
+  the provenance of whichever word in `of` most needs review (see
+  `plaid.sql.provenance/surviving`), so machine work nobody checked is not
+  absorbed into a person's word. Its other metadata stays. A save is no
+  review of a word, so it confirms nothing."
+  [tx {:keys [into gone of]}]
+  (let [metadata-of (memoize #(metadata/get-metadata tx "token" %))
+        prov (some-> (provenance/surviving metadata-of of) metadata-of
+                     (select-keys provenance/provenance-keys))
+        own (metadata-of into)]
+    (gather-tokens! tx into gone)
+    (when (and prov (not= prov (select-keys own provenance/provenance-keys)))
+      (metadata/replace-metadata! tx "token" into
+                                  (clojure.core/merge (apply dissoc own provenance/provenance-keys) prov)))))
+
 (defn merge-tokens
   "Merge two tokens in the same (layer, document) into one. The
   surviving token is the one with the smaller :begin (left); its
@@ -951,18 +983,15 @@
                      :records [(assoc left-light
                                       :token/begin merged-begin
                                       :token/end merged-end)]})
-       ;; Reparent spans referencing the right token onto the left.
-       (reparent-junction! tx :spans (:id left) (:id right))
-       ;; Same for vocab_links.
-       (reparent-junction! tx :vocab_links (:id left) (:id right))
        ;; Grow the left token to the union extent.
        (crud/update-by-id! tx :tokens (:id left)
                            {:begin merged-begin :end_ merged-end})
-       ;; Delete the right token only. Descendants inside [right.begin,
+       ;; What refers to the right token goes onto the left, and the right
+       ;; token alone is deleted. Descendants inside [right.begin,
        ;; right.end_) MUST be preserved — after the merge they sit inside
        ;; the surviving left token (whose extent now covers the union),
        ;; so the parent-containment invariant still holds.
-       (multi-delete! tx [(:id right)])
+       (gather-tokens! tx (:id left) [(:id right)])
        (:id left)))))
 
 ;; ============================================================

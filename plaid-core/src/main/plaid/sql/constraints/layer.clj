@@ -46,6 +46,7 @@
             [plaid.sql.crud :as crud]
             [plaid.sql.metadata :as metadata]
             [plaid.sql.operation :as op]
+            [plaid.sql.provenance :as provenance :refer [provenance-keys]]
             [plaid.sql.relation :as relation]
             [plaid.sql.span :as span]
             [plaid.sql.token :as token]
@@ -921,10 +922,6 @@
                                    (split-parts v delimiters)))]
                 (when (seq bad) {:parts bad}))))))
 
-(def ^:private provenance-keys
-  "The provenance convention's keys, the one metadata family Plaid owns."
-  ["prov" "provSource" "provConfirmed" "provProb" "provDetail"])
-
 (defn- machine-unverified?
   "Whether metadata map `m` marks an unverified machine value: `prov`
   present and not \"contributed\", and no `provConfirmed: true`."
@@ -1261,12 +1258,6 @@
                                           (cons keep-value others)))]
             (if (seq strings) (str/join join-with strings) keep-value))))
 
-(defn- needs-review?
-  "Whether metadata map `m` marks work a verifier has still to look at:
-  `prov` present (machine or contributed) and no `provConfirmed: true`."
-  [m]
-  (and (some? (get m "prov")) (not (true? (get m "provConfirmed")))))
-
 (defn- joined-provenance
   "The provenance keys a joined span holds, from `inputs`, each `{:value
   :metadata}`, keep's first and then in the join's order, and `joined`, the
@@ -1279,9 +1270,7 @@
   the value it gave, goes when `joined` is not that value (the R5 rule)."
   [inputs joined]
   (let [held (filter #(and (string? (:value %)) (not (js-blank? (:value %)))) inputs)
-        carrying (filter #(some? (get (:metadata %) "prov")) (if (seq held) held inputs))
-        from (or (first (filter (comp needs-review? :metadata) carrying))
-                 (first carrying))
+        from (provenance/surviving :metadata (if (seq held) held inputs))
         prov (select-keys (:metadata from) provenance-keys)]
     (cond-> prov (and from (not= joined (:value from))) (dissoc "provProb"))))
 

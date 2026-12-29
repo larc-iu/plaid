@@ -16,8 +16,9 @@
 ;; an edit inside a token, or touching its edge with no whitespace between,
 ;; grows or shrinks the token, and nothing else happens to it. A gap that
 ;; both deletes and types is a delete and an insert at the same place. A
-;; token is never split by a typed space (unless a layer of the text sets
-;; `splitOnSpace`), never joined to its neighbour by a deleted one, never
+;; token is never split by a typed space nor joined to its neighbour by a
+;; deleted one, unless a layer of the text sets `splitOnSpace`, which does
+;; both to its words (`split-spaced-words`, `join-parted-words`). It is never
 ;; folded onto another word, and loses nothing hanging off it. A word goes
 ;; when none of its letters is left. A word can hold a space (a FLEx
 ;; phrase), and its analysis is the app's business, not the core's.
@@ -437,6 +438,84 @@
              placed)
        :made made})))
 
+(defn- join-parted-words
+  "`{:kept :made :joins}`: `kept` and `made` (the tokens a save leaves and the
+  new ones it makes, as `apply-plain-gaps` has them) with the words the save
+  made touch joined (Luke, 2026-12-29), the mirror of `split-spaced-words`.
+  Two words of a layer (`word?`) that follow each other once the save is made,
+  with whitespace somewhere between them before it, are one word when they
+  touch after it, whatever else the save deleted or typed between them. So any
+  number of words that come to touch are one, and words that touched before
+  (a script without spaces, `ca` + `n't`) never join.
+
+  These stay apart though they touch:
+  - a word that is only punctuation as the save leaves it, or one the
+    layer's ignored-tokens rule ignores (`apart?`, called with a token)
+  - words that were in two sentences (two tokens of a layer in
+    `partitioning`), since a word lies in one sentence and the save joins
+    none.
+
+  The parts of a word a typed space split take part, each standing where its
+  word stood, so a space moved by one letter (`ab cd` as `a bcd`) moves the
+  letter. The joined word is the first of its words that is stored, else the
+  first the save makes, over the extent of them all. `:joins` says what the
+  save has then to merge: `{:into :gone :of}`, the id of the stored word that
+  stays, those of the stored words merged into it, in order, and those of
+  every word a part of it came from. The words of `:gone` are in no other list. What
+  lies under the words stays as it is, as after a merge of the tokens, and
+  the layer rules settle it, but for the bare token `split-spaced-words`
+  made to stand for a part that is no word of its own now."
+  [^ints o old-tokens kept made word? apart? partitioning]
+  (let [was (into {} (map (juxt :token/id identity)) old-tokens)
+        source (fn [t] (was (or (:token/id t) (:token/from t))))
+        parts (filter #(partitioning (:token/layer %)) old-tokens)
+        same-sentence? (fn [a b]
+                         (every? (fn [{:token/keys [begin end]}]
+                                   (= (and (<= begin (:token/begin a)) (< (:token/begin a) end))
+                                      (and (<= begin (:token/begin b)) (< (:token/begin b) end))))
+                                 parts))
+        joins? (fn [p q]
+                 (let [a (source p) b (source q)]
+                   (and (= (:token/end p) (:token/begin q))
+                        (some #(space? (aget o %)) (range (:token/end a) (:token/begin b)))
+                        (not (apart? p)) (not (apart? q))
+                        (same-sentence? a b))))
+        groups (into []
+                     (comp (mapcat (fn [[_ ts]]
+                                     (reduce (fn [gs t]
+                                               (if (and (seq gs) (joins? (peek (peek gs)) t))
+                                                 (conj (pop gs) (conj (peek gs) t))
+                                                 (conj gs [t])))
+                                             [] (sort-by :token/begin ts))))
+                           (filter next))
+                     (group-by :token/layer (filter #(and (word? %) (source %)
+                                                          (< (:token/begin %) (:token/end %)))
+                                                    (concat kept made))))]
+    (if (empty? groups)
+      {:kept kept :made made :joins []}
+      (let [plans (mapv (fn [g]
+                          (let [stay (or (first (filter :token/id g)) (first g))]
+                            {:stay stay
+                             :wide (assoc stay :token/begin (:token/begin (first g)) :token/end (:token/end (peek g)))
+                             :rest (remove #(identical? stay %) g)
+                             :all g}))
+                        groups)
+            widened (into {} (map (juxt :stay :wide)) plans)
+            gone (into #{} (mapcat :rest) plans)
+            ;; the extents of the parts that are no word of their own now
+            parted (into #{} (comp (mapcat :all) (remove :token/id) (map (juxt :token/begin :token/end))) plans)
+            stands-for? (fn [t] (and (not (:token/from t)) (parted [(:token/begin t) (:token/end t)])))
+            settle (fn [ts] (into [] (comp (remove gone) (map #(widened % %))) ts))]
+        {:kept (settle kept)
+         :made (into [] (remove stands-for?) (settle made))
+         :joins (into []
+                      (keep (fn [{:keys [stay all] gs :rest}]
+                              (when-let [id (:token/id stay)]
+                                {:into id
+                                 :gone (into [] (keep :token/id) gs)
+                                 :of (into [] (comp (map (comp :token/id source)) (distinct)) all)})))
+                      plans)}))))
+
 (defn- word-token?
   "Whether a token of `tokens` is a word, the one answer every path reads:
   a token on a layer in `word-layers`, or, when no token of `tokens` is on
@@ -510,10 +589,15 @@
   split), each `{:token/layer :token/begin :token/end}`, a word before the
   tokens under it. `:dealt` names the layers under the words whose tokens
   as long as a split word are dealt one to each part (see
-  `split-spaced-words`). `:letter-like` names the code points that are
-  letters to the punctuation rule below (see `punct?`), and `:kept-out?`
-  the code points the word layer's ignored-tokens rule leaves out of a
-  word (see `ignored-rule`), or is nil when it leaves none out.
+  `split-spaced-words`). It also gives `:joins`, the words the save made
+  touch, which are one word (see `join-parted-words`): `:tokens` holds the
+  word that stays over the extent of them all, and neither `:tokens` nor
+  `:deleted` the words merged into it. `:letter-like` names the code points
+  that are letters to the punctuation rule below (see `punct?`), and
+  `:kept-out?` the code points the word layer's ignored-tokens rule leaves
+  out of a word (see `ignored-rule`), or is nil when it leaves none out.
+  `:ignored-word?` answers whether a layer's rule ignores a word spelled
+  with the given code points.
 
   A gap that both deletes and types is a delete and an insert at the same
   place (R42). For a token with text, [B, E):
@@ -572,7 +656,7 @@
     so whitespace the word was moved off leaves it too.
 
   A zero-width token is moved as `apply-text-edits` moves it."
-  ([^String old tokens gaps {:keys [split-on-space head-layers letter-like kept-out?] :as roles}]
+  ([^String old tokens gaps {:keys [split-on-space head-layers letter-like kept-out? ignored-word?] :as roles}]
    (let [^ints o (.toArray (.codePoints old))
          len (alength o)
          gaps (vec gaps)
@@ -982,7 +1066,20 @@
                                 (fn [x] (let [g (at-or-before x)]
                                           (when (>= g 0)
                                             (let [{a :a z :b m :n} (info g)]
-                                              (when (and (= a z x) (pos? m)) [(new-at g) (+ (new-at g) m)]))))))]
+                                              (when (and (= a z x) (pos? m)) [(new-at g) (+ (new-at g) m)]))))))
+         {:keys [kept made joins]}
+         (if split-on-space
+           (join-parted-words o wide kept made
+                              ;; a layer whose tokens may overlap holds nodes
+                              #(and ((:word? save) %)
+                                    (or (contains? word-layers (:token/layer %))
+                                        (contains? (:exclusive save) (:token/layer %))))
+                              (fn [{:token/keys [layer begin end] :as t}]
+                                (or (punct-only? nw letter-like t)
+                                    (and ignored-word?
+                                         (ignored-word? layer (mapv #(aget nw %) (range begin end))))))
+                              partitioning)
+           {:kept kept :made made})]
      (cond-> {:text {:text/body new-body}
               ;; a point at the edge of a token of its layer that grew over it
               ;; stays at that edge, so nothing ends up inside another
@@ -990,7 +1087,9 @@
               :deleted (into (mapv :token/id (filter ::gone placed)) (:deleted zero-r))}
        (seq heads) (assoc :heads heads)
        ;; the parts of a word split by a typed space (see `split-spaced-words`)
-       (seq made) (assoc :made made)))))
+       (seq made) (assoc :made made)
+       ;; the words the save made touch (see `join-parted-words`)
+       (seq joins) (assoc :joins joins)))))
 
 (defn layer-of
   "A token layer as `layer-roles` reads it, from its `id`, its
@@ -1005,12 +1104,13 @@
      :split-on-space (true? (get plaid "splitOnSpace"))
      :role (get plaid "role")
      :letter-like (:letter-like rule)
-     :kept-out? (:kept-out? rule)}))
+     :kept-out? (:kept-out? rule)
+     :ignored-word? (:ignored-word? rule)}))
 
 (defn layer-roles
   "What each token layer of a text is to a body save, from `layers`, each
-  `{:id :overlap-mode :parent :split-on-space :role :letter-like :kept-out?}` (see
-  `layer-of`, `:overlap-mode` as the token layer row has it, `:parent` its parent token
+  `{:id :overlap-mode :parent :split-on-space :role :letter-like :kept-out?
+  :ignored-word?}` (see `layer-of`, `:overlap-mode` as the token layer row has it, `:parent` its parent token
   layer's id or nil, `:split-on-space` whether its config sets
   `splitOnSpace`, `:role` its `config.plaid.role`, `:letter-like` the code
   points its ignored-tokens rule calls letter-like, see
@@ -1027,7 +1127,8 @@
     (morphemes, syntactic words), which keep to their words.
   - `:exclusive`: the layers that forbid overlap.
   - `:split-on-space`: whether a layer of the text sets `splitOnSpace`,
-    which then holds for every word of the text.
+    which then holds for every word of the text: a typed space splits it
+    and a deleted one joins it to its neighbour.
   - `:dealt`: the children of role `syntactic-word`, the words of a
     multi-word token, whose tokens as long as a word a typed space splits
     go one to each part in order (see `split-spaced-words`). Every other
@@ -1042,7 +1143,10 @@
   - `:kept-out?`: whether a code point is one a deciding layer's
     ignored-tokens rule leaves out of a word (see `ignored-rule`), which
     then stays out of a word it is typed against (see `apply-plain-gaps`),
-    or nil when no deciding layer has a rule."
+    or nil when no deciding layer has a rule.
+  - `:ignored-word?`: called with a layer and code points, whether that
+    layer's ignored-tokens rule ignores the word they spell, which then
+    joins no other (see `join-parted-words`)."
   [layers]
   (let [parent-of (into {} (map (juxt :id :parent)) layers)
         parents (into #{} (keep :parent) layers)
@@ -1080,4 +1184,6 @@
      :kept-out? (let [ps (keep #(when (deciders (:id %)) (:kept-out? %)) layers)]
                   (cond (empty? ps) nil
                         (= 1 (count ps)) (first ps)
-                        :else (fn [c] (boolean (some #(% c) ps)))))}))
+                        :else (fn [c] (boolean (some #(% c) ps)))))
+     :ignored-word? (let [by-layer (into {} (keep (fn [l] (when-let [f (:ignored-word? l)] [(:id l) f]))) layers)]
+                      (fn [layer cps] (boolean (when-let [f (by-layer layer)] (f cps)))))}))
