@@ -536,6 +536,11 @@
      but `clip` computes back to `hidden` whenever the other axis scrolls, so
      it does nothing here.) */
   padding-top: 8px;
+  /* And at the foot, for the check mark under a word of the last band (the
+     bands above have the row gap for it). The margin takes the room back, so
+     that only what follows the grid decides how far below it stands. */
+  padding-bottom: 16px;
+  margin-bottom: -16px;
   scrollbar-width: thin;
 }
 
@@ -647,6 +652,7 @@
 }
 
 .igt-token-col {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 72px;
@@ -856,6 +862,76 @@
   text-decoration: underline wavy hsl(var(--destructive));
   text-decoration-skip-ink: none;
   text-underline-offset: 2px;
+}
+
+/* ---- the check mark that accepts a word or a sentence field ----
+   Under the word's column, in the gap below the band, where nothing else
+   stands: over the word are its comment badge and the sentence's tools. It
+   touches the column, so the pointer reaches it without leaving the word.
+   Gray: violet is a machine's value and nothing else. */
+.igt-accept-holder {
+  position: absolute;
+  top: 100%;
+  inset-inline: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  /* A morpheme's field stands 1px out of its row. */
+  padding-top: 1px;
+}
+.igt-accept {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 28px;
+  height: 15px;
+  padding: 0;
+  border: 1px solid var(--igt-line);
+  border-radius: 999px;
+  background: var(--igt-surface);
+  color: var(--igt-gray-600);
+  cursor: pointer;
+}
+.igt-accept__icon {
+  width: 12px;
+  height: 12px;
+}
+.igt-accept:hover {
+  background: var(--igt-hover);
+  border-color: var(--igt-gray-400);
+  color: var(--igt-gray-900);
+}
+.igt-accept:focus-visible {
+  outline: 2px solid var(--igt-ring);
+  outline-offset: 1px;
+}
+/* A sentence field's stands after its value and its comment badge. The anchor
+   takes no room of its own (the margin gives the row's gap back), so a field
+   is as wide with the mark as without, and in a row the field fills, the mark
+   stands in the gutter at the row's end. */
+.igt-accept-anchor {
+  position: relative;
+  flex: 0 0 0;
+  width: 0;
+  height: 15px;
+  margin-inline-start: -8px;
+}
+.igt-accept-anchor > .igt-accept {
+  position: absolute;
+  inset-inline-start: 3px;
+  top: 0;
+  width: 18px;
+  visibility: hidden;
+}
+.igt-sentence-anno:hover .igt-accept,
+.igt-sentence-anno:focus-within .igt-accept {
+  visibility: visible;
+}
+@media print {
+  .igt-accept {
+    display: none;
+  }
 }
 
 /* ---- morpheme sub-grid ---- */
@@ -1575,6 +1651,10 @@
   gap: 8px;
   margin-inline-end: var(--igt-badge-gutter);
 }
+/* With no sentence field between, below the grid's own room (.igt-grid). */
+.igt-grid + .igt-sentence-links {
+  margin-top: 16px;
+}
 .igt-sentence-links__label {
   flex: 0 0 var(--igt-label-w);
   min-width: var(--igt-label-w);
@@ -1653,7 +1733,8 @@
 }
 
 .igt-sentence-annos {
-  margin-top: 6px;
+  /* The room of the check mark under the last band's words. */
+  margin-top: 16px;
   display: flex;
   flex-direction: column;
   gap: 4px;

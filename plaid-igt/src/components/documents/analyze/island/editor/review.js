@@ -120,12 +120,21 @@ export const review = {
     if (!keys.is('analyze.accept', e)) return false;
     if (!wordId || this.readOnly) return false;
     e.preventDefault();
+    this._acceptWord(wordId, e.target);
+    return true;
+  },
+
+  // The accept itself, for the key and for the check mark under the word
+  // (acceptMark.js). `from` is the cell or chip it was pressed in, or null.
+  // With `stay` nothing moves on: what is typed in `from` is saved where it
+  // is, which the key's hop does by leaving the cell.
+  _acceptWord(wordId, from, { stay = false } = {}) {
     // A word with an analysis suggestion holds nothing else to accept: the
     // analysis is written whole (analysisSuggestions.js). Not over a cell
     // typed into: what was typed is the person's, and the suggestion's value
     // for that cell would be written under it and then replaced by it.
-    const typed = (e.target.value ?? '') !== (e.target.dataset.orig ?? e.target.value ?? '');
-    if (!typed && this._acceptSuggestedAnalysis(wordId, e.target)) return true;
+    const typed = !!from && (from.value ?? '') !== (from.dataset.orig ?? from.value ?? '');
+    if (!typed && this._acceptSuggestedAnalysis(wordId, stay ? null : from)) return;
     const adoptions = this._wordGuessAdoptions(wordId);
     const links = this._wordLinkAdoptions(wordId);
     if (!adoptions.length && !links.length && !this._wordHasUnverified(wordId)) {
@@ -133,18 +142,14 @@ export const review = {
         t('Everything here was made by a person already. Enter to accept a guess in one cell.'),
         t('Nothing to accept on this word'),
       );
-      return true;
+      return;
     }
     // A value a closed list refuses would sink the whole accept (it is one
     // write), so say which cell holds it and stay there instead of moving on.
     if (
-      this._refuseOffList(
-        this._wordReviewCells(wordId),
-        t('Nothing accepted on this word'),
-        e.target,
-      )
+      this._refuseOffList(this._wordReviewCells(wordId), t('Nothing accepted on this word'), from)
     )
-      return true;
+      return;
     // Each guess taken is recorded once the write lands, and only a guess the
     // accept writes: one it skips is no answer. Asked before the accept, which
     // changes what the word holds.
@@ -165,7 +170,10 @@ export const review = {
         .filter(Boolean),
     );
     this._pulseWord(wordId);
-    const from = e.target;
+    if (stay) {
+      this._saveTypedInPlace(from);
+      return;
+    }
     this._afterABeat(() => {
       // Off the page's last word: the next page's first cell of the tier,
       // as Enter goes (H2-14-1). Only from a cell still drawn: one the
@@ -183,7 +191,6 @@ export const review = {
         cellByKey(this.container, key)?.focus();
       }
     });
-    return true;
   },
 
   // Plain Enter on a cell holding a value this writer reviews, unchanged:

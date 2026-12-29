@@ -478,5 +478,9 @@
   "Sentence {n} was removed elsewhere. The typed text is not saved.": "La phrase {n} a été supprimée ailleurs. Le texte saisi n’est pas enregistré.",
   "The text of sentence {n} is not saved.": "Le texte de la phrase {n} n’est pas enregistré.",
   "The text typed for sentence {n} is not saved. Leaving loses it.": "Le texte saisi pour la phrase {n} n’est pas enregistré. Partir le fait perdre.",
-  "{key} to edit the text of the sentence": "{key} pour modifier le texte de la phrase"
+  "{key} to edit the text of the sentence": "{key} pour modifier le texte de la phrase",
+  "Accept word · {key}": "Accepter le mot · {key}",
+  "Accept {word}": "Accepter {word}",
+  "Accept {field} · {key}": "Accepter {field} · {key}",
+  "Accept {field} of sentence {n}": "Accepter {field} de la phrase {n}"
 }

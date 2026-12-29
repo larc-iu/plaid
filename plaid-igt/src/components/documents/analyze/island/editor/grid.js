@@ -709,6 +709,7 @@ export const grid = {
                           { inline: true },
                         )
                       : nothing}
+                    ${this._sentenceAcceptMark(sentence, index, name)}
                   `}
             </div>
           `;
