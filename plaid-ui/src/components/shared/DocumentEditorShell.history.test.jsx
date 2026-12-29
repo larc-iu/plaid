@@ -20,7 +20,7 @@ vi.mock('../../domain/useDocumentModel.js', () => ({ useDocumentModel: () => 0 }
 vi.mock('./DocumentTabStrip.jsx', () => ({
   DocumentTabStrip: (props) => {
     seen.strip = props;
-    return null;
+    return props.below;
   },
 }));
 vi.mock('../../domain/CommentStore', () => ({
@@ -165,6 +165,7 @@ const switchTo = (label) =>
   );
 
 beforeEach(() => {
+  localStorage.clear();
   notify.notifyError.mockReset();
   auditPage = vi.fn(async (documentId, { entryId }) => ({
     entries:
@@ -264,6 +265,126 @@ describe('a History entry in the address', () => {
     expect(changes()).toBeNull();
     expect(body().dataset.name).toBe('Doc then');
     await view.unmount();
+  });
+
+  it('opens the next pick on the view last chosen, and remembers no link', async () => {
+    const pick = (id) =>
+      view.step(() => seen.panel.history.selectEntry({ id, time: `2026-11-0${id.slice(1)}` }));
+    // A link to what an entry changed is followed and not remembered.
+    await mount('/p/p1/d/d1?tab=analyze&history=g1&historyView=changes');
+    await pick('u2');
+    expect(q().get('historyView')).toBeNull();
+    // Chosen, it opens the next pick, here and after a reload.
+    await view.step(() => switchTo('Changes').click());
+    await pick('u3');
+    expect(q().get('history')).toBe('u3');
+    expect(q().get('historyView')).toBe('changes');
+    expect(changes().dataset.entry).toBe('u3');
+    await view.unmount();
+    await mount('/p/p1/d/d1?tab=analyze');
+    await pick('u4');
+    expect(changes().dataset.entry).toBe('u4');
+    await view.unmount();
+    // An address that names no view is the document, whatever is remembered.
+    await mount('/p/p1/d/d1?tab=analyze&history=g1');
+    expect(changes()).toBeNull();
+    expect(body().dataset.name).toBe('Doc then');
+    // And the document chosen is remembered the same way.
+    await view.step(() => switchTo('Changes').click());
+    await view.step(() => switchTo('Document').click());
+    await pick('u5');
+    expect(changes()).toBeNull();
+    await view.unmount();
+  });
+
+  it('pins the line over an entry under the tabs of the editor alone, and in a wide window', async () => {
+    const line = 'This is the document as of';
+    await mount('/p/p1/d/d1?tab=analyze&history=g1');
+    expect(seen.strip.below).not.toBeNull();
+    expect(view.container.textContent.split(line)).toHaveLength(2);
+    const width = window.innerWidth;
+    window.innerWidth = 900;
+    await view.step(() => window.dispatchEvent(new Event('resize')));
+    expect(seen.strip.below).toBeNull();
+    expect(view.container.textContent.split(line)).toHaveLength(2);
+    window.innerWidth = width;
+    await view.unmount();
+    await mount('/p/p1/d/d1?tab=baseline&history=g1');
+    expect(seen.strip.below).toBeNull();
+    expect(view.container.textContent.split(line)).toHaveLength(2);
+    await view.unmount();
+  });
+
+  describe('Highlight changes', () => {
+    const marks = {
+      steps: [
+        { id: 's3', at: 2 },
+        { id: 's9', at: 8 },
+      ],
+    };
+    const asked = [];
+    const gone = [];
+    const marking = (result) =>
+      app({
+        useHistoryChanges: (args) => {
+          asked.push(args.wanted);
+          return args.pastEntry && args.wanted ? result : null;
+        },
+        useFocusHere: () => (req) => gone.push(req.focus),
+        renderTab: (tab, context) => (
+          <div data-testid="body" data-marked={String(!!context.highlight)}>
+            {tab}
+          </div>
+        ),
+      });
+    const toggle = () => view.container.querySelector('[role="switch"]');
+    const step = (label) => view.container.querySelector(`button[aria-label="${label}"]`);
+    beforeEach(() => {
+      asked.length = 0;
+      gone.length = 0;
+    });
+
+    it('marks the changes in the editor and steps through them, round the end', async () => {
+      await mount('/p/p1/d/d1?tab=analyze&history=g1', marking({ marks, reading: false }));
+      expect(body().dataset.marked).toBe('true');
+      expect(view.container.textContent).toContain('2 sentences changed');
+      await view.step(() => step('Next change').click());
+      expect(view.container.textContent).toContain('1 of 2');
+      await view.step(() => step('Next change').click());
+      await view.step(() => step('Next change').click());
+      await view.step(() => step('Previous change').click());
+      expect(gone).toEqual(['s3', 's9', 's3', 's9']);
+      expect(view.container.textContent).toContain('2 of 2');
+      await view.unmount();
+    });
+
+    it('is remembered off, and then reads and marks nothing', async () => {
+      const config = marking({ marks, reading: false });
+      await mount('/p/p1/d/d1?tab=analyze&history=g1', config);
+      await view.step(() => toggle().click());
+      expect(body().dataset.marked).toBe('false');
+      expect(step('Next change')).toBeNull();
+      await view.unmount();
+      asked.length = 0;
+      await mount('/p/p1/d/d1?tab=analyze&history=g1', config);
+      expect(toggle().getAttribute('aria-checked')).toBe('false');
+      expect(asked).not.toContain(true);
+      await view.unmount();
+    });
+
+    it('is offered on the editor alone, and not for an entry it cannot mark', async () => {
+      await mount('/p/p1/d/d1?tab=baseline&history=g1', marking({ marks, reading: false }));
+      expect(toggle()).toBeNull();
+      expect(asked).not.toContain(true);
+      await view.unmount();
+      await mount('/p/p1/d/d1?tab=analyze&history=g1', marking({ marks: null, reading: true }));
+      expect(toggle()).not.toBeNull();
+      expect(step('Next change')).toBeNull();
+      await view.unmount();
+      await mount('/p/p1/d/d1?tab=analyze&history=g1', marking({ marks: null, reading: false }));
+      expect(toggle()).toBeNull();
+      await view.unmount();
+    });
   });
 
   it('shows what an action inside an entry changed, and its address again on reload', async () => {

@@ -33,6 +33,7 @@ export const AnnotationEditor = () => {
     doc: shown,
     liveDoc: doc,
     pastEntry: selectedEntry,
+    place,
     project,
     services,
     writeLockHeld,
@@ -168,6 +169,7 @@ export const AnnotationEditor = () => {
           <UmrCanvas
             doc={shown}
             readOnly={readOnly}
+            place={place}
             sentParam={sentParam}
             varParam={varParam}
             focusNonce={focusNonce}

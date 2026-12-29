@@ -29,10 +29,10 @@ vi.mock('./AutoAnalyzeDialog.jsx', () => ({
 let doc;
 let view;
 
-const page = ({ goToTab, ask = vi.fn(), url = '/doc' } = {}) => (
+const page = ({ goToTab, ask = vi.fn(), url = '/doc', ...ctx } = {}) => (
   <MemoryRouter initialEntries={[url]}>
     <Routes>
-      <Route path="/doc" element={island({ goToTab, ask })} />
+      <Route path="/doc" element={island({ goToTab, ask, ...ctx })} />
     </Routes>
     <Where />
   </MemoryRouter>
@@ -45,7 +45,7 @@ const Where = () => {
   return null;
 };
 
-const island = ({ goToTab, ask }) => (
+const island = ({ goToTab, ask, ...ctx }) => (
   <AuthContext.Provider value={{ user: null }}>
     <SubjectContext.Provider value={{ ask }}>
       <DocumentProvider
@@ -57,6 +57,7 @@ const island = ({ goToTab, ask }) => (
           canManage: false,
           assistantOnline: true,
           goToTab,
+          ...ctx,
         }}
       >
         <AnalyzeIsland />
@@ -168,6 +169,33 @@ describe('AnalyzeIsland', () => {
   });
 });
 
+describe('the changes of a History entry', () => {
+  it('are marked where they stand, and taken off, without building the grid again', async () => {
+    doc = makeDoc(buildRawDoc({}));
+    const [s] = doc.sentences;
+    const highlight = {
+      ids: new Set([s.id]),
+      keys: new Set(['ma:m-1:Gloss', 'mf:m-2', 'word:w-1']),
+    };
+    const goToTab = vi.fn();
+    view = await renderComponent(page({ goToTab }));
+    const marked = () =>
+      [...view.container.querySelectorAll('.igt-changed')].map(
+        (el) => el.dataset.cellKey ?? el.textContent.trim(),
+      );
+    const cell = view.container.querySelector('[data-cell-key="ma:m-1:Gloss"]');
+    expect(marked()).toEqual([]);
+    await view.rerender(page({ goToTab, highlight }));
+    expect(marked()).toEqual(['1', 'the', 'ma:m-1:Gloss', 'mf:m-2']);
+    expect(view.container.querySelector('.igt-sentence h3').textContent).toContain(
+      'Changed in this entry',
+    );
+    expect(view.container.querySelector('[data-cell-key="ma:m-1:Gloss"]')).toBe(cell);
+    await view.rerender(page({ goToTab, highlight: null }));
+    expect(marked()).toEqual([]);
+  });
+});
+
 // A reload went back to page 1 of 27, and a link could not name a page.
 describe('the page of sentences', () => {
   // n one-word sentences, "ab ab ab ...".
@@ -217,6 +245,24 @@ describe('the page of sentences', () => {
     doc = makeDoc(sentences(5));
     view = await renderComponent(page({ goToTab: vi.fn(), url: '/doc?page=3' }));
     expect(label()).toBe('5–5 of 5');
+  });
+
+  // Going from one History entry to the next, or back to the document now.
+  it('turns to the sentence the reader was at when another version comes, and lands there', async () => {
+    doc = makeDoc(sentences(9));
+    const land = vi.fn();
+    const place = { target: vi.fn(() => null), land };
+    view = await renderComponent(page({ goToTab: vi.fn(), url: '/doc?page=2', place }));
+    expect(label()).toBe('3–4 of 9');
+    expect(land).not.toHaveBeenCalled();
+    doc = makeDoc(sentences(9));
+    place.target.mockImplementation((items) => items.find((s) => s.id === 's-5'));
+    await view.rerender(page({ goToTab: vi.fn(), url: '/doc?page=2', place }));
+    expect(label()).toBe('5–6 of 9');
+    expect(seen.search).toBe('?page=3');
+    expect(land.mock.calls[0][0].dataset.place).toBe('s-5');
+    expect(land.mock.calls[0][0].dataset.placeAt).toBe('5');
+    expect(readLastSentence('doc-1')).toBeNull();
   });
 
   // A text reopens at the sentence last worked on (2026-12-26).

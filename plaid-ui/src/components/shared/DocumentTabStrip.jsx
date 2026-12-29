@@ -70,6 +70,9 @@ import { t } from '../../lib/i18n.js';
  * strip. `inset` is the horizontal padding the band takes in that box, for a
  * page whose body runs to the window's edge (plaid-ud's and plaid-umr's grids).
  *
+ * `below` is a line of its own at the foot of the band, pinned with it (the
+ * line over a past state, with its controls).
+ *
  * While pinned, the band's height is measured into `--plaid-tab-row-height` on
  * the root, where index.css adds it to the page's scroll padding, so a row
  * scrolled to the top of the window lands below the band. Measured, because a
@@ -87,6 +90,7 @@ export const DocumentTabStrip = ({
   actions = null,
   sticky = false,
   inset = '',
+  below = null,
   onPick = undefined,
   heading = undefined,
 }) => {
@@ -125,7 +129,7 @@ export const DocumentTabStrip = ({
       observer.disconnect();
       root.style.removeProperty('--plaid-tab-row-height');
     };
-  }, [sticky, failed]);
+  }, [sticky, failed, !!below]);
 
   const p = location.pathname;
   const active =
@@ -219,6 +223,7 @@ export const DocumentTabStrip = ({
             {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
           </div>
         )}
+        {below && <div className="w-full">{below}</div>}
       </div>
     </div>
   );

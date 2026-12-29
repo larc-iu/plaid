@@ -184,6 +184,7 @@
   "Shift+click a word, or {key} from a cell, to gather it into the multi-word expression · Esc to drop it": "Maj+clic sur un mot, ou {key} depuis une cellule, pour le réunir dans l’expression polylexicale · Échap pour l’abandonner",
   "Shortens {cut}.": "Raccourcit : {cut}.",
   "Show document": "Afficher le document",
+  "Changed in this entry": "Modifiée dans cette entrée",
   "Show in the interlinear editor": "Afficher dans l’éditeur interlinéaire",
   "Show more sentences": "Afficher plus de phrases",
   "Split at segments": "Couper aux segments",

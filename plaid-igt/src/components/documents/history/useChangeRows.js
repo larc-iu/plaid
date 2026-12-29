@@ -17,7 +17,7 @@ export const CHANGE_ROWS_PAGE = 1000;
 // (SCL4-4: it was read to 21 pages first).
 export const CHANGE_ROWS_CEILING = 20000;
 
-const start = () => ({ rows: {}, over: {}, errors: {}, reading: true, read: 0 });
+const START = { of: null, rows: {}, over: {}, errors: {}, reading: true, read: 0 };
 
 /**
  * Every row History entry `entryId` changed (`client.audit.changesPage`), in
@@ -38,11 +38,14 @@ const start = () => ({ rows: {}, over: {}, errors: {}, reading: true, read: 0 })
  * is dropped.
  */
 export function useChangeRows(client, entryId, streams) {
-  const [state, setState] = useState(start);
+  const [state, setState] = useState(START);
   const streamsKey = JSON.stringify(streams);
+  // What the state is of: the draw in which the entry changes still holds the
+  // last one's rows, and answers with none.
+  const of = `${entryId} ${streamsKey}`;
 
   useEffect(() => {
-    setState(start());
+    setState({ ...START, of });
     if (!client || !entryId) return undefined;
     let live = true;
     const read = async () => {
@@ -87,13 +90,13 @@ export function useChangeRows(client, entryId, streams) {
         } while (cursor);
         rows[s.key] = mine;
       }
-      if (live) setState({ rows, over, errors, reading: false, read: count });
+      if (live) setState({ of, rows, over, errors, reading: false, read: count });
     };
     read();
     return () => {
       live = false;
     };
-  }, [client, entryId, streamsKey]);
+  }, [client, entryId, streamsKey, of]);
 
-  return state;
+  return state.of === of ? state : START;
 }

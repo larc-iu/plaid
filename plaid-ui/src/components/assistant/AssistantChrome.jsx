@@ -184,8 +184,9 @@ export const AssistantChrome = ({
       className={cn(
         className,
         // The page's gutter slides with the dock (useSlide.js), and follows a
-        // drag of the dock's edge at once.
-        'transition-[padding] [html[data-plaid-resizing]_&]:transition-none',
+        // drag of the dock's edge at once. The border is the History drawer's
+        // room on the other side (AppShell).
+        'transition-[padding,border-width] [html[data-plaid-resizing]_&]:transition-none',
         SLIDE_CLASSES,
       )}
       style={{ paddingRight: slide.entered ? width : undefined }}

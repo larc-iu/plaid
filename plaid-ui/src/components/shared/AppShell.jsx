@@ -120,13 +120,15 @@ const Shell = ({
       assistantRoute={assistantRoute}
       // A document's History drawer steps the whole page right, header and
       // all, as the assistant's dock does from the other side, on the same
-      // slide (useSlide.js).
+      // slide (useSlide.js). A border and not padding: as its width changes
+      // the browser holds the text on screen where it is, whatever wraps
+      // above it, and under a change of padding it does not.
       // On the Assistant screen the shell is exactly the window's height and the
       // page under the header fills what is left (fillsWindow.js), so the chat
       // runs to the bottom edge with no page scrollbar. Everywhere else it is
       // at least that tall and grows with the page.
       className={cn(
-        'flex flex-col bg-background pl-[var(--plaid-history-width,0px)] text-foreground transition-[padding]',
+        'flex flex-col bg-background border-l-[length:var(--plaid-history-width,0px)] border-l-transparent text-foreground',
         assistantRoute ? 'h-dvh' : 'min-h-screen',
         SLIDE_CLASSES,
       )}

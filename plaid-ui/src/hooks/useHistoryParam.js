@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useAddressParams } from './useAddressParams.js';
+import { useStickyState } from './useStickyState.js';
+import { appPrefix } from '../lib/uiConfig.js';
 
 // The history entry open on a screen with a History rail, kept in the URL
 // (`?history=<entry id>`), and how it is shown (nothing for the state after
@@ -20,15 +22,24 @@ import { useAddressParams } from './useAddressParams.js';
 // select), which pushes a history entry, as opening any detail does.
 //
 // `ready`: false until the screen can select anything (its document loaded).
-// A new entry always opens on the state after it: picking one drops the view.
+//
+// The view last chosen with the switch over an entry (`setView`) is remembered
+// in this browser, for documents and vocabularies alike, and a pick opens on
+// it: the state after the entry until something was chosen. It decides a pick
+// and nothing else. The address says all of how an entry is shown, and one
+// that names no view is always the state after it, so a reload or a link shows
+// what was on screen whatever either browser remembers. A link that names a
+// view is followed and not remembered.
 const HISTORY_PARAM = 'history';
 const HISTORY_VIEW_PARAM = 'historyView';
+const VIEWS = ['changes', 'document'];
 
-const write = (prev, id) => {
+const write = (prev, id, view = null) => {
   const next = new URLSearchParams(prev);
   if (id) next.set(HISTORY_PARAM, id);
   else next.delete(HISTORY_PARAM);
-  next.delete(HISTORY_VIEW_PARAM);
+  if (id && view === 'changes') next.set(HISTORY_VIEW_PARAM, 'changes');
+  else next.delete(HISTORY_VIEW_PARAM);
   return next;
 };
 
@@ -36,6 +47,9 @@ export function useHistoryParam({ selectedId, ready, open }) {
   const [params, setParams] = useAddressParams();
   const wanted = params.get(HISTORY_PARAM);
   const view = params.get(HISTORY_VIEW_PARAM) === 'changes' ? 'changes' : 'document';
+  const [chosen, setChosen] = useStickyState(`${appPrefix()}_history_view`, null, (v) =>
+    VIEWS.includes(v),
+  );
   const seen = useRef({ wanted: undefined, selected: undefined });
   const openRef = useRef(open);
   openRef.current = open;
@@ -50,21 +64,20 @@ export function useHistoryParam({ selectedId, ready, open }) {
       openRef.current?.(wanted);
       return;
     }
-    if (selected !== prev.selected) setParams((p) => write(p, selected), { replace: true });
-  }, [ready, wanted, selected, setParams]);
+    if (selected !== prev.selected) setParams((p) => write(p, selected, chosen), { replace: true });
+  }, [ready, wanted, selected, chosen, setParams]);
 
-  const select = useCallback((id) => setParams((p) => write(p, id)), [setParams]);
+  const select = useCallback((id) => setParams((p) => write(p, id, chosen)), [setParams, chosen]);
   const clear = useCallback(() => setParams((p) => write(p, null), { replace: true }), [setParams]);
-  // The view of the entry on screen, named with it, since the address may name
-  // the entry before, or none, while a pick is on its way.
+  // The view of the entry on screen as the reader chose it, named with it,
+  // since the address may name the entry before, or none, while a pick is on
+  // its way.
   const setView = useCallback(
-    (next) =>
-      setParams((p) => {
-        const out = write(p, selected);
-        if (next === 'changes') out.set(HISTORY_VIEW_PARAM, 'changes');
-        return out;
-      }),
-    [setParams, selected],
+    (next) => {
+      setChosen(next);
+      setParams((p) => write(p, selected, next));
+    },
+    [setParams, setChosen, selected],
   );
   return { wanted, view, select, clear, setView };
 }

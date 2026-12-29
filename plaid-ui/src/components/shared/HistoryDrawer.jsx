@@ -205,7 +205,10 @@ export const HistoryDrawer = ({
       listWanted.current = false;
       const now = document.activeElement;
       const lost = !now || now === document.body || root?.contains(now);
-      if (lost && opener?.isConnected && !opener.disabled) opener.focus();
+      if (lost && opener?.isConnected && !opener.disabled) {
+        // It stands in the pinned band, which is in view as it is.
+        opener.focus({ preventScroll: true });
+      }
     };
   }, [isOpen]);
   const ready = isOpen && !loading && !error && reversedAuditEntries.length > 0;

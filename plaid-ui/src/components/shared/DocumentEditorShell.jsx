@@ -36,6 +36,10 @@ import { DocumentHistoryPanel } from './DocumentHistoryPanel.jsx';
 import { DocumentTabStrip } from './DocumentTabStrip.jsx';
 import { EdgeRail } from './EdgeRail.jsx';
 import { HistoricalBanner } from './HistoricalBanner.jsx';
+import { useWideEnoughToDock } from '../assistant/useDock.js';
+import { KeepPlace } from './KeepPlace.jsx';
+import { createPlaceKeeper } from '../../lib/placeKeeper.js';
+import { useHistoryHighlight } from '../../hooks/useHistoryHighlight.js';
 import { Loading } from './Loading.jsx';
 import { Notice } from './Notice.jsx';
 import { LongDocumentNotice } from './LongDocumentNotice.jsx';
@@ -95,13 +99,23 @@ import { t, tc } from '../../lib/i18n.js';
 //   own (igt's Analyze grid). Every other tab shows SaveStatus in the tab row.
 // - `roleWords`, `layerWords`: History's words for the app's rows.
 // - `historyChanges(context)`, optional: the app's view of what a History
-//   entry changed. Given, the line over a picked entry switches between the
-//   document as of the entry, where it opens, and what it changed, shown in
-//   place of the tab (`?historyView=changes`). Not given, an entry shows the
-//   document as of it, with no switch. The context carries `historySnapshot`, the document after
+//   entry changed. Given, the line over a picked entry stays pinned under the
+//   tabs of the editor, in a window with room for it, and switches between
+//   the document as of the entry and what it changed, shown in place of the
+//   tab (`?historyView=changes`). It opens on the one last chosen there, the
+//   document until one was. Not given, an entry shows the document as of it,
+//   with no switch. The context carries `historySnapshot`, the document after
 //   the entry once it has been read (null until then), and `backToNow()`, for
 //   a write the view makes from History (an undo): it leaves the entry for the
 //   document now, read again, with the rail read again, as a restore does.
+// - `useHistoryChanges({ client, documentId, pastEntry, historySnapshot,
+//   wanted })`, a hook, with `historyChanges`: reads what the entry open
+//   changed, once `wanted`, for that view (handed to it as `changes` on the
+//   context) and for the marks in the editor. The shell reads two things off
+//   it: `reading`, and `marks`, null while there are none, whose `steps` are
+//   the changed sentences in order (`[{id, at}]`). The marks reach the editor
+//   as `highlight` on the context, null when they are not to be shown, and it
+//   draws them. The steps are gone to as a citation is (`useFocusHere`).
 // - `focusParams(focus)`: the URL params a citation's focus opens, or null
 //   when it names nothing on this page. Or `useFocusHere({ documentId,
 //   onEditor })`, a hook answering the citation itself (`onFocusHere`).
@@ -124,6 +138,7 @@ const tabOf = (pathname) => pathname.split('/').filter(Boolean).pop() ?? '';
 
 const noServices = () => null;
 const noFocus = () => null;
+const noChanges = () => null;
 const toast = () => (msg, err, label) => notifyError(err ?? msg, label);
 
 // Core answers an id it cannot place 403 to a member (so a non-member learns
@@ -369,6 +384,10 @@ const DocumentEditor = ({ app, documentClient }) => {
     reload,
     onExpired: () => logout('expired'),
   });
+  // Where the reader is, kept while the page shows another version of the
+  // document, or what an entry changed in place of it (lib/placeKeeper.js).
+  // The screens that draw sentences land on it (useKeptPlace).
+  const [place] = useState(createPlaceKeeper);
   // The drawer steps the whole page right, the app header with it, rather than
   // overlaying it (AppShell reads the width, and slides on the drawer's own
   // timing).
@@ -435,6 +454,8 @@ const DocumentEditor = ({ app, documentClient }) => {
   // still replacing.
   const historySnapshot =
     pastEntry && history.snapshot?.asOf === pastEntry.time ? history.snapshot : null;
+
+  const notShown = pastEntry && !onPastTab;
 
   // A document opened with no tab named lands on the one the app says it
   // should, once, on the first live load: not on a past state, and not after
@@ -504,6 +525,7 @@ const DocumentEditor = ({ app, documentClient }) => {
   // ask, and only on the tab whose content it points into. The PANEL itself is
   // the shell's and is open on every tab.
   const onEditor = tab === app.tabs.editor;
+  const roomToPin = useWideEnoughToDock();
   const assistantAvailable = useAssistantAvailable(client, projectId, app.assistantApp);
   // A citation into THIS document scrolls the editor instead of opening a
   // second browser tab: the URL params the annotation editor already watches,
@@ -537,6 +559,20 @@ const DocumentEditor = ({ app, documentClient }) => {
   );
   const useFocusHere = app.useFocusHere ?? noFocus;
   const focusHere = useFocusHere({ documentId, onEditor }) ?? focusByParams;
+  // The changes of the entry open, marked in the editor.
+  const useHistoryChanges = app.useHistoryChanges ?? noChanges;
+  const highlight = useHistoryHighlight({
+    offered: changesShown && !showChanges && onEditor && !!app.useHistoryChanges,
+    entryId: pastEntry?.id,
+    goTo: (id) => focusHere({ documentId, focus: id }),
+  });
+  const changes = useHistoryChanges({
+    client,
+    documentId,
+    pastEntry,
+    historySnapshot,
+    wanted: showChanges || highlight.on,
+  });
   // What the shell's assistant panel is about while this screen is open. The
   // document is the subject on EVERY tab: it is what the reader is looking at
   // either way.
@@ -594,7 +630,25 @@ const DocumentEditor = ({ app, documentClient }) => {
     goToTab: setQueryTab,
     historySnapshot,
     backToNow: history.handleRestored,
+    changes,
+    highlight: highlight.on ? (changes?.marks ?? null) : null,
+    place,
   };
+
+  // With the steps between changes on it, the line is wanted far down the
+  // editor too. Anywhere else it stands over the page and scrolls with it, and
+  // in a narrow window, where it wraps to half the height.
+  const bannerPinned = changesShown && onEditor && roomToPin;
+  const banner = (
+    <HistoricalBanner
+      entry={pastEntry}
+      loading={history.loadingSnapshot}
+      view={historyParam.view}
+      onView={changesShown ? historyParam.setView : undefined}
+      highlight={highlight.control(changes)}
+      className={bannerPinned ? 'mb-1' : 'mb-4'}
+    />
+  );
 
   return (
     <div className="pt-4">
@@ -672,17 +726,12 @@ const DocumentEditor = ({ app, documentClient }) => {
             </Button>
           </>
         }
+        below={bannerPinned ? banner : null}
       />
 
-      {(pastEntry || lockBanner || jobBanner) && (
+      {((pastEntry && !bannerPinned) || lockBanner || jobBanner) && (
         <div className={wide ? DOC_GUTTER : cn('max-w-[1320px]', DOC_GUTTER)}>
-          <HistoricalBanner
-            entry={pastEntry}
-            loading={history.loadingSnapshot}
-            view={historyParam.view}
-            onView={changesShown ? historyParam.setView : undefined}
-            className="mb-4"
-          />
+          {!bannerPinned && banner}
           {lockBanner && <RunBanner {...lockBanner} />}
           {jobBanner && (
             <RunBanner
@@ -722,17 +771,24 @@ const DocumentEditor = ({ app, documentClient }) => {
         // gap under the band is here, once, so every tab in every app starts
         // at the same distance below it.
         <div className={wide ? 'pt-2' : cn('max-w-[1320px] pb-8 pt-2', DOC_GUTTER)}>
-          {showChanges ? (
-            <div className={wide ? cn('pb-8', DOC_GUTTER) : undefined}>
-              {app.historyChanges(context)}
-            </div>
-          ) : pastEntry && !onPastTab ? (
-            <p className="text-sm text-muted-foreground">{t('Not shown at a past state.')}</p>
-          ) : query ? (
-            app.renderTab(tab, context)
-          ) : (
-            <Outlet context={context} />
-          )}
+          <KeepPlace
+            keeper={place}
+            showing={showChanges ? pastEntry.id : notShown ? null : shown}
+            screen={showChanges ? 'changes' : tab}
+            view={showChanges ? 'changes' : 'document'}
+          >
+            {showChanges ? (
+              <div className={wide ? cn('pb-8', DOC_GUTTER) : undefined}>
+                {app.historyChanges(context)}
+              </div>
+            ) : notShown ? (
+              <p className="text-sm text-muted-foreground">{t('Not shown at a past state.')}</p>
+            ) : query ? (
+              app.renderTab(tab, context)
+            ) : (
+              <Outlet context={context} />
+            )}
+          </KeepPlace>
         </div>
       )}
     </div>

@@ -51,6 +51,8 @@ export const AnalyzeIsland = () => {
     assistantOnline,
     goToTab,
     writeLock,
+    place,
+    highlight = null,
   } = useDocumentCtx();
   // The text here is the one before a Baseline save until the save is
   // answered, and an edit planned on it would land at the word's old place, so
@@ -174,18 +176,30 @@ export const AnalyzeIsland = () => {
   const builtRef = useRef(null);
   const pageAskedRef = useRef(false);
   pageAskedRef.current = params.has(PAGE_PARAM);
+  // The place the island was last opened at after the page changed what it
+  // shows: development builds an island twice, and the second opens there too.
+  const keptRef = useRef(null);
+  const highlightRef = useRef(highlight);
+  highlightRef.current = highlight;
 
   useEffect(() => {
     if (!doc || !hostRef.current) return undefined;
     // The document opens at the sentence the address names (a tab come back
     // to), else, with none named or that one gone, at the one last worked on,
     // kept to the page the address names.
-    // Another state of the document already open (a History entry) keeps the
-    // page and the scroll the reader has.
+    // Before either, where the reader was when the page changed what it shows
+    // (a History entry opened, left, or its changes looked at).
     const built = builtRef.current;
     builtRef.current = doc;
+    const kept = place?.target((doc.sentences || []).map((s, at) => ({ id: s.id, at })));
+    if (kept) keptRef.current = { doc, sentenceId: kept.id };
     let openAt = null;
-    if (!built || built === doc || built.id !== doc.id) {
+    if (keptRef.current?.doc === doc) {
+      openAt = {
+        sentenceId: keptRef.current.sentenceId,
+        land: (el) => place.land(el, 'document'),
+      };
+    } else if (!built || built === doc || built.id !== doc.id) {
       const named = (doc.sentences || []).some((s) => s.id === focusParamRef.current);
       const last = readLastSentence(doc.id);
       openAt = named
@@ -227,6 +241,7 @@ export const AnalyzeIsland = () => {
       },
       page: urlPageRef.current,
       openAt,
+      marks: highlightRef.current,
       onPlace: (sentenceId, index) => {
         if (!doc.asOf) writeLastSentence(doc.id, { sentenceId, index });
         if (focusParamRef.current && focusParamRef.current !== sentenceId) {
@@ -271,6 +286,10 @@ export const AnalyzeIsland = () => {
   useEffect(() => {
     if (editorRef.current) editorRef.current.setReadOnly(readOnly);
   }, [readOnly]);
+
+  useEffect(() => {
+    editorRef.current?.setMarks(highlight);
+  }, [highlight]);
 
   useEffect(() => {
     editorRef.current?.setCanAutoAnalyze(canWrite);

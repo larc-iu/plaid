@@ -763,6 +763,7 @@ export const chrome = {
           ? bracketPieces(sentence.tokens.length, pendingIdx)
           : sentence.tokens.map((_tok, i) => (i === pendingIdx[0] ? 'solo' : null));
     }
+    const changed = !!this._marks?.ids.has(sentence.id);
     const sctx = { sentence, index, posMap, lanes, pending, pendingIdx: sel ? pendingIdx : null };
     return html`
       <div
@@ -773,14 +774,23 @@ export const chrome = {
             : 'igt-sentence'
         }
         data-sentence-id=${sentence.id}
+        data-place=${sentence.id}
+        data-place-at=${index}
         dir=${this.doc.textDirection}
         style=${`--igt-mwe-lanes:${lanes + (sel ? 1 : 0)};--igt-piece-lanes:${ctx.hasMorphemes ? this._pieceLanes(sentence) : 0}`}
         role="group"
         aria-label=${t('Sentence {n}', { n: index + 1 })}
       >
-        <h3 class="igt-sr-only">${t('Sentence {n}', { n: index + 1 })}</h3>
+        <h3 class="igt-sr-only">
+          ${t('Sentence {n}', { n: index + 1 })}${changed ? ` (${t('Changed in this entry')})` : ''}
+        </h3>
         <span class="igt-sentence__num">
-          <span aria-hidden="true">${index + 1}</span>
+          <span
+            aria-hidden="true"
+            class=${changed ? 'igt-changed' : ''}
+            title=${changed ? t('Changed in this entry') : nothing}
+            >${index + 1}</span
+          >
           ${this._commentBadge('token', sentence.id, t('sentence {n}', { n: index + 1 }))}
         </span>
         ${this._playControl(sentence)}
