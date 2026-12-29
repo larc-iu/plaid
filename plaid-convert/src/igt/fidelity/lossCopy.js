@@ -423,7 +423,9 @@ export const FEATURE_COPY = {
   'layers.splitOnSpace': {
     group: 'settings',
     unit: 'setting',
-    lost: msg('This format has no place for the setting that splits a word at a typed space.'),
+    lost: msg(
+      'This format has no place for the setting that makes words follow the spaces in the text.',
+    ),
   },
   'document.speechDetection': {
     group: 'settings',

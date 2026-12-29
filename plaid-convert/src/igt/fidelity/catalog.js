@@ -445,7 +445,7 @@ export const FEATURES = [
   },
   {
     key: 'layers.splitOnSpace',
-    what: 'the word layer splits a word at a typed space',
+    what: "the word layer's words follow the spaces in the text",
     detect: (s) => (wordLayer(s)?.config?.plaid?.splitOnSpace === true ? 1 : 0),
     bare: true,
   },

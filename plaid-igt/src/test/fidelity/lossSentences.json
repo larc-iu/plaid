@@ -150,7 +150,7 @@
     null
   ],
   "layers.splitOnSpace": [
-    "This format has no place for the setting that splits a word at a typed space.",
+    "This format has no place for the setting that makes words follow the spaces in the text.",
     null,
     null
   ],

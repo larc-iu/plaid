@@ -90,7 +90,7 @@
   "This format has no place for the list of words to skip.": "Ce format n’a pas de place pour la liste des mots à ignorer.",
   "This format has no place for the setting that stops new text being split into words.": "Ce format n’a pas de place pour le réglage qui empêche de découper le nouveau texte en mots.",
   "This format has no place for the setting that hides morphemes in Analyze.": "Ce format n’a pas de place pour le réglage qui masque les morphèmes dans Analyser.",
-  "This format has no place for the setting that splits a word at a typed space.": "Ce format n’a pas de place pour le réglage qui coupe un mot à l’espace tapée.",
+  "This format has no place for the setting that makes words follow the spaces in the text.": "Ce format n’a pas de place pour le réglage qui fait correspondre les mots aux espaces du texte.",
   "This format has no place for the speech detection results of {n, plural, one {# document} other {# documents}}.": "Ce format n’a pas de place pour les résultats de détection de la parole de {n, plural, one {# document} other {# documents}}.",
   "This format keeps the speech detection results of {n, plural, one {# document} other {# documents}} for only {kept, number}.": "Ce format ne garde les résultats de détection de la parole de {n, plural, one {# document} other {# documents}} que pour {kept, number}.",
   "This format may not keep the speech detection results of {n, plural, one {# document} other {# documents}} in every case.": "Ce format ne garde peut-être pas les résultats de détection de la parole de {n, plural, one {# document} other {# documents}} dans tous les cas.",
