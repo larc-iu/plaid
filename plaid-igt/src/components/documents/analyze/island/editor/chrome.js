@@ -767,14 +767,21 @@ export const chrome = {
           : sentence.tokens.map((_tok, i) => (i === pendingIdx[0] ? 'solo' : null));
     }
     const changed = !!this._marks?.ids.has(sentence.id);
+    // While the bubble of its Edit text or Link is open, the rest of the
+    // sentence is not to be pressed or typed in.
+    const boxed = this._hasTextBox(sentence.id);
+    const held = boxed || this._heldSentence === sentence.id;
     const sctx = { sentence, index, posMap, lanes, pending, pendingIdx: sel ? pendingIdx : null };
     return html`
       <div
         class=${
-          // The popover or the copy menu open in it (igt-editor.css).
-          (this._popover && this._popoverSentence === sentence.id) || this._copyMenu === sentence.id
-            ? 'igt-sentence igt-sentence--holds-pop'
-            : 'igt-sentence'
+          // The popover, the copy menu or a bubble open in it (igt-editor.css).
+          held
+            ? 'igt-sentence igt-sentence--holds-pop igt-sentence--held'
+            : (this._popover && this._popoverSentence === sentence.id) ||
+                this._copyMenu === sentence.id
+              ? 'igt-sentence igt-sentence--holds-pop'
+              : 'igt-sentence'
         }
         data-sentence-id=${sentence.id}
         data-place=${sentence.id}
@@ -797,19 +804,14 @@ export const chrome = {
           ${this._commentBadge('token', sentence.id, t('sentence {n}', { n: index + 1 }))}
         </span>
         ${this._playControl(sentence)}
-        ${
-          // The box of the sentence's text stands where its tools float.
-          this._hasTextBox(sentence.id)
-            ? this._textBoxPlace()
-            : html`<div class="igt-sentence__tools">
-                <div class="igt-sentence__toolrow" dir="ltr">
-                  ${this._assistantControl(sentence, index)}
-                  ${this._editTextControl(sentence, index)} ${this._linkControl(sentence, index)}
-                  ${this._copyControl(sentence, ctx)}
-                </div>
-              </div>`
-        }
-        <div class="igt-grid">
+        <div class="igt-sentence__tools">
+          <div class="igt-sentence__toolrow" dir="ltr">
+            ${this._assistantControl(sentence, index)} ${this._editTextControl(sentence, index)}
+            ${this._linkControl(sentence, index)} ${this._copyControl(sentence, ctx)}
+          </div>
+          ${boxed ? this._textBoxPlace() : nothing}
+        </div>
+        <div class="igt-grid" ?inert=${held}>
           <div
             class=${
               // A row holding a conflict's note is padded to make room for it
@@ -838,7 +840,8 @@ export const chrome = {
             )}
           </div>
         </div>
-        ${this._sentenceAnnos(sentence, index, ctx)} ${this._sentenceLinkRow(sentence, index)}
+        ${this._sentenceAnnos(sentence, index, ctx, held)}
+        ${this._sentenceLinkRow(sentence, index, held)}
       </div>
     `;
   },

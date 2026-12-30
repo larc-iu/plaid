@@ -1,15 +1,16 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Button } from '@ui/components/ui/button';
 import { Notice } from '@ui/components/shared/Notice.jsx';
-import { Textarea } from '@ui/components/ui/textarea';
+import { SENTENCE_ACTION } from '@ui/components/shared/sentenceActions.js';
 import { isEnter, isImeKey } from '@ui/lib/chords.js';
 import { t } from '@ui/lib/i18n.js';
 import { notifyWarning } from '@/utils/feedback';
 import { useSentenceText } from './useSentenceText.js';
 
+const ACTION = `${SENTENCE_ACTION} disabled:cursor-default disabled:opacity-50`;
+
 /**
- * The box a sentence's Edit text action opens over its words, holding the
+ * The box in the bubble a sentence's Edit text action opens, holding the
  * sentence's own text. Enter saves and Escape cancels. It is drawn into
  * `host`, the place the island keeps for it in the sentence
  * (island/editor/sentenceText.js), and keeps what is typed while there is
@@ -75,6 +76,21 @@ export const SentenceTextBox = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gone]);
 
+  // A press outside the bubble closes it, as it does any, unless that would
+  // drop typed text.
+  const pressOutside = useRef(null);
+  pressOutside.current = (e) => {
+    if (!host || edit.dirty || edit.saving || host.contains(e.target)) return;
+    // Edit text of the same sentence goes back to the box.
+    if (host.parentElement?.querySelector('.igt-text-edit')?.contains(e.target)) return;
+    cancel();
+  };
+  useEffect(() => {
+    const onPress = (e) => pressOutside.current(e);
+    document.addEventListener('pointerdown', onPress, true);
+    return () => document.removeEventListener('pointerdown', onPress, true);
+  }, []);
+
   if (!host) return null;
 
   const save = () => {
@@ -112,9 +128,10 @@ export const SentenceTextBox = ({
 
   return createPortal(
     <>
-      <Textarea
+      <textarea
         ref={boxRef}
         className="igt-sentence-text__box font-text"
+        dir="auto"
         aria-label={t('Text of sentence {n}', { n })}
         aria-invalid={edit.error ? 'true' : undefined}
         title={t('Enter to save, Esc to cancel')}
@@ -126,30 +143,38 @@ export const SentenceTextBox = ({
         onKeyDown={onKeyDown}
         onChange={edit.handleTextChange}
       />
-      {edit.error && (
-        <p role="alert" className="igt-sentence-text__error">
-          <bdi>{edit.error}</bdi>
-        </p>
-      )}
-      {edit.changedElsewhere && (
-        <Notice tone="warning" role="alert">
-          <bdi>{t('Changed elsewhere in the same passage.')}</bdi>
-        </Notice>
-      )}
-      <div className="flex justify-end gap-2" dir="ltr">
-        <Button
-          variant="outline"
-          size="sm"
+      <div className="igt-sentence-text__actions" dir="ltr">
+        <button
+          type="button"
+          className={`igt-sentence-text__save ${ACTION}`}
+          onMouseDown={keepFocus}
+          onClick={save}
+          disabled={edit.saving || readOnly}
+        >
+          {edit.saving ? t('Saving…') : t('Save')}
+        </button>
+        <button
+          type="button"
+          className={ACTION}
           onMouseDown={keepFocus}
           onClick={cancel}
           disabled={edit.saving}
         >
           {t('Cancel')}
-        </Button>
-        <Button size="sm" onMouseDown={keepFocus} onClick={save} disabled={edit.saving || readOnly}>
-          {edit.saving ? t('Saving…') : t('Save')}
-        </Button>
+        </button>
       </div>
+      {edit.error && (
+        <p role="alert" className="igt-sentence-text__note igt-sentence-text__error">
+          <bdi>{edit.error}</bdi>
+        </p>
+      )}
+      {edit.changedElsewhere && (
+        <div className="igt-sentence-text__note">
+          <Notice tone="warning" role="alert">
+            <bdi>{t('Changed elsewhere in the same passage.')}</bdi>
+          </Notice>
+        </div>
+      )}
     </>,
     host,
   );

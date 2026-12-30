@@ -253,7 +253,10 @@ export const AnalyzeIsland = () => {
         if (tab) goToTabRef.current?.(tab);
       },
       onOpenAutoAnalyze: () => setAutoAnalyzeOpen(true),
-      onSentenceLink: (request) => setLinkRequest(request),
+      onSentenceLink: (request) => {
+        editorRef.current?.holdSentence(request.sentenceId);
+        setLinkRequest(request);
+      },
       onEditSentenceText: editText,
       onTextBoxHost: setTextBoxHost,
       textBox: doc.asOf ? null : (textEditRef.current?.sentenceId ?? null),
@@ -349,7 +352,14 @@ export const AnalyzeIsland = () => {
         <AutoAnalyzeDialog open={autoAnalyzeOpen} onOpenChange={setAutoAnalyzeOpen} doc={doc} />
       )}
       {doc && linkRequest && (
-        <SentenceLinkPopover doc={doc} request={linkRequest} onClose={() => setLinkRequest(null)} />
+        <SentenceLinkPopover
+          doc={doc}
+          request={linkRequest}
+          onClose={() => {
+            editorRef.current?.holdSentence(null);
+            setLinkRequest(null);
+          }}
+        />
       )}
       {doc && textEdit && (
         <SentenceTextBox

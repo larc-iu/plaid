@@ -108,6 +108,13 @@ export const sentenceLinks = {
     this.focusSentence({ documentId: this.doc.id, focus: sentenceId });
   },
 
+  // The sentence whose Link popover is open on the page, null for none: the
+  // rest of it is out of reach until the popover closes (chrome.js _sentence).
+  holdSentence(sentenceId) {
+    this._heldSentence = sentenceId;
+    this._render(true);
+  },
+
   _openSentenceLink(e, request) {
     e.stopPropagation();
     this.onSentenceLink?.({ ...request, anchor: e.currentTarget });
@@ -120,6 +127,7 @@ export const sentenceLinks = {
       <button
         type="button"
         class="igt-slink-add ${SENTENCE_ACTION}"
+        aria-expanded=${this._heldSentence === sentence.id ? 'true' : 'false'}
         title=${t('Link sentence {n} to another sentence', { n: index + 1 })}
         @click=${(e) => this._openSentenceLink(e, { mode: 'create', sentenceId: sentence.id })}
       >
@@ -132,7 +140,7 @@ export const sentenceLinks = {
   // the label and the other's number ("ungrammatical form of 9"), on the
   // sentence it links to an incoming arrow, the other's number and the label
   // ("← 12 ungrammatical form of"). Nothing when it is in none.
-  _sentenceLinkRow(sentence, index) {
+  _sentenceLinkRow(sentence, index, inert = false) {
     const mine = (this.doc.sentenceLinks || []).filter(
       (l) => l.source === sentence.id || l.target === sentence.id,
     );
@@ -140,7 +148,7 @@ export const sentenceLinks = {
     const numbers = this._sentenceNumbers();
     const editable = this._canChangeLinks();
     return html`
-      <div class="igt-sentence-links">
+      <div class="igt-sentence-links" ?inert=${inert}>
         <span class="igt-sentence-links__label">${t('Links')}</span>
         <span class="igt-sentence-links__chips">
           ${mine.map((l) => {

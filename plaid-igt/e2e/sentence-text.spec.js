@@ -94,6 +94,43 @@ test('a typo in a glossed word is fixed in place, and the word keeps its gloss',
   expect((await small.read('gloss'))[3]).toBe('NIMMA');
 });
 
+test('the bubble of Edit text or Link keeps the rest of its sentence out of reach', async ({
+  page,
+}) => {
+  await openAnalyze(page);
+  const top = () => sentence(page, 2).evaluate((el) => el.getBoundingClientRect().top);
+  const grid = (n) => sentence(page, n).locator('.igt-grid');
+  const link = page.locator('[data-sentence-link-popover]');
+  await sentence(page, 2).hover(); // scrolls it into view
+  const before = await top();
+  await editText(page, 2);
+  await expect(box(page)).toBeFocused();
+  expect(await top()).toBe(before);
+  await expect(grid(2)).toHaveAttribute('inert', '');
+  // A press on the faded words closes it, and lands on none of them.
+  await gloss(page, 3).click({ force: true });
+  await expect(box(page)).toHaveCount(0);
+  await expect(gloss(page, 3)).not.toBeFocused();
+  await expect(grid(2)).not.toHaveAttribute('inert');
+  // Link, straight from the open bubble and back.
+  await editText(page, 2);
+  await sentence(page, 2).getByRole('button', { name: 'Link', exact: true }).click();
+  await expect(box(page)).toHaveCount(0);
+  await expect(link).toBeVisible();
+  await expect(grid(2)).toHaveAttribute('inert', '');
+  await expect(grid(1)).not.toHaveAttribute('inert');
+  await page.keyboard.press('Escape');
+  await expect(link).toHaveCount(0);
+  await expect(grid(2)).not.toHaveAttribute('inert');
+  await expect(sentence(page, 2).locator('.igt-slink-add')).toBeFocused();
+  // Text not saved keeps its bubble, and another sentence takes a press.
+  await editText(page, 2);
+  await page.keyboard.type(' lau');
+  await gloss(page, 0).click();
+  await expect(gloss(page, 0)).toBeFocused();
+  await expect(box(page)).toHaveValue('tuna nimma soro lau');
+});
+
 test('a word added at the end stays in the sentence, and a word deleted asks first', async ({
   page,
 }) => {

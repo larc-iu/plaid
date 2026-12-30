@@ -9,8 +9,8 @@ import { cellByKey } from './shared.js';
 
 // Editing the text of one sentence in place: the Edit text action among a
 // sentence's tools, and its key on any cell of the sentence. The box is the
-// page's React component (SentenceTextBox), drawn into the place this keeps
-// for it in the sentence, over the words. The island asks for it through
+// page's React component (SentenceTextBox), drawn into the bubble this keeps
+// for it on the sentence's tools. The island asks for it through
 // `onEditSentenceText`, the page opens it with `openTextBox`, and
 // `onTextBoxHost` is told the place each time it is drawn or taken away.
 // lucide's Pencil, as on the Baseline tab's Edit text.
@@ -30,6 +30,10 @@ const EDIT_ICON = html`<svg
   />
   <path d="m15 5 4 4" />
 </svg>`;
+
+// How far down the window the tools must stand for the bubble to open over
+// them: the page's bars, then the bubble with a line of text.
+const ROOM_ABOVE = 170;
 
 export const sentenceText = {
   // Offered on a writable view of a page that can open the box.
@@ -54,11 +58,15 @@ export const sentenceText = {
   },
 
   _editTextControl(sentence, index) {
-    if (!this._canEditText() || !this._hasText(sentence)) return nothing;
+    // Its button stays while the save has the grid read-only.
+    const open = this._hasTextBox(sentence.id);
+    if (!open && (!this._canEditText() || !this._hasText(sentence))) return nothing;
     return html`
       <button
         type="button"
         class="igt-text-edit ${SENTENCE_ACTION}"
+        aria-expanded=${open ? 'true' : 'false'}
+        ?disabled=${this.readOnly}
         title=${t('Edit text of sentence {n} ({key})', {
           n: index + 1,
           key: keys.words('analyze.editText'),
@@ -92,7 +100,7 @@ export const sentenceText = {
   // keys stay out of it.
   _textBoxPlace() {
     return html`<div
-      class="igt-sentence-text"
+      class="igt-sentence-text${this._textBoxUnder ? ' igt-sentence-text--under' : ''}"
       ${ref(this._onTextBoxPlace)}
       @keydown=${(e) => e.stopPropagation()}
     ></div>`;
@@ -114,6 +122,8 @@ export const sentenceText = {
       cellKey: from ? active.dataset.cellKey : null,
     };
     this._resetPopover();
+    const tools = this._sentenceEl(sentenceId)?.querySelector('.igt-sentence__tools');
+    this._textBoxUnder = !!tools && tools.getBoundingClientRect().top < ROOM_ABOVE;
     this._textBox = sentenceId;
     this._render(true);
   },

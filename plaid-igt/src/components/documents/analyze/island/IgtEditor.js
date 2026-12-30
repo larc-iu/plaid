@@ -159,6 +159,8 @@ export class IgtEditor {
     this._textBox = textBox;
     this._textBoxEl = null;
     this._textBoxFrom = null;
+    this._textBoxUnder = false;
+    this._heldSentence = null;
     // The page of sentences turned to, which the page around keeps in its URL
     // (`?page=`), so a reload and Back open the same page. The number is a
     // page at the reader's own size (_perPage): a shared link, or a history

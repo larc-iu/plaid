@@ -638,10 +638,10 @@ export const grid = {
   // as the grid rows, and their label is the same kind of opener. Unlike a grid
   // row, a minimized one drops its field entirely rather than keeping an empty
   // box: nothing down here has to stay in lockstep with the token columns.
-  _sentenceAnnos(sentence, index, ctx) {
+  _sentenceAnnos(sentence, index, ctx, inert = false) {
     if (!ctx.sentFields.length) return nothing;
     return html`
-      <div class="igt-sentence-annos">
+      <div class="igt-sentence-annos" ?inert=${inert}>
         ${ctx.sentFields.map((name) => {
           const key = `sent:${name}`;
           const collapsed = this._isCollapsed(key);

@@ -77,6 +77,36 @@ describe('Edit text', () => {
     expect(box().getAttribute('aria-label')).toBe('Text of sentence 2');
   });
 
+  it('puts the rest of its sentence out of reach while open, and no other sentence', async () => {
+    await open();
+    await click(editButton(2));
+    expect(sentence(2).querySelector('.igt-grid').inert).toBe(true);
+    expect(sentence(2).querySelector('.igt-sentence__tools').closest('[inert]')).toBe(null);
+    expect(editButton(2).getAttribute('aria-expanded')).toBe('true');
+    expect(sentence(1).querySelector('[inert]')).toBe(null);
+    await press(box(), 'Escape');
+    expect(sentence(2).querySelector('[inert]')).toBe(null);
+    expect(editButton(2).getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('closes on a press outside, and stays while text in it is not saved', async () => {
+    const pressAt = (el) =>
+      act(async () => void el.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })));
+    await open();
+    await click(editButton(2));
+    await pressAt(box());
+    await pressAt(editButton(2));
+    expect(box()).not.toBe(null);
+    await type('x');
+    await pressAt(document.body);
+    expect(box().value).toBe('tres cuatrox');
+    await press(box(), 'Escape');
+    await click(editButton(2));
+    await pressAt(document.body);
+    expect(box()).toBe(null);
+    expect(server.sent).toEqual([]);
+  });
+
   it('is drawn and focused before the press is over', async () => {
     await open();
     const button = editButton(1);
