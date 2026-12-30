@@ -9,6 +9,10 @@ import { sameCell } from './cellKeys.js';
 // Whether an element is drawn: a minimized row's cells stay in the DOM.
 export const isDrawn = (el) => el.getClientRects().length > 0;
 
+// Whether the keyboard can move to an element: drawn, and not in a sentence
+// held by an open bubble, whose cells take no focus (chrome.js _sentence).
+export const canReach = (el) => isDrawn(el) && !el.closest('[inert]');
+
 // The cell whose key is `key`, optionally among the elements `sel` matches.
 // A key carries its field's name, which is whatever a maintainer typed
 // ('Gloss "a"'), so it is compared as a value rather than put into a

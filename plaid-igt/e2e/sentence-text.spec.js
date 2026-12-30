@@ -131,6 +131,24 @@ test('the bubble of Edit text or Link keeps the rest of its sentence out of reac
   await expect(box(page)).toHaveValue('tuna nimma soro lau');
 });
 
+test('the keyboard passes over a sentence held by its bubble', async ({ page }) => {
+  await openAnalyze(page);
+  await editText(page, 2);
+  await page.keyboard.type(' lau');
+  await gloss(page, 1).click();
+  await page.keyboard.press('Tab');
+  await expect(gloss(page, 5)).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(gloss(page, 1)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(gloss(page, 5)).toBeFocused();
+  // Out of the last row of sentence 1, down into sentence 3.
+  await sentence(page, 1).locator('textarea.igt-field--sentence').last().click();
+  await page.keyboard.press('ArrowDown');
+  await expect(sentence(page, 3).locator('.igt-field:focus')).toHaveCount(1);
+  await expect(box(page)).toHaveValue('tuna nimma soro lau');
+});
+
 test('a word added at the end stays in the sentence, and a word deleted asks first', async ({
   page,
 }) => {

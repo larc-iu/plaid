@@ -5,7 +5,7 @@ import { keys } from '@/lib/keymap.js';
 import { AUTO_LINK_SOURCE, buildItemIndex, linkSuggestionsForWord } from '@/domain/autoLink';
 import { linkCountsState } from '@/domain/precedentCache';
 import { SLOT_LINK } from '@/domain/precedent';
-import { isDrawn, numHtml } from './shared.js';
+import { canReach, isDrawn, numHtml } from './shared.js';
 
 const NONE = new Map();
 
@@ -201,7 +201,7 @@ export const suggestions = {
   _grayChipAfter(el) {
     const chips = [
       ...this.container.querySelectorAll('button.igt-vocab__hint--guess:not([disabled])'),
-    ];
+    ].filter(canReach);
     return chips[chips.indexOf(el) + 1] ?? null;
   },
 

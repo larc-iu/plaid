@@ -18,7 +18,14 @@ import { isEnter, isImeKey } from '@ui/lib/chords.js';
 import { keys } from '@/lib/keymap.js';
 import { namesPendingId } from '@ui/domain/pendingIds.js';
 import { canonicalCellKey, sameCell } from './cellKeys.js';
-import { cellByKey, morphFormOf, sizesItself, stampBaseline, storedBaseline } from './shared.js';
+import {
+  canReach,
+  cellByKey,
+  morphFormOf,
+  sizesItself,
+  stampBaseline,
+  storedBaseline,
+} from './shared.js';
 import { drawnCellKey, readCell } from './cellReader.js';
 
 // An annotation cell's life: focus, typing, commit, the keyboard chords that
@@ -342,11 +349,9 @@ export const cells = {
   // All focusable editable cells in DOM order. Disabled inputs are excluded,
   // and so are inputs drawn with no box (a minimized row's): they cannot take
   // focus, and measured they sit at the window's corner, so an arrow key
-  // choosing one went nowhere.
+  // choosing one went nowhere. A sentence held by an open bubble is passed over.
   _navFields(root = this.container) {
-    return [...root.querySelectorAll('.igt-field')].filter(
-      (el) => !el.disabled && el.getClientRects().length > 0,
-    );
+    return [...root.querySelectorAll('.igt-field')].filter((el) => !el.disabled && canReach(el));
   },
 
   // The "tier" of a cell — its kind + field name ("wa:Gloss", "mf:"). Cells on

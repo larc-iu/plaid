@@ -7,6 +7,7 @@ import { violationText } from '@/domain/tagsetText.js';
 import {
   ADVANCE_BEAT_MS,
   cellByKey,
+  canReach,
   isDrawn,
   PULSE_CLASS,
   PULSE_MS,
@@ -405,7 +406,7 @@ export const review = {
     const anchors = [];
     const seen = new Set();
     const contributor = this.doc.isContributor;
-    const els = [...this.container.querySelectorAll(this._reviewColSelector())].filter(isDrawn);
+    const els = [...this.container.querySelectorAll(this._reviewColSelector())].filter(canReach);
     const firstDrawn = (col, selector) => [...col.querySelectorAll(selector)].find(isDrawn);
     for (const el of els) {
       const col = el.closest('[data-word-col]');
@@ -433,7 +434,7 @@ export const review = {
     for (const el of this.container.querySelectorAll(
       reviewSelector([(s) => `textarea.igt-field--sentence.igt-field--${s}`], contributor),
     )) {
-      if (isDrawn(el)) anchors.push({ wordId: `sentence:${el.dataset.cellKey}`, el });
+      if (canReach(el)) anchors.push({ wordId: `sentence:${el.dataset.cellKey}`, el });
     }
     anchors.sort((a, b) =>
       a.el === b.el
@@ -581,7 +582,7 @@ export const review = {
           this.doc.isContributor,
         ),
       ),
-    ].filter(isDrawn);
+    ].filter(canReach);
   },
 
   // The inferred chip after ('next') / before ('prev') the current focus, or
