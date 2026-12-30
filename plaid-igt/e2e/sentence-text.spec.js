@@ -307,6 +307,33 @@ test('History names the sentence, and Undo puts its text back', async ({ page })
   expect((await small.read('gloss'))[3]).toBe('NIMMA');
 });
 
+test('opening a History entry asks about typed text, and Leave drops it', async ({ page }) => {
+  await openAnalyze(page);
+  await editText(page, 2);
+  await page.keyboard.type('x');
+  await page.getByRole('button', { name: 'History', exact: true }).click();
+  const entry = page
+    .getByRole('region', { name: 'History' })
+    .locator('[data-history-item^="u:"]')
+    .first();
+  const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+  await entry.click();
+  await expect(dialog).toContainText('Leaving loses it.');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(box(page)).toHaveValue('tuna nimma sorox');
+  await entry.click();
+  await dialog.getByRole('button', { name: 'Leave' }).click();
+  await expect(page).toHaveURL(/history=/);
+  await expect(box(page)).toHaveCount(0);
+  // Back leaves the entry with nothing more to ask, and the sentence is free.
+  await page.goBack();
+  await expect(page).not.toHaveURL(/history=/);
+  await expect(dialog).toHaveCount(0);
+  await expect(box(page)).toHaveCount(0);
+  await editText(page, 2);
+  await expect(box(page)).toHaveValue('tuna nimma soro');
+});
+
 test('text typed where two sentences meet with no space stays in the one edited', async ({
   page,
 }) => {

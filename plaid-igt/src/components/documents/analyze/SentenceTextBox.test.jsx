@@ -341,8 +341,9 @@ describe('Edit text', () => {
 });
 
 // A History entry puts another document on the same tab, and the way back
-// from it puts this one there again.
-it('keeps typed text through a look at a past version', async () => {
+// from it puts this one there again. The question before it says that leaving
+// loses the typed text.
+it('drops typed text when a past version is put on screen', async () => {
   await open();
   await click(editButton(2));
   await type('x');
@@ -351,8 +352,11 @@ it('keeps typed text through a look at a past version', async () => {
   await view.setContext({ doc: past, readOnly: true, asOf: past.asOf });
   expect(box()).toBe(null);
   expect($('.igt-sentence')).not.toBe(null);
+  expect(hasUnsavedDraft()).toBe(null);
   await view.setContext({ doc, readOnly: false, asOf: null });
-  expect(box().value).toBe('tres cuatrox');
+  expect(box()).toBe(null);
+  await click(editButton(2));
+  expect(box().value).toBe('tres cuatro');
   expect(toasts.list).toEqual([]);
 });
 

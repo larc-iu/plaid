@@ -14,7 +14,8 @@ const ACTION = `${SENTENCE_ACTION} disabled:cursor-default disabled:opacity-50`;
  * sentence's own text. Enter saves and Escape cancels. It is drawn into
  * `host`, the place the island keeps for it in the sentence
  * (island/editor/sentenceText.js), and keeps what is typed while there is
- * none: the sentence is on another page, or a past version is on screen.
+ * none: the sentence is on another page. A past version put on screen drops
+ * it, as the question before it says (useBaselineOperations).
  *
  * While a save is on its way the box takes no typing, and the grid is
  * read-only until the server has said what became of the words. A person who

@@ -170,7 +170,7 @@ export function baselineChangeSentence(doc, ranges) {
 // - its box takes no typing while a save is on its way (SentenceTextBox.jsx),
 //   so what follows here on text typed during one is the Baseline tab's
 export const useBaselineOperations = ({ sentence, onClosed, check } = {}) => {
-  const { doc } = useDocumentCtx();
+  const { doc, asOf } = useDocumentCtx();
   useDocumentModel(doc);
   const confirm = useConfirm();
 
@@ -381,6 +381,14 @@ export const useBaselineOperations = ({ sentence, onClosed, check } = {}) => {
       ? t('The text typed for sentence {n} is not saved. Leaving loses it.', { n: sentence.n })
       : t('The baseline text you have typed is not saved. Leaving loses it.'),
   });
+
+  // Opening a History entry asks the same question, and it is as good as its
+  // word: the typed text is dropped once the past version is on screen, which
+  // may be in this same tab. A save on its way goes on.
+  useEffect(() => {
+    if (asOf && dirty && !saving) handleCancel();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asOf]);
 
   // The box's change, with the selection before it (editLogHandlers) and the
   // caret after it, kept as an edit.

@@ -12,8 +12,7 @@ import { t } from '@ui/lib/i18n.js';
 export function DocumentBaseline() {
   const { doc, readOnly, asOf } = useDocumentCtx();
   const ops = useBaselineOperations();
-  // A past version shows its own text. The box holds a draft of the current
-  // one, kept for the return to it.
+  // A past version shows its own text, and not the box open on the current one.
   const editing = ops.isEditing && !asOf;
 
   // The textarea is controlled by the hook's `editedText` alone. It used to
