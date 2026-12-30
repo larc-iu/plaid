@@ -1,5 +1,6 @@
 import { html, nothing } from 'lit-html';
 import { SENTENCE_ACTION } from '@ui/components/shared/sentenceActions.js';
+import { settledId } from '@ui/domain/pendingIds.js';
 import { APP_ROUTES } from '@/appRoutes';
 import { t } from '@ui/lib/i18n.js';
 
@@ -108,11 +109,18 @@ export const sentenceLinks = {
     this.focusSentence({ documentId: this.doc.id, focus: sentenceId });
   },
 
-  // The sentence whose Link popover is open on the page, null for none: the
-  // rest of it is out of reach until the popover closes (chrome.js _sentence).
-  holdSentence(sentenceId) {
-    this._heldSentence = sentenceId;
+  // What the Link popover open on the page was asked for (`{ sentenceId, mode }`),
+  // null for none: the rest of that sentence is out of reach until the popover
+  // closes (chrome.js _sentence).
+  holdSentence(request) {
+    if (this._linkBubble === request) return;
+    this._linkBubble = request;
     this._render(true);
+  },
+
+  _hasLinkBubble(sentenceId) {
+    const open = this._linkBubble;
+    return open != null && settledId(open.sentenceId) === settledId(sentenceId);
   },
 
   _openSentenceLink(e, request) {
@@ -127,7 +135,10 @@ export const sentenceLinks = {
       <button
         type="button"
         class="igt-slink-add ${SENTENCE_ACTION}"
-        aria-expanded=${this._heldSentence === sentence.id ? 'true' : 'false'}
+        aria-expanded=${
+          // A chip's own popover is not this button's.
+          this._linkBubble?.mode === 'create' && this._hasLinkBubble(sentence.id) ? 'true' : 'false'
+        }
         title=${t('Link sentence {n} to another sentence', { n: index + 1 })}
         @click=${(e) => this._openSentenceLink(e, { mode: 'create', sentenceId: sentence.id })}
       >

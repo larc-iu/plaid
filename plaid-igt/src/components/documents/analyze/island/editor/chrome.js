@@ -743,7 +743,7 @@ export const chrome = {
     // While the bubble of its Edit text or Link is open, the rest of the
     // sentence is not to be pressed or typed in.
     const boxed = this._hasTextBox(sentence.id);
-    const held = boxed || this._heldSentence === sentence.id;
+    const held = boxed || this._hasLinkBubble(sentence.id);
     const sctx = { sentence, index, posMap, lanes, pending, pendingIdx: sel ? pendingIdx : null };
     return html`
       <div

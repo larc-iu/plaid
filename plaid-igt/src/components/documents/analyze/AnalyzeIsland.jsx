@@ -12,6 +12,7 @@ import { notifyInfo } from '@/utils/feedback';
 import { useDocumentCtx } from '../contexts/DocumentContext.jsx';
 import { useAuth } from '../../../contexts/AuthContext.jsx';
 import { canEditVocabularyEntries } from '@ui/domain/permissions.js';
+import { settledId } from '@ui/domain/pendingIds.js';
 import { useVocabularyHomes, vocabularyHome } from '../../../hooks/useVocabularyHomes.js';
 import { useAskAssistant } from '@ui/components/assistant/subject.js';
 import { onSentenceFocus } from '../hooks/focusHandoff.js';
@@ -58,10 +59,8 @@ export const AnalyzeIsland = () => {
   // The text here is the one before a Baseline save until the save is
   // answered, and an edit planned on it would land at the word's old place, so
   // the grid is read-only until then. The Tokenize tab refuses the same.
-  const savingBaseline = useSyncExternalStore(
-    useCallback((fn) => doc?.subscribe?.(fn) ?? (() => {}), [doc]),
-    () => !!doc?.savingBaseline,
-  );
+  const subscribeDoc = useCallback((fn) => doc?.subscribe?.(fn) ?? (() => {}), [doc]);
+  const savingBaseline = useSyncExternalStore(subscribeDoc, () => !!doc?.savingBaseline);
   const readOnly = noWrites || savingBaseline;
   const hostRef = useRef(null);
   const editorRef = useRef(null);
@@ -71,6 +70,23 @@ export const AnalyzeIsland = () => {
   // A sentence's Link action and a link chip's change button open this
   // React-side popover, anchored on the control pressed.
   const [linkRequest, setLinkRequest] = useState(null);
+  const linkRequestRef = useRef(linkRequest);
+  linkRequestRef.current = linkRequest;
+  const closeLink = () => {
+    // At once, so that focus can go back to a chip of the sentence.
+    editorRef.current?.holdSentence(null);
+    setLinkRequest(null);
+  };
+  // The sentence it is open on. With that gone, or nothing to be written, it
+  // closes, and the sentence is let go.
+  const linkFrom = useSyncExternalStore(subscribeDoc, () =>
+    linkRequest && !readOnly
+      ? doc?.sentences?.find((s) => settledId(s.id) === settledId(linkRequest.sentenceId))?.id
+      : undefined,
+  );
+  useEffect(() => {
+    if (linkRequest && !linkFrom) closeLink();
+  }, [linkRequest, linkFrom]);
   // The sentence whose text is being edited, `{ sentenceId, n }`, and the
   // element the island keeps for its box, null while it draws none. One box
   // at a time: with text not saved in it, Edit text elsewhere goes back to it.
@@ -254,7 +270,9 @@ export const AnalyzeIsland = () => {
       },
       onOpenAutoAnalyze: () => setAutoAnalyzeOpen(true),
       onSentenceLink: (request) => {
-        editorRef.current?.holdSentence(request.sentenceId);
+        // The button of the open popover closes it.
+        if (linkRequestRef.current?.anchor === request.anchor) return closeLink();
+        editorRef.current?.holdSentence(request);
         setLinkRequest(request);
       },
       onEditSentenceText: editText,
@@ -288,6 +306,8 @@ export const AnalyzeIsland = () => {
         editorRef.current = null;
       }
       left.abort();
+      // The control the Link popover hangs off goes with this island.
+      setLinkRequest(null);
     };
     // readOnly intentionally excluded — synced via the effect below without
     // tearing down the island. doc identity changes on (re)load / time-travel.
@@ -351,14 +371,11 @@ export const AnalyzeIsland = () => {
       {doc && (
         <AutoAnalyzeDialog open={autoAnalyzeOpen} onOpenChange={setAutoAnalyzeOpen} doc={doc} />
       )}
-      {doc && linkRequest && (
+      {linkFrom && (
         <SentenceLinkPopover
           doc={doc}
-          request={linkRequest}
-          onClose={() => {
-            editorRef.current?.holdSentence(null);
-            setLinkRequest(null);
-          }}
+          request={{ ...linkRequest, sentenceId: linkFrom }}
+          onClose={closeLink}
         />
       )}
       {doc && textEdit && (

@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Popover, PopoverAnchor, PopoverContent } from '@ui/components/ui/popover';
 import { Button } from '@ui/components/ui/button';
 import { FIRST_LINK_MAINTAINER, linkLabelsOf, linkedAlready } from '@/domain/sentenceLinks';
@@ -45,6 +45,7 @@ const ranked = (choices, q) => {
  * Remove link.
  */
 export const SentenceLinkPopover = ({ doc, request, onClose }) => {
+  const titleId = useId();
   const anchorRef = useRef(request.anchor);
   anchorRef.current = request.anchor;
   const virtualRef = useRef({
@@ -59,6 +60,31 @@ export const SentenceLinkPopover = ({ doc, request, onClose }) => {
     onClose();
     if (mine && request.anchor?.isConnected) request.anchor.focus();
   };
+
+  // A press outside closes it before what was pressed answers. Radix waits for
+  // the click to reach the page, and a control of the grid (Edit text, a
+  // word's chip) keeps its own, so its popover opened beside this one. The
+  // button this hangs off is left to answer for itself.
+  const pressed = useRef(null);
+  pressed.current = (...at) => {
+    const own = (el) =>
+      el.closest?.('[data-sentence-link-popover]') || request.anchor?.contains(el);
+    if (at.every((el) => el && !own(el))) close();
+  };
+  useEffect(() => {
+    let from = null;
+    const onDown = (e) => {
+      from = e.target;
+    };
+    const onClick = (e) => pressed.current(from, e.target);
+    document.addEventListener('pointerdown', onDown, true);
+    document.addEventListener('click', onClick, true);
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true);
+      document.removeEventListener('click', onClick, true);
+    };
+  }, []);
+
   return (
     <Popover open onOpenChange={(open) => !open && close()}>
       <PopoverAnchor virtualRef={virtualRef} />
@@ -66,6 +92,7 @@ export const SentenceLinkPopover = ({ doc, request, onClose }) => {
         align="end"
         className="w-80 p-3"
         data-sentence-link-popover
+        aria-labelledby={titleId}
         onOpenAutoFocus={(e) => {
           // The first control inside takes the focus, not the panel.
           e.preventDefault();
@@ -73,16 +100,16 @@ export const SentenceLinkPopover = ({ doc, request, onClose }) => {
         }}
       >
         {request.mode === 'edit' ? (
-          <EditLink doc={doc} request={request} onDone={close} />
+          <EditLink titleId={titleId} doc={doc} request={request} onDone={close} />
         ) : (
-          <MakeLink doc={doc} request={request} onDone={close} />
+          <MakeLink titleId={titleId} doc={doc} request={request} onDone={close} />
         )}
       </PopoverContent>
     </Popover>
   );
 };
 
-function MakeLink({ doc, request, onDone }) {
+function MakeLink({ titleId, doc, request, onDone }) {
   const labels = linkLabelsOf(doc.layerInfo.sentenceLinks);
   // A project without the link layers gets them with a maintainer's first
   // link. Anyone else is told so, as a plain fact.
@@ -133,7 +160,9 @@ function MakeLink({ doc, request, onDone }) {
 
   return (
     <div className="flex flex-col gap-2 text-sm">
-      <div className="font-medium">{t('Link sentence {n}', { n: from })}</div>
+      <div id={titleId} className="font-medium">
+        {t('Link sentence {n}', { n: from })}
+      </div>
       {!maySetUp ? (
         <p className="text-muted-foreground" data-first-link-maintainer>
           {t(FIRST_LINK_MAINTAINER)}
@@ -220,10 +249,15 @@ function MakeLink({ doc, request, onDone }) {
   );
 }
 
-function EditLink({ doc, request, onDone }) {
+function EditLink({ titleId, doc, request, onDone }) {
   const link = (doc.sentenceLinks || []).find((l) => l.id === request.linkId);
   const labels = linkLabelsOf(doc.layerInfo.sentenceLinks);
-  if (!link) return <p className="text-sm text-muted-foreground">{t('Link not found')}</p>;
+  if (!link)
+    return (
+      <p id={titleId} className="text-sm text-muted-foreground">
+        {t('Link not found')}
+      </p>
+    );
   const number = (id) => (doc.sentences || []).findIndex((s) => s.id === id) + 1;
   // A label no longer listed stays shown, as what the link holds.
   const shown = labels.includes(link.label) ? labels : [link.label, ...labels];
@@ -232,12 +266,15 @@ function EditLink({ doc, request, onDone }) {
     if (label !== link.label) await doc.relabelSentenceLink(link.id, label);
   };
   const remove = async () => {
+    // Its chip goes with it, so focus goes to the sentence's Link button.
+    const next = request.anchor?.closest('.igt-sentence')?.querySelector('.igt-slink-add');
     onDone();
+    next?.focus();
     await doc.removeSentenceLink(link.id);
   };
   return (
     <div className="flex flex-col gap-2 text-sm">
-      <div className="font-medium" dir="auto">
+      <div id={titleId} className="font-medium" dir="auto">
         {t('Sentence {a} → sentence {b}', {
           a: number(link.source),
           b: number(link.target),
