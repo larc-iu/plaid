@@ -21,6 +21,8 @@ const ACTION = `${SENTENCE_ACTION} disabled:cursor-default disabled:opacity-50`;
  * pressed Enter types on in the cell he came from, so the keys are kept, and
  * `onClosed` is told them (`{ key, shiftKey }`) for that cell to get.
  *
+ * `onDrawn` is called with the box in `host`, before it takes focus.
+ *
  * `handleRef` gets `{ dirty, focus }`: whether the box holds text not saved,
  * and the caret put in it, now or as soon as it is drawn.
  */
@@ -30,6 +32,7 @@ export const SentenceTextBox = ({
   host,
   readOnly,
   handleRef,
+  onDrawn,
   onClosed,
 }) => {
   const typedAhead = useRef([]);
@@ -55,7 +58,11 @@ export const SentenceTextBox = ({
     box.setSelectionRange(box.value.length, box.value.length);
     box.focus();
   };
-  useLayoutEffect(takeFocus, [host]);
+  useLayoutEffect(() => {
+    if (host) onDrawn?.();
+    takeFocus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [host]);
   useImperativeHandle(handleRef, () => ({
     dirty: edit.dirty || edit.saving,
     focus: () => {

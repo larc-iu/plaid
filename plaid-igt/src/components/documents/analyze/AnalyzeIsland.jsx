@@ -385,6 +385,7 @@ export const AnalyzeIsland = () => {
           host={textBoxHost}
           readOnly={noWrites}
           handleRef={textBoxRef}
+          onDrawn={() => editorRef.current?.placeTextBox()}
           onClosed={closeText}
         />
       )}

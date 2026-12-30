@@ -149,6 +149,40 @@ test('the keyboard passes over a sentence held by its bubble', async ({ page }) 
   await expect(box(page)).toHaveValue('tuna nimma soro lau');
 });
 
+test('the bubble stands clear of the page’s bars, and long text scrolls in it', async ({
+  page,
+}) => {
+  await openAnalyze(page);
+  const bars = () =>
+    page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop));
+  const bubble = () =>
+    page.locator('.igt-sentence-text').evaluate((el) => {
+      const { top, bottom } = el.getBoundingClientRect();
+      return { top, bottom, under: el.classList.contains('igt-sentence-text--under') };
+    });
+  // The tools of sentence 2 `room` pixels under the bars, then its bubble.
+  const openAt = async (room) => {
+    const top = (await bars()) + room;
+    await sentence(page, 2).evaluate(
+      (el, y) => window.scrollBy(0, el.getBoundingClientRect().top - y),
+      top,
+    );
+    await sentence(page, 2)
+      .locator('.igt-text-edit')
+      .evaluate((el) => el.click());
+    await expect(box(page)).toBeFocused();
+  };
+  await openAt(150);
+  expect((await bubble()).under).toBe(false);
+  await page.keyboard.insertText(' lau'.repeat(300));
+  expect((await bubble()).top).toBeGreaterThanOrEqual(await bars());
+  await page.keyboard.press('Escape');
+  await openAt(20);
+  expect((await bubble()).under).toBe(true);
+  await page.keyboard.insertText(' lau'.repeat(300));
+  expect((await bubble()).bottom).toBeLessThanOrEqual(page.viewportSize().height);
+});
+
 test('a word added at the end stays in the sentence, and a word deleted asks first', async ({
   page,
 }) => {

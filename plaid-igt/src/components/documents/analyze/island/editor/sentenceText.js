@@ -31,9 +31,10 @@ const EDIT_ICON = html`<svg
   <path d="m15 5 4 4" />
 </svg>`;
 
-// How far down the window the tools must stand for the bubble to open over
-// them: the page's bars, then the bubble with a line of text.
-const ROOM_ABOVE = 170;
+// The gap between the tools and the bubble, and the least height its box is
+// given, two lines of text.
+const GAP = 4;
+const LEAST_BOX = 50;
 
 export const sentenceText = {
   // Offered on a writable view of a page that can open the box.
@@ -100,7 +101,7 @@ export const sentenceText = {
   // keys stay out of it.
   _textBoxPlace() {
     return html`<div
-      class="igt-sentence-text${this._textBoxUnder ? ' igt-sentence-text--under' : ''}"
+      class="igt-sentence-text"
       ${ref(this._onTextBoxPlace)}
       @keydown=${(e) => e.stopPropagation()}
     ></div>`;
@@ -109,6 +110,27 @@ export const sentenceText = {
   _onTextBoxPlace(el) {
     this._textBoxEl = el ?? null;
     this.onTextBoxHost?.(this._textBoxEl);
+  },
+
+  // The side of the tools the bubble stands on, once its box is drawn in it:
+  // over them, clear of the words, where all of it fits below the page's
+  // pinned bars, else the side with more room. A text too long for that side
+  // scrolls in the box, also when it grows as it is typed.
+  placeTextBox() {
+    const bubble = this._textBoxEl;
+    const box = bubble?.querySelector('textarea');
+    if (!box) return;
+    box.style.maxHeight = '';
+    const tools = bubble.parentElement.getBoundingClientRect();
+    const bars = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+    const height = bubble.offsetHeight;
+    const above = tools.top - bars - GAP;
+    const below = window.innerHeight - tools.bottom - 2 * GAP;
+    const under = height > above && below > above;
+    bubble.classList.toggle('igt-sentence-text--under', under);
+    const rest = height - box.offsetHeight;
+    const most = Math.max(LEAST_BOX, Math.floor((under ? below : above) - rest));
+    box.style.maxHeight = `min(40vh, ${most}px)`;
   },
 
   // Open the box on a sentence. Focus goes back to the cell or button it is
@@ -122,8 +144,6 @@ export const sentenceText = {
       cellKey: from ? active.dataset.cellKey : null,
     };
     this._resetPopover();
-    const tools = this._sentenceEl(sentenceId)?.querySelector('.igt-sentence__tools');
-    this._textBoxUnder = !!tools && tools.getBoundingClientRect().top < ROOM_ABOVE;
     this._textBox = sentenceId;
     this._render(true);
   },

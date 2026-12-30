@@ -468,6 +468,15 @@
   top: calc(100% + 4px);
   bottom: auto;
 }
+/* On paper the sentence is all there, and its tools and bubble are not. */
+@media print {
+  .igt-sentence--held > .igt-sentence__tools {
+    display: none;
+  }
+  .igt-sentence > [inert] {
+    opacity: 1;
+  }
+}
 .igt-sentence-text__box {
   flex: 1 1 200px;
   min-width: 0;
