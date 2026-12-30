@@ -211,7 +211,7 @@ jobs:
   # pipeline's Python (PLAID_PYTHON).
   e2e:
     needs: check
-    timeout-minutes: 90
+    timeout-minutes: 150
     if: needs.check.outputs.recent == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     steps:

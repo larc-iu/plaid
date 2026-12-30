@@ -74,14 +74,17 @@ test('what is typed right after a click on the + row is the new entry’s form',
     .toEqual(['zed']);
 });
 
-test('a cell clicked while the sentence link list is open keeps the keys', async ({ page }) => {
+test('a cell of another sentence clicked while the sentence link list is open keeps the keys', async ({
+  page,
+}) => {
   await openAnalyze(page);
   await page.locator('.igt-sentence').first().locator('.igt-slink-add').click();
   await expect(page.locator('[data-sentence-link-popover]')).toBeVisible();
-  await cell(page, 0, 'pos').click();
+  // The cells of the sentence itself are out of reach meanwhile.
+  await cell(page, 4, 'pos').click();
   await page.keyboard.type('noun');
   await page.keyboard.press('Enter');
-  await expect.poll(() => valueOf(0, 'mpos')).toBe('noun');
+  await expect.poll(() => valueOf(4, 'mpos')).toBe('noun');
 });
 
 test('what is typed right after Enter created an entry stays in its form', async ({ page }) => {
