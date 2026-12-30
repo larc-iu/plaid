@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   buildRawDoc,
   makeFakeClient,
@@ -9,21 +9,17 @@ import {
 } from '@/domain/test-helpers.js';
 import { IgtEditor } from './IgtEditor.js';
 import { ANALYSIS_COPY_SOURCE } from '@/domain/analysisMemory.js';
-import { builtinDetail } from '@/domain/builtinVersion.js';
-import { BUILTIN_ANALYSIS_COPY, BUILTIN_LINK_PRECEDENT } from '@/domain/serviceDefaults.js';
 
 // Analysis suggestions in the grid (editor/analysisSuggestions.js): the whole
 // analysis a word's form was given elsewhere, gray in the word's own cells,
-// accepted whole by Enter or Ctrl+Enter, replaced by typing, and written by
-// the toolbar's "Accept suggestions" with the link suggestions.
+// accepted whole by Enter or Ctrl+Enter, and replaced by typing.
 
-const notifySuccess = vi.fn();
 vi.mock('@/utils/feedback', () => ({
   notifyWarning: vi.fn(),
   humanizeError: (e) => String(e),
   notifyInfo: vi.fn(),
   notifyError: vi.fn(),
-  notifySuccess: (...a) => notifySuccess(...a),
+  notifySuccess: vi.fn(),
 }));
 
 const ITEMS = [
@@ -142,7 +138,6 @@ const remoteKai = () => [row('kai', [child(3, {}, 'KAI')])];
 
 const cell = (key) => host.querySelector(`[data-cell-key="${key}"]`);
 const chip = (id) => host.querySelector(`[data-vocab-opener="${id}"]`);
-const acceptButton = () => host.querySelector('.igt-toolbar__accept');
 const key = (el, k, init = {}) => {
   const e = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init });
   el.dispatchEvent(e);
@@ -151,18 +146,7 @@ const key = (el, k, init = {}) => {
 const w3 = (doc) => doc.sentences[0].tokens[2];
 const glosses = (word) => word.morphemes.map((m) => m.annotations?.Gloss?.value ?? null);
 
-// The rules' versions hash their sources, read from a bundle of their text the
-// first time a rule stamps. Under a full parallel run that first read outlasts
-// a waitFor, so it is made once here: Accept suggestions still awaits it.
-beforeAll(async () => {
-  await builtinDetail(BUILTIN_LINK_PRECEDENT);
-  await builtinDetail(BUILTIN_ANALYSIS_COPY);
-});
-
-beforeEach(() => {
-  resetIds();
-  notifySuccess.mockReset();
-});
+beforeEach(() => resetIds());
 afterEach(() => {
   editor?.destroy();
   host?.remove();
@@ -354,42 +338,6 @@ describe('an analysis suggestion', () => {
     await settle(6);
     expect(cell('mf:m-3').placeholder).toBe('');
     expect(chip('m-2').textContent.trim()).toBe('kai');
-  });
-});
-
-describe('Accept suggestions with both kinds', () => {
-  it('writes the analyses and the links, unconfirmed, in one operation, and counts both', async () => {
-    const { doc, client } = mount();
-    await settle(6);
-    expect(acceptButton().disabled).toBe(false);
-    acceptButton().click();
-    await vi.waitFor(() => expect(glosses(w3(doc))).toEqual(['DOG', 'PL']));
-    await settle(6);
-    expect(w3(doc).morphemes[0].annotations.Gloss.metadata).toMatchObject({
-      prov: 'inferred',
-      provSource: ANALYSIS_COPY_SOURCE,
-    });
-    expect(w3(doc).morphemes[0].annotations.Gloss.metadata.provConfirmed).toBeUndefined();
-    expect(doc.sentences[0].tokens[1].morphemes[0].vocabItem?.id).toBe('i-kai');
-    const ops = client.calls.filter((c) => c.kind === 'beginOperation').map((c) => c.args);
-    expect(ops).toEqual([
-      ['Accept suggestions', { kind: 'service-run', ref: 'builtin:analysis-copy' }],
-    ]);
-    expect(notifySuccess).toHaveBeenCalledWith(
-      'Analyzed 1 word and linked 1 word or morpheme, unconfirmed.',
-      'Suggestions written',
-    );
-    expect(acceptButton().disabled).toBe(true);
-  });
-
-  it('is enabled by an analysis suggestion alone', async () => {
-    mount({ local: false, remote: remoteDoc() });
-    await settle(6);
-    // kai's link is suggested too; take it first.
-    chip('m-2').focus();
-    key(chip('m-2'), 'Enter');
-    await settle(10);
-    expect(acceptButton().disabled).toBe(false);
   });
 });
 

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   buildRawDoc,
   makeFakeClient,
@@ -8,20 +8,17 @@ import {
   mountIsland,
 } from '@/domain/test-helpers.js';
 import { AUTO_LINK_SOURCE } from '@/domain/autoLink.js';
-import { builtinDetail } from '@/domain/builtinVersion.js';
-import { BUILTIN_ANALYSIS_COPY, BUILTIN_LINK_PRECEDENT } from '@/domain/serviceDefaults.js';
 
 // Link suggestions in the grid (editor/suggestions.js): a gray chip where
-// "+ link" sits, Enter on it, Ctrl+Enter on its word, the popover listing it
-// first, and the toolbar's "Accept suggestions".
+// "+ link" sits, Enter on it, Ctrl+Enter on its word, and the popover listing
+// it first.
 
-const notifySuccess = vi.fn();
 vi.mock('@/utils/feedback', () => ({
   notifyWarning: vi.fn(),
   humanizeError: (e) => String(e),
   notifyInfo: vi.fn(),
   notifyError: vi.fn(),
-  notifySuccess: (...a) => notifySuccess(...a),
+  notifySuccess: vi.fn(),
 }));
 
 // "kai kei kei": kai has one entry, kei two.
@@ -76,7 +73,6 @@ function mount({ linkRows = [], cut = false, fail = false, readOnly = false, lin
 const chip = (id) => host.querySelector(`[data-vocab-opener="${id}"]`);
 const gray = () =>
   [...host.querySelectorAll('button.igt-vocab__hint--guess')].map((el) => el.dataset.vocabOpener);
-const acceptButton = () => host.querySelector('.igt-toolbar__accept');
 const key = (el, k, init = {}) => {
   const e = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init });
   el.dispatchEvent(e);
@@ -87,18 +83,7 @@ const links = (doc) =>
 const linkOf = (doc, tokenId) =>
   (doc.vocabularies.v1.vocabLinks || []).find((l) => l.tokens.includes(tokenId));
 
-// The rules' versions hash their sources, read from a bundle of their text the
-// first time a rule stamps. Under a full parallel run that first read outlasts
-// a waitFor, so it is made once here: Accept suggestions still awaits it.
-beforeAll(async () => {
-  await builtinDetail(BUILTIN_LINK_PRECEDENT);
-  await builtinDetail(BUILTIN_ANALYSIS_COPY);
-});
-
-beforeEach(() => {
-  resetIds();
-  notifySuccess.mockReset();
-});
+beforeEach(() => resetIds());
 afterEach(() => {
   editor?.destroy();
   host?.remove();
@@ -163,7 +148,6 @@ describe('a gray link suggestion', () => {
     await settle(4);
     expect(gray()).toEqual(['m-1']);
     expect(chip('m-1').title).toContain('the only entry with this form');
-    expect(acceptButton().disabled).toBe(false);
     editor.destroy();
     host.remove();
     mount({ fail: true, linkRows });
@@ -183,7 +167,6 @@ describe('a gray link suggestion', () => {
     mount({ readOnly: true });
     await settle(4);
     expect(gray()).toEqual([]);
-    expect(acceptButton().disabled).toBe(true);
   });
 
   it('Enter writes the link stamped as an adopted guess, and focus moves on', async () => {
@@ -312,66 +295,5 @@ describe('a gray link suggestion', () => {
     expect(active.textContent).toContain('walk');
     expect(active.textContent).not.toContain('run');
     expect(active.textContent).not.toContain('no entry');
-  });
-});
-
-describe('Accept suggestions', () => {
-  it('writes every suggestion as an unconfirmed machine link naming the rule', async () => {
-    const { doc, client } = mount();
-    await settle(4);
-    expect(acceptButton().disabled).toBe(false);
-    expect(acceptButton().textContent.trim()).toBe('Accept suggestions');
-    acceptButton().click();
-    // The rule's version is a hash of its source, worked out once.
-    await vi.waitFor(() => expect(links(doc)).toEqual([['m-1', 'i-kai']]));
-    await settle(4);
-    expect(linkOf(doc, 'm-1').metadata).toMatchObject({
-      prov: 'inferred',
-      provSource: AUTO_LINK_SOURCE,
-    });
-    expect(linkOf(doc, 'm-1').metadata.provConfirmed).toBeUndefined();
-    const ops = client.calls.filter((c) => c.kind === 'beginOperation').map((c) => c.args);
-    expect(ops).toContainEqual([
-      'Accept suggestions',
-      expect.objectContaining({ kind: 'service-run', ref: 'builtin:precedent' }),
-    ]);
-    expect(notifySuccess).toHaveBeenCalledWith(
-      'Linked 1 word or morpheme, unconfirmed.',
-      'Suggestions written',
-    );
-    // Nothing left to accept.
-    expect(acceptButton().disabled).toBe(true);
-  });
-
-  it('works out what to write when it writes, not before the rule’s version is read', async () => {
-    const { doc, client } = mount();
-    await settle(4);
-    expect(gray()).toEqual(['m-1']);
-    acceptButton().click();
-    // kai is split before the version hash lands: m-1 is gone, its pieces
-    // are no form with an entry, and the word, now of two morphemes, is
-    // suggested kai itself.
-    doc.splitMorpheme('m-1', 'k', 'ai');
-    await settle(10);
-    const sent = client.calls
-      .filter((c) => c.kind === 'vocabLinks.bulkCreate')
-      .flatMap((c) => c.args[0]);
-    expect(sent.some((l) => JSON.stringify(l.tokens ?? []).includes('"m-1"'))).toBe(false);
-    expect(links(doc)).toEqual([['w-1', 'i-kai']]);
-  });
-
-  it('is not there for a person who cannot run Auto-analyze', async () => {
-    mount();
-    editor.setCanAutoAnalyze(false);
-    await settle(4);
-    expect(acceptButton()).toBe(null);
-  });
-
-  it('is disabled with nothing to accept', async () => {
-    // kai linked already, kei two entries and no counts.
-    mount({ links: [{ id: 'l-1', tokens: ['m-1'], vocabItem: { id: 'i-kai', form: 'kai' } }] });
-    await settle(4);
-    expect(gray()).toEqual([]);
-    expect(acceptButton().disabled).toBe(true);
   });
 });

@@ -1,5 +1,5 @@
 {
   "model": "builtin:lemma-from-form",
   "sources": ["plaid-ud/src/domain/newUdWord.js"],
-  "hash": "0760f88a"
+  "hash": "b0fd3eea"
 }

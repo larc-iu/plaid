@@ -209,7 +209,6 @@ const PROJECT = {
 // A write refused on the person's document (nothing there to confirm).
 const REFUSED = 'refused';
 
-const MACHINE_PROPOSALS = [{ tokenId: 'm-2', vocabItemId: 'i-2' }];
 // An analysis to copy onto a word (extractAnalysis's shape): a person's,
 // since a precedent that is all machine work is never copied.
 const ANALYSIS = {
@@ -516,17 +515,6 @@ const TABLE = {
   takeRecordingRefusal: { exempt: 'a read: a refusal the recording check kept' },
 
   // analysisCopy.js
-  acceptSuggestions: {
-    run: (d) =>
-      d.acceptSuggestions({
-        analyses: [{ wordTokenId: 'w-5', form: 'ran', analysis: analysisOf(d, 'w-2') }],
-        links: MACHINE_PROPOSALS,
-        analysisRule: { source: SOURCE, ref: 'builtin:analysis-copy' },
-        linkRule: { source: SOURCE, ref: 'builtin:precedent' },
-      }),
-    contributor: MACH,
-    verifier: MACH,
-  },
   adoptWordAnalysis: {
     run: (d) => d.adoptWordAnalysis('w-5', analysisOf(d, 'w-2'), d.adoptStamp(SOURCE)),
     contributor: C,

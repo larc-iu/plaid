@@ -94,7 +94,7 @@ test('C3 first save creates the sentence partition; C4-01 the built-in tokenizer
   await expect(page.locator('[title=",: not part of any word"]')).toHaveCount(1);
 });
 
-test('B15-01/02/03: the Auto-analyze dialog cancels cleanly, and Accept suggestions links', async ({
+test('B15-01/02/03: the Auto-analyze dialog cancels cleanly, and the suggested links are accepted one by one', async ({
   page,
 }) => {
   await openTab(page, 'analyze');
@@ -122,26 +122,14 @@ test('B15-01/02/03: the Auto-analyze dialog cancels cleanly, and Accept suggesti
   // Each of the three forms has its one entry: suggested in gray, and
   // nothing written for them yet.
   await expect(page.locator('button.igt-vocab__hint--guess')).toHaveCount(3, { timeout: 15_000 });
-  const seenToasts = new Set();
-  const poll = setInterval(async () => {
-    try {
-      for (const t of await page.locator('[data-sonner-toast]').allInnerTexts())
-        seenToasts.add(t.replace(/\s+/g, ' '));
-    } catch {
-      /* page gone */
-    }
-  }, 100);
-  await page.getByRole('button', { name: 'Accept suggestions' }).click();
-  await expect(page.locator('button.igt-vocab__hint--machine')).toHaveCount(3, { timeout: 15_000 });
-  await expect(page.locator('button.igt-vocab__hint--guess')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Accept suggestions' })).toBeDisabled();
-  await page.waitForTimeout(300);
-  clearInterval(poll);
-  const toasts = [...seenToasts];
-  expect(
-    toasts.some((t) => /Suggestions written/.test(t) && /Linked 3 /.test(t)),
-    JSON.stringify(toasts),
-  ).toBe(true);
+  await expect(page.getByRole('button', { name: 'Accept suggestions' })).toHaveCount(0);
+  // Enter on one links it and goes on to the next.
+  await page.locator('button.igt-vocab__hint--guess').first().focus();
+  for (const left of [2, 1, 0]) {
+    await page.keyboard.press('Enter');
+    await expect(page.locator('button.igt-vocab__hint--guess')).toHaveCount(left);
+  }
+  await expect(page.locator('button.igt-vocab__hint--machine')).toHaveCount(0);
 });
 
 test('C5-09: Copy as IGT puts the interlinear text on the clipboard', async ({ page, context }) => {

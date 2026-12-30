@@ -6,17 +6,6 @@ import {
   virtualMorphemeWordId,
 } from './virtualMorpheme.js';
 
-// Accept suggestions with link suggestions alone (mutations/analysisCopy.js):
-// the number of links written, or false.
-const acceptLinks = async (doc, links, source = 'rule:test', { detail, ref } = {}) => {
-  const res = await doc.acceptSuggestions({
-    links,
-    linkRule: { source, detail, ref: ref ?? 'builtin:precedent' },
-    analysisRule: { source: 'rule:analysis-test', ref: 'builtin:analysis-copy' },
-  });
-  return res && res.links;
-};
-
 // A word nobody has analyzed shows a morpheme that is not stored anywhere, and
 // the first write to it makes it real. These cover both halves: what derive
 // hands the editor, and what each mutation does when handed a virtual id.
@@ -237,189 +226,76 @@ describe('a gesture with nothing to act on', () => {
   });
 });
 
-// Auto-link can name an unanalyzed word's morpheme. That morpheme is made in
-// the same batch as the link to it, so a refused link leaves no bare morpheme
-// behind (REV-F-IGT O3).
-describe('Accept suggestions’ links over unanalyzed words', () => {
-  const vocabularies = () => ({
-    v1: { id: 'v1', items: [{ id: 'i-1', form: 'the' }], vocabLinks: [] },
-  });
-  const linkDoc = (client) =>
+// A word's accept writes the links it is suggested (confirmWordAnalysis's
+// `links`). An unanalyzed word's morpheme is made in the same batch as the
+// link to it, so a refused link leaves no bare morpheme behind (REV-F-IGT O3).
+describe('the suggested links a word’s accept writes', () => {
+  const linkDoc = (client, morphemes = []) =>
     makeIgtDoc({
-      raw: buildRawDoc({ morphemes: [] }),
+      raw: buildRawDoc({ morphemes }),
       project: { id: 'proj-1', vocabs: [], config: {} },
-      vocabularies: vocabularies(),
+      vocabularies: { v1: { id: 'v1', items: [{ id: 'i-1', form: 'the' }], vocabLinks: [] } },
       client,
     });
-  const kindsOf = (client) =>
-    client.calls.map((c) => c.kind).filter((k) => !/Operation|operationGroups/.test(k));
+  const accept = (doc, ...targetIds) =>
+    doc.confirmWordAnalysis('w-1', [], {
+      links: targetIds.map((targetId) => ({
+        targetId,
+        vocabItemId: 'i-1',
+        metadata: doc.adoptStamp('rule:test'),
+      })),
+    });
 
-  // "Accept suggestions" plans a whole document at once, before anything
-  // shows: a scan of the morphemes per token froze a 20,000-word document
-  // for seconds (REV-GRAY). One look per entry type, none per token.
-  it('plans many links without a scan of the morphemes per token', async () => {
+  it('makes the morpheme and its link in one batch, the link naming it by ref', async () => {
     const client = makeFakeClient();
     const doc = linkDoc(client);
-    const scans = vi.spyOn(doc, '_currentMorphemeId');
-    expect(
-      await acceptLinks(
-        doc,
-        [
-          { tokenId: 'virtual:w-1', vocabItemId: 'i-1' },
-          { tokenId: 'virtual:w-2', vocabItemId: 'i-1' },
-        ],
-        'rule:test',
-      ),
-    ).toBe(2);
-    expect(scans).not.toHaveBeenCalled();
+    expect(await accept(doc, 'virtual:w-1')).toBe(true);
+    expect(callsOf(client, 'batch.submit')).toHaveLength(1);
+    expect(callsOf(client, 'tokens.create')).toHaveLength(1);
+    const links = callsOf(client, 'vocabLinks.bulkCreate')[0].args[0];
+    expect(links.map((l) => l.tokens)).toEqual([[{ $ref: 0 }]]);
+    expect(morphOf(doc).vocabItem).toMatchObject({ id: 'i-1', prov: 'verified' });
+  });
 
-    // Stored morphemes with a type of their own: one look for the entry's
-    // type, and both lose theirs in one bulk update.
-    const typed = makeIgtDoc({
-      raw: buildRawDoc({
-        morphemes: [
-          {
-            id: 'm-1',
-            text: 'text-1',
-            begin: 0,
-            end: 3,
-            precedence: 1,
-            metadata: { morphType: 'root' },
-          },
-          {
-            id: 'm-2',
-            text: 'text-1',
-            begin: 4,
-            end: 7,
-            precedence: 1,
-            metadata: { morphType: 'root' },
-          },
-        ],
-      }),
-      project: { id: 'proj-1', vocabs: [], config: {} },
-      vocabularies: vocabularies(),
-      client: makeFakeClient(),
-    });
-    const looks = vi.spyOn(typed, '_typedMorphemes');
-    expect(
-      await acceptLinks(
-        typed,
-        [
-          { tokenId: 'm-1', vocabItemId: 'i-1' },
-          { tokenId: 'm-2', vocabItemId: 'i-1' },
-        ],
-        'rule:test',
-      ),
-    ).toBe(2);
+  it('links a token named twice once, and one already linked not at all', async () => {
+    const client = makeFakeClient();
+    const doc = linkDoc(client);
+    await accept(doc, 'virtual:w-1', 'virtual:w-1');
+    expect(callsOf(client, 'tokens.create')).toHaveLength(1);
+    expect(callsOf(client, 'vocabLinks.bulkCreate')[0].args[0]).toHaveLength(1);
+    client.calls.length = 0;
+    await accept(doc, morphOf(doc).id);
+    expect(callsOf(client, 'vocabLinks.bulkCreate')).toHaveLength(0);
+  });
+
+  it('takes the stored types off the morphemes it links in one look and one update', async () => {
+    const client = makeFakeClient();
+    const typed = ['m-1', 'm-2'].map((id, i) => ({
+      id,
+      text: 'text-1',
+      begin: 0,
+      end: 3,
+      precedence: i + 1,
+      metadata: { morphType: 'root' },
+    }));
+    const doc = linkDoc(client, typed);
+    const looks = vi.spyOn(doc, '_typedMorphemes');
+    expect(await accept(doc, 'm-1', 'm-2')).toBe(true);
     expect(looks).toHaveBeenCalledTimes(1);
-    const update = callsOf(typed.client, 'tokens.bulkUpdate')[0].args[0];
+    const update = callsOf(client, 'tokens.bulkUpdate')[0].args[0];
     expect(update.map((u) => u.id).sort()).toEqual(['m-1', 'm-2']);
   });
 
-  it('makes the morphemes and their links in one batch, the links naming them by ref', async () => {
-    const client = makeFakeClient();
-    const doc = linkDoc(client);
-    const n = await acceptLinks(
-      doc,
-      [
-        { tokenId: 'virtual:w-1', vocabItemId: 'i-1' },
-        { tokenId: 'virtual:w-2', vocabItemId: 'i-1' },
-      ],
-      'rule:test',
-    );
-    expect(n).toBe(2);
-    expect(kindsOf(client).slice(0, 3)).toEqual([
-      'tokens.bulkCreate',
-      'vocabLinks.bulkCreate',
-      'batch.submit',
-    ]);
-    const bulk = callsOf(client, 'tokens.bulkCreate')[0].args[0];
-    expect(bulk).toMatchObject([
-      { begin: 0, end: 3, precedence: 1 },
-      { begin: 4, end: 7, precedence: 1 },
-    ]);
-    const links = callsOf(client, 'vocabLinks.bulkCreate')[0].args[0];
-    expect(links.map((l) => l.tokens[0])).toEqual([
-      { $ref: 0, index: 0 },
-      { $ref: 0, index: 1 },
-    ]);
-  });
-
-  it('makes one morpheme and one link for a word named twice, not two', async () => {
-    const client = makeFakeClient();
-    const doc = linkDoc(client);
-    expect(
-      await acceptLinks(
-        doc,
-        [
-          { tokenId: 'virtual:w-1', vocabItemId: 'i-1' },
-          { tokenId: 'virtual:w-1', vocabItemId: 'i-1' },
-        ],
-        'rule:test',
-      ),
-    ).toBe(1);
-    expect(callsOf(client, 'tokens.bulkCreate')).toHaveLength(0);
-    expect(callsOf(client, 'tokens.create')).toHaveLength(1);
-    expect(callsOf(client, 'vocabLinks.bulkCreate')[0].args[0]).toHaveLength(1);
-  });
-
-  it('shows the links before the server answers, and leaves a linked token as it is', async () => {
-    const client = makeFakeClient();
-    let release;
-    const batched = client.batched.bind(client);
-    client.batched = async (fn) => {
-      await new Promise((r) => (release = r));
-      return batched(fn);
-    };
-    const doc = linkDoc(client);
-    const pending = acceptLinks(
-      doc,
-      [
-        { tokenId: 'virtual:w-1', vocabItemId: 'i-1' },
-        { tokenId: 'virtual:w-2', vocabItemId: 'i-1' },
-      ],
-      'rule:test',
-    );
-    await Promise.resolve();
-    const words = doc.sentences[0].tokens;
-    expect(words.slice(0, 2).map((w) => w.morphemes[0].vocabItem?.id)).toEqual(['i-1', 'i-1']);
-    expect(words[0].morphemes[0].vocabItem.prov).toBe('machine');
-    while (!release) await new Promise((r) => setTimeout(r, 0));
-    release();
-    expect(await pending).toBe(2);
-    // A second write over the same tokens: linked already, nothing to do.
-    expect(
-      await acceptLinks(doc, [{ tokenId: words[0].morphemes[0].id, vocabItemId: 'i-1' }], 'r'),
-    ).toBe(0);
-  });
-
-  it('drops a proposal whose word is gone rather than writing against it', async () => {
-    const client = makeFakeClient();
-    const doc = linkDoc(client);
-    expect(
-      await acceptLinks(doc, [{ tokenId: 'virtual:w-gone', vocabItemId: 'i-1' }], 'rule:test'),
-    ).toBe(0);
-    expect(callsOf(client, 'tokens.bulkCreate')).toHaveLength(0);
-    expect(callsOf(client, 'tokens.create')).toHaveLength(0);
-    expect(callsOf(client, 'vocabLinks.bulkCreate')).toHaveLength(0);
-    // Nothing left to write opens no operation in the audit log.
-    expect(callsOf(client, 'beginOperation')).toHaveLength(0);
-  });
-
-  it('makes no morpheme on its own when the links are refused', async () => {
+  it('makes no morpheme on its own when the link is refused', async () => {
     const client = makeFakeClient();
     const made = [];
     const create = client.tokens.create;
     client.tokens.create = (...args) => (made.push(args), create(...args));
-    client.tokens.bulkCreate = (...args) => (made.push(args), { ids: [] });
     client.batched = async () => {
       throw Object.assign(new Error('Conflict'), { status: 409 });
     };
     client.documents.get = async () => buildRawDoc({ morphemes: [] });
-    const doc = linkDoc(client);
-    expect(
-      await acceptLinks(doc, [{ tokenId: 'virtual:w-1', vocabItemId: 'i-1' }], 'rule:test'),
-    ).toBe(false);
+    expect(await accept(linkDoc(client), 'virtual:w-1')).toBe(false);
     expect(made).toEqual([]);
   });
 });

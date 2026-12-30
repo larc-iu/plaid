@@ -1,7 +1,7 @@
 // Link suggestions: the lexicon entry an unlinked word or morpheme would be
 // linked to, drawn in the Analyze grid as a gray chip and written only when a
-// person accepts it (one chip, a word's Ctrl/Cmd+Enter, or the toolbar's
-// "Accept suggestions"). Nothing here is stored or read by an export: the
+// person accepts it (one chip, or a word's Ctrl/Cmd+Enter). Nothing here is
+// stored or read by an export: the
 // grid works it out for what it draws.
 //
 // The rule (owner, 2026-12-13), first answer wins:
@@ -187,19 +187,5 @@ export function linkSuggestionsForWord(
     if (ms.length === 1 && (ms[0].vocabItem || out.has(ms[0].id))) return out;
   } else if (shownWordLink(word, false).vocabItem) return out;
   add(word, trimIgnoredEdges(word.content ?? '', ignoredCfg), KINDS.WORD);
-  return out;
-}
-
-/**
- * Every suggestion in `sentences`, in reading order, as `{ tokenId,
- * vocabItemId, form, kind, count }`: what "Accept suggestions" writes.
- */
-export function linkSuggestions(sentences, ctx) {
-  const out = [];
-  for (const s of sentences || []) {
-    for (const w of s.tokens || []) {
-      for (const [tokenId, sg] of linkSuggestionsForWord(w, ctx)) out.push({ tokenId, ...sg });
-    }
-  }
   return out;
 }

@@ -1,10 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import {
-  buildItemIndex,
-  linkSuggestions,
-  linkSuggestionsForWord,
-  suggestEntry,
-} from './autoLink.js';
+import { buildItemIndex, linkSuggestionsForWord, suggestEntry } from './autoLink.js';
 import { addPrecedent, createTally, foldLinkRows, KINDS, SLOT_LINK } from './precedent.js';
 
 const res = (rows) => ({ results: rows });
@@ -40,12 +35,17 @@ const suggest = ({
   ignoredCfg = null,
   morphemes = true,
 }) =>
-  linkSuggestions(sentences, {
-    tally: precedent,
-    items: buildItemIndex(vocabularies),
-    ignoredCfg,
-    morphemes,
-  }).map((p) => [p.tokenId, p.vocabItemId]);
+  sentences
+    .flatMap((s) => s.tokens)
+    .flatMap((w) => [
+      ...linkSuggestionsForWord(w, {
+        tally: precedent,
+        items: buildItemIndex(vocabularies),
+        ignoredCfg,
+        morphemes,
+      }),
+    ])
+    .map(([tokenId, s]) => [tokenId, s.vocabItemId]);
 
 describe('the rule: most linked with no tie, else the only entry, else nothing', () => {
   it('follows precedent, an only entry and the lowercased form, and skips what is linked', () => {

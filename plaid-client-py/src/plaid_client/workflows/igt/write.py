@@ -237,7 +237,7 @@ def analysis_result(document_id, sentences, sentences_sent, skipped, *, written=
     many held a word the run could write. ``skipped`` counts words left
     alone: ``protected`` (a person's analysis, or a whole form a person gave
     that the model split or respelled, Overwrite off), ``precedent``
-    (a word the requester's own copy step wrote) and ``unaligned`` (the
+    (an unconfirmed copy of a person's analysis) and ``unaligned`` (the
     model gave the word no analysis). ``failed`` names each sentence the run
     could not analyze as ``{'sentence_id', 'reason'}``, and ``not_asked`` the
     ids of the sentences never sent because the model stopped answering.

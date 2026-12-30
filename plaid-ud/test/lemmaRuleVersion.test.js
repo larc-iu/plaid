@@ -1,6 +1,6 @@
 // The lemma a new UD word starts with is a machine write, and every machine
 // write names what made it and the version of that code in provDetail
-// (provenance convention, R4-2-1), as igt's built-in rules do.
+// (provenance convention, R4-2-1).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

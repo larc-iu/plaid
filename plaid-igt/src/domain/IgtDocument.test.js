@@ -6,17 +6,6 @@ import { clearSentencesFits, TOO_MANY_SENTENCES } from './mutations/sentences.js
 import { extractAnalysis, analysisSignature } from './analysisMemory.js';
 import discardCases from '../../../plaid-agent/tests/discard_analysis_cases.json';
 
-// Accept suggestions with link suggestions alone (mutations/analysisCopy.js):
-// the number of links written, or false.
-const acceptLinks = async (doc, links, source = 'rule:test', { detail, ref } = {}) => {
-  const res = await doc.acceptSuggestions({
-    links,
-    linkRule: { source, detail, ref: ref ?? 'builtin:precedent' },
-    analysisRule: { source: 'rule:analysis-test', ref: 'builtin:analysis-copy' },
-  });
-  return res && res.links;
-};
-
 // Build a doc wired to a fake client. `raw`/`project`/`vocabularies` overridable.
 function makeDoc({ raw, project, vocabularies, client } = {}) {
   raw = raw ?? buildRawDoc();
@@ -1745,13 +1734,14 @@ describe('vocab links (read path must reflect optimistic write)', () => {
     }
   });
 
-  it('Accept suggestions takes a stored type off the morphemes it links', async () => {
+  it('a word’s accept takes a stored type off the morphemes it links', async () => {
     const doc = makeDoc({
       raw: typedMorpheme(),
       project: { id: 'proj-1', vocabs: [{ id: 'v1' }], config: { plaid: {} } },
       vocabularies: typedVocab(),
     });
-    expect(await acceptLinks(doc, [{ tokenId: 'm-1', vocabItemId: 'vi-1' }], 'auto')).toBe(1);
+    const links = [{ targetId: 'm-1', vocabItemId: 'vi-1' }];
+    expect(await doc.confirmWordAnalysis('w-1', [], { links })).toBe(true);
     expect(untypeWrites(doc)).toHaveLength(1);
   });
 
@@ -3043,50 +3033,14 @@ describe('an entry may be linked from words and morphemes alike', () => {
     expect(kinds(doc.client)).toContain('vocabLinks.create');
   });
 
-  it('Accept suggestions writes both kinds of link suggestion for one item', async () => {
+  it('a word’s accept links the word and its morpheme to one item', async () => {
     const doc = makeDoc({
       vocabularies: { v1: { id: 'v1', items: [{ id: 'i-1', form: 'foo' }], vocabLinks: [] } },
     });
-    const n = await acceptLinks(
-      doc,
-      [
-        { tokenId: 'm-1', vocabItemId: 'i-1' },
-        { tokenId: 'w-1', vocabItemId: 'i-1' },
-      ],
-      'rule:test',
-    );
-    expect(n).toBe(2);
+    const links = ['m-1', 'w-1'].map((targetId) => ({ targetId, vocabItemId: 'i-1' }));
+    expect(await doc.confirmWordAnalysis('w-1', [], { links })).toBe(true);
     const bulk = doc.client.calls.find((c) => c.kind === 'vocabLinks.bulkCreate');
     expect(bulk.args[0].map((l) => l.tokens[0])).toEqual(['m-1', 'w-1']);
-  });
-});
-
-// A study reads the audit log and the provenance: what a built-in rule links
-// is a service run naming the rule, and each link names the rule and its
-// version.
-describe('links by a built-in rule', () => {
-  const detail = { model: 'builtin:precedent', version: '0.0.0+0123abcd' };
-  const tags = { kind: 'service-run', ref: 'builtin:precedent' };
-
-  it('Accept suggestions stamps the link rule and its version, under a service run naming it', async () => {
-    const doc = makeDoc({
-      vocabularies: { v1: { id: 'v1', items: [{ id: 'i-1', form: 'foo' }], vocabLinks: [] } },
-    });
-    const n = await acceptLinks(doc, [{ tokenId: 'w-1', vocabItemId: 'i-1' }], 'rule:test', {
-      detail,
-      ...tags,
-    });
-    expect(n).toBe(1);
-    expect(doc.client.calls[0]).toEqual({
-      kind: 'beginOperation',
-      args: ['Accept suggestions', tags],
-    });
-    const bulk = doc.client.calls.find((c) => c.kind === 'vocabLinks.bulkCreate');
-    expect(bulk.args[0][0].metadata).toEqual({
-      prov: 'inferred',
-      provSource: 'rule:test',
-      provDetail: detail,
-    });
   });
 });
 

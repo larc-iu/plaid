@@ -8,7 +8,6 @@ import {
   buildAnalysisTable,
   resolveAnalysisForForm,
   filterAnalysis,
-  computeAnalysisCopyProposals,
   matchSpellings,
   suggestedAnalysis,
   analysisFor,
@@ -306,8 +305,8 @@ describe('filterAnalysis', () => {
   });
 });
 
-describe('computeAnalysisCopyProposals', () => {
-  it('proposes only for unanalyzed words with an uncontested analysis', () => {
+describe('suggestedAnalysis', () => {
+  it('is there only for unanalyzed words with an uncontested analysis', () => {
     const source = word({
       id: 'w-src',
       content: 'perros',
@@ -317,15 +316,15 @@ describe('computeAnalysisCopyProposals', () => {
       ],
     });
     const table = buildAnalysisTable(tallyAnalyses(new Map(), sentences(source)));
-    const targets = sentences(
+    const targets = [
       word({ id: 'w1', content: 'perros' }), // eligible
       word({ id: 'w2', content: 'Perros' }), // casefold eligible
       word({ id: 'w3', content: 'perros', vocabItem: link('x') }), // already worked on
       word({ id: 'w4', content: 'gatos' }), // no precedent
-    );
-    const proposals = computeAnalysisCopyProposals({ sentences: targets, table });
-    expect(proposals.map((p) => p.wordTokenId)).toEqual(['w1', 'w2']);
-    expect(proposals[0].analysis.morphemes).toHaveLength(2);
+    ];
+    const suggested = targets.filter((w) => suggestedAnalysis(w, table));
+    expect(suggested.map((w) => w.id)).toEqual(['w1', 'w2']);
+    expect(suggestedAnalysis(targets[0], table).morphemes).toHaveLength(2);
   });
 });
 

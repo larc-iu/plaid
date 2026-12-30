@@ -6,9 +6,8 @@
 // reads, and the resolution order a spot starts from.
 
 export const BUILTIN_TOKENIZE_RULE_BASED = 'rule-based-punctuation';
-export const BUILTIN_LINK_PRECEDENT = 'precedent';
 export const BUILTIN_DETECT_SPEECH_SILERO = 'silero';
-// Not chosen in a spot: the suggested analyses' rule (analysisMemory.js),
-// named for the audit log and the provenance its accepted suggestions stamp
-// (builtinVersion.js).
-export const BUILTIN_ANALYSIS_COPY = 'analysis-copy';
+
+// The operation a built-in's writes are, for the audit log: a service run
+// naming it.
+export const builtinRun = (name) => ({ kind: 'service-run', ref: `builtin:${name}` });

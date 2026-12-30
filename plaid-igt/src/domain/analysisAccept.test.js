@@ -2,8 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { buildRawDoc, makeFakeClient, makeIgtDoc } from './test-helpers.js';
 import { ANALYSIS_COPY_SOURCE } from './analysisMemory.js';
 
-// Writing an accepted analysis suggestion: one word (adoptWordAnalysis) and
-// the toolbar's "Accept suggestions" (acceptSuggestions).
+// Writing an accepted analysis suggestion onto its word (adoptWordAnalysis).
 
 const VOCABS = () => ({
   v1: {
@@ -64,56 +63,6 @@ describe('adoptWordAnalysis', () => {
     client.calls.length = 0;
     expect(await doc.adoptWordAnalysis('w-1', DOGS, {})).toBe(true);
     expect(callsOf(client, 'batch.submit')).toHaveLength(0);
-  });
-});
-
-describe('acceptSuggestions', () => {
-  const rules = {
-    analysisRule: {
-      source: ANALYSIS_COPY_SOURCE,
-      detail: { model: 'builtin:analysis-copy', version: 'v' },
-      ref: 'builtin:analysis-copy',
-    },
-    linkRule: {
-      source: 'rule:precedent-or-unique',
-      detail: { model: 'builtin:precedent', version: 'v' },
-      ref: 'builtin:precedent',
-    },
-  };
-
-  it('writes analyses then links as unconfirmed machine work, in one operation', async () => {
-    const { doc, client } = mount();
-    const res = await doc.acceptSuggestions({
-      analyses: [{ wordTokenId: 'w-1', analysis: DOGS }],
-      links: [{ tokenId: 'virtual:w-2', vocabItemId: 'i-cat' }],
-      ...rules,
-    });
-    expect(res).toEqual({ analyses: 1, links: 1 });
-    expect(ops(client)).toEqual([
-      ['Accept suggestions', { kind: 'service-run', ref: 'builtin:analysis-copy' }],
-    ]);
-    const links = callsOf(client, 'vocabLinks.bulkCreate').flatMap((c) => c.args[0]);
-    const bySource = Object.fromEntries(links.map((l) => [l.metadata.provSource, l.metadata]));
-    expect(bySource[ANALYSIS_COPY_SOURCE]).toMatchObject({ prov: 'inferred' });
-    expect(bySource[ANALYSIS_COPY_SOURCE].provConfirmed).toBeUndefined();
-    expect(bySource['rule:precedent-or-unique'].provDetail).toMatchObject({
-      model: 'builtin:precedent',
-    });
-    const w = doc.sentences[0].tokens;
-    expect(w[0].morphemes).toHaveLength(2);
-    expect(w[1].morphemes[0].vocabItem?.id).toBe('i-cat');
-  });
-
-  it('names the link rule when it writes only links, and says nothing was left', async () => {
-    const { doc, client } = mount();
-    expect(
-      await doc.acceptSuggestions({
-        links: [{ tokenId: 'virtual:w-2', vocabItemId: 'i-cat' }],
-        ...rules,
-      }),
-    ).toEqual({ analyses: 0, links: 1 });
-    expect(ops(client)[0][1]).toEqual({ kind: 'service-run', ref: 'builtin:precedent' });
-    expect(await doc.acceptSuggestions({ ...rules })).toEqual({ analyses: 0, links: 0 });
   });
 });
 
@@ -253,23 +202,6 @@ describe('a whole form a person typed', () => {
       morphType: 'stem',
       provConfirmed: true,
     });
-  });
-
-  it('gets only its empty gloss from Accept suggestions, and no split', async () => {
-    const { doc } = await typed();
-    const rule = { source: ANALYSIS_COPY_SOURCE, detail: {}, ref: 'builtin:analysis-copy' };
-    const accept = (a) =>
-      doc.acceptSuggestions({
-        analyses: [{ wordTokenId: 'w-1', analysis: a }],
-        analysisRule: rule,
-        linkRule: rule,
-      });
-    await accept(DOGS);
-    expect(morphemes(doc).map((m) => m.metadata)).toEqual([{ form: 'Dogs' }]);
-    await accept(analysis);
-    const [m] = morphemes(doc);
-    expect(m.metadata).toEqual({ form: 'Dogs' });
-    expect(m.annotations.Gloss).toMatchObject({ value: 'DOG', metadata: { prov: 'inferred' } });
   });
 });
 

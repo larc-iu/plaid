@@ -63,7 +63,7 @@ describe('analyzeNotice', () => {
   });
 });
 
-describe('words Accept suggestions analyzed', () => {
+describe('words with an unconfirmed copy of an analysis', () => {
   it('are said as left alone, apart from a person’s own', () => {
     expect(analyzeParts({ skipped: { protected: 1, precedent: 2 } }, 'Replace').parts).toEqual([
       'left 1 word with a person’s morphemes or morpheme glosses alone (“Replace” replaces them)',

@@ -1,19 +1,10 @@
 import { html } from 'lit-html';
-import { notifySuccess } from '@/utils/feedback';
 import { t } from '@ui/lib/i18n.js';
 import { isEnter } from '@ui/lib/chords.js';
 import { keys } from '@/lib/keymap.js';
-import {
-  AUTO_LINK_SOURCE,
-  buildItemIndex,
-  linkSuggestions,
-  linkSuggestionsForWord,
-} from '@/domain/autoLink';
+import { AUTO_LINK_SOURCE, buildItemIndex, linkSuggestionsForWord } from '@/domain/autoLink';
 import { linkCountsState } from '@/domain/precedentCache';
 import { SLOT_LINK } from '@/domain/precedent';
-import { builtinDetail, builtinRun } from '@/domain/builtinVersion';
-import { BUILTIN_ANALYSIS_COPY, BUILTIN_LINK_PRECEDENT } from '@/domain/serviceDefaults';
-import { ANALYSIS_COPY_SOURCE } from '@/domain/analysisMemory.js';
 import { isDrawn, numHtml } from './shared.js';
 
 const NONE = new Map();
@@ -38,10 +29,8 @@ const NONE = new Map();
 // whole, all three in `_redrawWorld` or the changed forms.
 //
 // Accepting: Enter on a chip writes that link with the adoption stamp a
-// gloss guess gets, Ctrl/Cmd+Enter in any cell of a word writes the word's
-// chips with its guesses (review.js), and "Accept suggestions" in the toolbar
-// writes every one in the document as unconfirmed machine work, as the
-// Auto-analyze link step did.
+// gloss guess gets, and Ctrl/Cmd+Enter in any cell of a word writes the
+// word's chips with its guesses (review.js).
 export const suggestions = {
   // Whether this view draws link suggestions, and from what: false for
   // none, 'whole' from the project's counts, 'cut' or 'failed' from no counts
@@ -116,44 +105,6 @@ export const suggestions = {
       ctx.byWord.set(word, out);
     }
     return out;
-  },
-
-  // Every suggestion in the document, worked out when asked for (the
-  // toolbar's button), kept while nothing it reads changed.
-  _documentLinkSuggestions() {
-    const ctx = this._linkSuggestCtx();
-    if (!ctx) return [];
-    const sentences = this.doc.sentences;
-    const analyses = this._analysisTable();
-    if (ctx.all && ctx.allOf === sentences && ctx.allAnalyses === analyses) return ctx.all;
-    ctx.allOf = sentences;
-    ctx.allAnalyses = analyses;
-    // Less the words that show an analysis suggestion, which carries their
-    // links (analysisSuggestions.js).
-    ctx.all = linkSuggestions(
-      (sentences || []).map((s) => ({
-        ...s,
-        tokens: (s.tokens || []).filter((w) => !this._analysisSuggestionOf(w)),
-      })),
-      ctx,
-    );
-    return ctx.all;
-  },
-
-  // Whether the document holds any suggestion, for the toolbar's button:
-  // stops at the first, and is kept as the list is.
-  _hasLinkSuggestions() {
-    const ctx = this._linkSuggestCtx();
-    if (!ctx) return false;
-    const sentences = this.doc.sentences;
-    const analyses = this._analysisTable();
-    if (ctx.anyOf === sentences && ctx.anyAnalyses === analyses) return ctx.any;
-    ctx.anyOf = sentences;
-    ctx.anyAnalyses = analyses;
-    ctx.any = (sentences || []).some((s) =>
-      (s.tokens || []).some((w) => this._linkSuggestionsOf(w).size > 0),
-    );
-    return ctx.any;
   },
 
   // What the chip and its tooltip say the suggestion stands on.
@@ -281,60 +232,6 @@ export const suggestions = {
         vocabItemId,
         metadata: this.doc.adoptStamp(AUTO_LINK_SOURCE, { value: vocabItemId }),
       }));
-  },
-
-  // "Accept suggestions": every analysis suggestion, then every link
-  // suggestion left, written as unconfirmed machine work in one operation
-  // (IgtDocument.acceptSuggestions).
-  async _acceptAllSuggestions() {
-    if (!this._documentAnalysisSuggestions().length && !this._documentLinkSuggestions().length)
-      return;
-    // The rules' versions hash their sources, read the first time they are
-    // asked for. The lists are worked out after that wait, from the document
-    // as it is then: a word or morpheme resegmented meanwhile is never
-    // written to.
-    const rule = async (name, source) => ({
-      source,
-      detail: await builtinDetail(name),
-      ref: builtinRun(name).ref,
-    });
-    const analysisRule = await rule(BUILTIN_ANALYSIS_COPY, ANALYSIS_COPY_SOURCE);
-    const linkRule = await rule(BUILTIN_LINK_PRECEDENT, AUTO_LINK_SOURCE);
-    const analyses = this._documentAnalysisSuggestions();
-    const links = this._documentLinkSuggestions();
-    if (!analyses.length && !links.length) return;
-    const res = await this.doc.acceptSuggestions({
-      analyses,
-      links,
-      analysisRule,
-      linkRule,
-    });
-    if (!res || (!res.analyses && !res.links)) return;
-    const morphemes = this._morphemesShown();
-    const n = res.analyses;
-    const m = res.links;
-    let said;
-    if (n && m) {
-      said = morphemes
-        ? t(
-            'Analyzed {n, plural, one {# word} other {# words}} and linked {m, plural, one {# word or morpheme} other {# words and morphemes}}, unconfirmed.',
-            { n, m },
-          )
-        : t(
-            'Analyzed {n, plural, one {# word} other {# words}} and linked {m, plural, one {# word} other {# words}}, unconfirmed.',
-            { n, m },
-          );
-    } else if (n) {
-      said = t('Analyzed {n, plural, one {# word} other {# words}}, unconfirmed.', { n });
-    } else {
-      said = morphemes
-        ? t(
-            'Linked {n, plural, one {# word or morpheme} other {# words and morphemes}}, unconfirmed.',
-            { n: m },
-          )
-        : t('Linked {n, plural, one {# word} other {# words}}, unconfirmed.', { n: m });
-    }
-    notifySuccess(said, t('Suggestions written'));
   },
 };
 

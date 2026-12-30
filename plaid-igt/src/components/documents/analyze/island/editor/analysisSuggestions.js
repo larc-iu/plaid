@@ -7,7 +7,6 @@ import { jointBetween, slotPieces } from '@/domain/wordPieces.js';
 import {
   ANALYSIS_COPY_SOURCE,
   analysisSignature,
-  computeAnalysisCopyProposals,
   suggestedAnalysis,
 } from '@/domain/analysisMemory.js';
 import {
@@ -230,35 +229,6 @@ export const analysisSuggestions = {
         this._navAcrossPage(from, this._tierOf(from), 'next');
     });
     return true;
-  },
-
-  // Whether the document holds any analysis suggestion, for the toolbar's
-  // button: stops at the first.
-  _hasAnalysisSuggestions() {
-    const ctx = this._analysisCtx();
-    if (!ctx) return false;
-    const sentences = this.doc.sentences;
-    if (ctx.anyOf === sentences) return ctx.any;
-    ctx.anyOf = sentences;
-    ctx.any = (sentences || []).some((s) =>
-      (s.tokens || []).some((w) => this._analysisSuggestionOf(w)),
-    );
-    return ctx.any;
-  },
-
-  // Every analysis suggestion in the document, for "Accept suggestions" and
-  // the model step's words to leave alone.
-  _documentAnalysisSuggestions() {
-    const ctx = this._analysisCtx();
-    if (!ctx) return [];
-    return computeAnalysisCopyProposals({
-      sentences: this.doc.sentences,
-      ignoredCfg: this._ignoredCfg,
-      table: ctx.table,
-      morphemes: ctx.morphemes,
-    })
-      .map((p) => ({ ...p, analysis: writableAnalysis(p.analysis, p.form ?? '', this.doc) }))
-      .filter((p) => p.analysis);
   },
 };
 

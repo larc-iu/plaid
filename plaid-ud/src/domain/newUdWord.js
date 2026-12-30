@@ -5,10 +5,9 @@ import RULE from './lemmaRuleVersion.json' with { type: 'json' };
 
 // The lemma a new word starts with is a copy of its form, made by a rule and
 // by no person, so a parser may replace it (provenance write contract rule 1).
-// Its provDetail names the rule and the version of the code that wrote it, as
-// igt's built-in rules do (builtinVersion.js there): `<package version>+<8
-// hex>`, the hex the start of a SHA-256 over one `sha256sum` line per file
-// lemmaRuleVersion.json lists, which is this file.
+// Its provDetail names the rule and the version of the code that wrote it:
+// `<package version>+<8 hex>`, the hex the start of a SHA-256 over one
+// `sha256sum` line per file lemmaRuleVersion.json lists, which is this file.
 // test/lemmaRuleVersion.test.js fails when this file changes and the hash
 // there is not brought up to date.
 export const LEMMA_FROM_FORM = stampInferred('rule:lemma-from-form', {

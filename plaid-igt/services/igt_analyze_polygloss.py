@@ -21,8 +21,8 @@ exposes no probabilities, so no `provProb` / `valueProbs` are written.
 Write contract (the provenance convention):
   * unanalyzed words are always written;
   * words whose analysis is entirely machine-made and unverified are REPLACED,
-    except one copied from precedent (Auto-analyze's copy step), which is
-    skipped unless the `overwrite` parameter is set;
+    except one copied from a person's analysis, which is skipped unless the
+    `overwrite` parameter is set;
   * words with any human-made or human-verified piece of morpheme analysis
     (a segmentation, or a span or link on a morpheme) are skipped unless the
     `overwrite` parameter is set. Word-scope fields such as a word gloss are

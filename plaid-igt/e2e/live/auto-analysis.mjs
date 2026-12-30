@@ -2,17 +2,14 @@
 // Auto-analyze for the grid's gray suggestions, 2026-12-13.) Precedent is
 // project-wide, so this builds its OWN throwaway project (wizard setup helper
 // + one lexicon), seeds precedent documents, reads the suggestions' sources
-// as the grid does on open and writes them as the toolbar's "Accept
-// suggestions" does. Every assertion reads a fresh IgtDocument from the
-// server. Project + lexicon are deleted at the end.
+// as the grid does on open and writes each on its word, under a machine's
+// unconfirmed stamp, so what a person does with such values is checked too.
+// Every assertion reads a fresh IgtDocument from the server. Project + lexicon are deleted at the end.
 //   cd plaid-igt && node --import ./e2e/live/aliases.mjs e2e/live/auto-analysis.mjs
 import PlaidClient, { ROLES, stampInferred, cpLength, metadataOps } from '@larc-iu/plaid-client';
 import { IgtDocument } from '../../src/domain/IgtDocument.js';
 import { openAnalysisSources, analysisTable } from '../../src/domain/analysisSuggest.js';
-import {
-  ANALYSIS_COPY_SOURCE,
-  computeAnalysisCopyProposals,
-} from '../../src/domain/analysisMemory.js';
+import { ANALYSIS_COPY_SOURCE, suggestedAnalysis } from '../../src/domain/analysisMemory.js';
 import { readIgnoredTokens } from '../../src/domain/igtConfig.js';
 import { executeProjectSetup } from '../../src/components/projects/setup/executeSetup.js';
 import { readToken } from '../fixtures.js';
@@ -150,26 +147,19 @@ try {
   );
   await addMorph(S, luna, 2, { form: 'a', ...stampInferred('rule:analysis-precedent') });
 
-  // Every analysis suggestion of the document, written as Accept
-  // suggestions writes it.
+  // Every analysis suggestion of the document, each written on its word.
   const acceptAnalyses = async (doc) => {
     await openAnalysisSources(doc);
     const ignoredCfg = readIgnoredTokens(doc.layerInfo.primaryTokenLayer?.config);
     const table = analysisTable(doc, ignoredCfg);
     if (!table) return { ok: false, copied: 0 };
-    const analyses = computeAnalysisCopyProposals({ sentences: doc.sentences, ignoredCfg, table });
-    const rule = (name, source) => ({
-      source,
-      detail: { model: `builtin:${name}`, version: 'live' },
-      ref: `builtin:${name}`,
-    });
-    const r = await doc.acceptSuggestions({
-      analyses,
-      links: [],
-      analysisRule: rule('analysis-copy', ANALYSIS_COPY_SOURCE),
-      linkRule: rule('precedent', 'rule:precedent-or-unique'),
-    });
-    return { ok: r !== false, copied: r ? r.analyses : 0 };
+    const found = words(doc)
+      .map((w) => [w.id, suggestedAnalysis(w, table, { ignoredCfg })])
+      .filter(([, analysis]) => analysis);
+    let ok = true;
+    for (const [id, analysis] of found)
+      ok = (await doc.adoptWordAnalysis(id, analysis, stampInferred(ANALYSIS_COPY_SOURCE))) && ok;
+    return { ok, copied: found.length };
   };
 
   const T3 = await mkdoc('T3', 'casa casa perro luna sol');

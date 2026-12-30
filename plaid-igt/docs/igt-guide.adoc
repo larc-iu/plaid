@@ -715,7 +715,7 @@ The grid distinguishes four states:
 
 | **Machine-made**
 | **Violet italic**
-| A value a service proposed, or an analysis or vocabulary link Auto-analyze or **Accept suggestions** made. It is in the document, and it waits for a person to accept or discard it.
+| A value, an analysis, or a vocabulary link a service proposed. It is in the document, and it waits for a person to accept or discard it.
 
 | **Contributed**
 | **Amber italic**
@@ -1170,11 +1170,10 @@ The suggestion is always the whole analysis: the morphemes, the lexicon links, a
 Several morphemes are written joined in the word's one column, such as `dog-s` over `DOG-PL`, with their links joined the same way.
 A word with a suggested analysis shows no other guess and no suggested link.
 
-There are three ways to accept:
+There are two ways to accept:
 
 * **Enter** in one of the word's gray cells, or on its gray link, writes the whole analysis, as a guess you took, and moves to the next word.
 * **Ctrl/Cmd+Enter** on the word does the same.
-* **Accept suggestions**, beside **Auto-analyze** on the toolbar, writes every suggested analysis in the document, then every suggested link left. What it writes shows in violet until a person accepts it, as any machine work does (see <<_provenance>>).
 
 Typing into a gray cell writes only what you type, and the rest of the suggestion goes.
 
@@ -1190,12 +1189,11 @@ The suggestion is the first of these:
 A tie, or several entries with that form and no links to any of them, suggests nothing.
 A whole word is never suggested an affix or clitic entry, and no single word or morpheme a multi-word expression entry.
 
-There are four ways to accept:
+There are three ways to accept:
 
 * **Enter** on the suggestion links its entry, as a guess you took, and moves to the next suggestion.
 * **Ctrl/Cmd+Enter** on a word accepts its suggested links with the rest of the word.
 * A click opens the list of entries with the suggestion first.
-* **Accept suggestions**, beside **Auto-analyze** on the toolbar, writes every suggestion in the document at once, suggested analyses first. What it writes shows in violet until a person accepts it, as any machine work does (see <<_provenance>>).
 
 TIP: Accept links as you go. An entry a form has been linked to becomes the precedent for every later occurrence of that form.
 
@@ -3591,8 +3589,6 @@ Suggested links are worked out in the browser from the project's link counts.
 In a project with more links than the server counts at once, or while the counts cannot be read, a word or morpheme is suggested a link only when the lexicon has exactly one entry of its form.
 The entries in the **Alt+↓** list are then ordered by the open document's links alone.
 A read-only view and History show no suggestions.
-
-**Accept suggestions** writes analyses only on unanalyzed words and links only on words and morphemes with no link, and what it writes names the rule and its version as its source.
 
 === Picking a sense and a gloss together
 

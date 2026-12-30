@@ -330,10 +330,9 @@ def word_state(w):
     word is 'machine' only when every vote is machine-unverified,
     'protected' as soon as one piece is human-made, contributed or
     verified. An all-machine word with any piece copied from precedent
-    (:data:`ANALYSIS_COPY_SOURCE`) is 'precedent': Auto-analyze copies
-    precedent before it asks a model, so the model only sees what precedent
-    cannot answer, and a model run leaves such a word alone unless told to
-    overwrite."""
+    (:data:`ANALYSIS_COPY_SOURCE`) is 'precedent': what it copies is a
+    person's analysis, so a model run leaves such a word alone unless told
+    to overwrite."""
     ms = w['morphs']
     votes = []
     copied = False

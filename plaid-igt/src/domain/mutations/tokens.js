@@ -75,11 +75,10 @@ import { pendingId, settledId } from '@ui/domain/pendingIds.js';
 import { notSetUp } from '@ui/domain/setupGuard.js';
 import { t, msg } from '@ui/lib/i18n.js';
 import { writeLabel } from '@ui/domain/writeLabel.js';
-import { builtinRun } from '../builtinVersion.js';
 import { isTokenIgnored, orthographyKey, readIgnoredTokens } from '../igtConfig.js';
 import { isInvisible } from '@ui/domain/igtWordBreaks.js';
 import { cpSlice, cpSlicer } from '@larc-iu/plaid-client';
-import { BUILTIN_TOKENIZE_RULE_BASED } from '../serviceDefaults.js';
+import { BUILTIN_TOKENIZE_RULE_BASED, builtinRun } from '../serviceDefaults.js';
 
 const findCoincidentMorphemeIds = (morphemeTokens, targets) => {
   if (!Array.isArray(morphemeTokens) || morphemeTokens.length === 0) return [];

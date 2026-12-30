@@ -339,25 +339,6 @@ export function filterAnalysis(analysis, { morphemes = true } = {}) {
   return contentful ? { word, morphemes: [] } : null;
 }
 
-// Every unanalyzed word in the derived sentences whose form has a winning
-// analysis, as { wordTokenId, form, analysis }: what "Accept suggestions"
-// writes and what the model step leaves alone.
-export function computeAnalysisCopyProposals({
-  sentences,
-  ignoredCfg = null,
-  table,
-  morphemes = true,
-}) {
-  const proposals = [];
-  for (const s of sentences || []) {
-    for (const t of s.tokens || []) {
-      const analysis = suggestedAnalysis(t, table, { ignoredCfg, morphemes });
-      if (analysis) proposals.push({ wordTokenId: t.id, form: t.content, analysis });
-    }
-  }
-  return proposals;
-}
-
 // The analysis suggested for one derived word, or null.
 export function suggestedAnalysis(token, table, { ignoredCfg = null, morphemes = true } = {}) {
   if (!table || !isUnanalyzedWord(token, ignoredCfg)) return null;

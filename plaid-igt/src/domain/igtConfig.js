@@ -78,9 +78,8 @@ export const unmarkVocab = async (client, vocabId) => {
   }
 };
 
-// A refusal's 403 or 404, read in place, not through plaid-ui's statusOf:
-// this module's imports are part of the built-in rules' versions
-// (builtinVersion.test.js).
+// A refusal's 403 or 404, read in place, not through plaid-ui's statusOf,
+// whose module brings the interface's strings and sign-in with it.
 const readStatus = (err) =>
   err?.status ?? Number(/\bHTTP (40[34])\b/.exec(String(err?.message))?.[1]);
 

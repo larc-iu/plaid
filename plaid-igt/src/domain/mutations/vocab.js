@@ -144,15 +144,12 @@ export const vocabMutations = {
   // that makes other changes in the same batch can use them (a word's accept,
   // confirmWordAnalysis): the plan, the patch and the send. `links` is
   // [{ tokenId, vocabItemId, metadata }], each token as _planMorphemes named
-  // it (null for one that is gone), and `creates` what that planned. A token
-  // already linked, named twice, or whose entry is gone takes none, and only
-  // the morphemes a link goes on are kept.
+  // it (null for one that is gone). A token already linked, named twice, or
+  // whose entry is gone takes none.
   //
   // Every lookup goes through indexes built once per call, never a scan of
-  // the links, entries or morphemes per token: "Accept suggestions" plans a
-  // whole document here before anything shows, and per-token scans froze a
-  // 20,000-word document for seconds.
-  _planLinks(links, creates = []) {
+  // the links, entries or morphemes per token.
+  _planLinks(links) {
     const { linked, itemOf } = vocabIndex(this._vocabularies);
     const typeOf = new Map(); // vocab id -> item id -> the type it goes by
     const byType = new Map(); // entry type -> token ids a link to it goes on
@@ -177,11 +174,10 @@ export const vocabMutations = {
       byType.get(type).push(tokenId);
     }
     const untype = [...byType].flatMap(([type, ids]) => this._typedMorphemes(ids, type));
-    return { links: planned, untype, creates: creates.filter((c) => seen.has(c.id)) };
+    return { links: planned, untype };
   },
 
   _showLinks(info, vocabs, plan) {
-    this._showMorphemes(info, plan.creates);
     this._showUntyped(info, plan.untype);
     for (const l of plan.links) {
       const tv = vocabs[l.vocabId];

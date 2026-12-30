@@ -2,9 +2,8 @@
 // Applies [{ wordTokenId, analysis }] proposals: the word's single default
 // morpheme becomes the analysis's first slot, further slots are created, and
 // vocab links + annotation spans are written for every slot, all with the
-// stamp the caller gives: unconfirmed machine work for "Accept suggestions"
-// (acceptSuggestions), an adopted guess for one word's accept
-// (adoptWordAnalysis).
+// stamp the caller gives: an adopted guess for a word's accept
+// (adoptWordAnalysis), the writer's own for a copy a person asks for.
 //
 // One batch per chunk of words: the morphemes a copy makes, the patches, and
 // the links and fields, the links and fields naming a morpheme made in the
@@ -14,8 +13,6 @@
 
 import {
   applyMetadataOps,
-  isMachine,
-  stampInferred,
   mergeMetadata,
   metadataOps,
   PROV,
@@ -114,8 +111,7 @@ const opsForWord = (p) => {
 // entry (id, layer, form), by item id (null when no loaded vocabulary has
 // it), built once, and each vocabulary's entry types (entryMorphTypesOf)
 // built when first asked.
-// A whole document's plan looks up through these, never by a scan per word
-// (Accept suggestions plans every word before anything shows).
+// A plan of many words looks up through these, never by a scan per word.
 const vocabHomes = (vocabularies) => {
   const homes = new Map();
   for (const vocab of Object.values(vocabularies || {})) {
@@ -260,73 +256,6 @@ export const analysisCopyMutations = {
       undefined,
       { kind: 'guess-adoption' },
     );
-  },
-
-  // The toolbar's "Accept suggestions": every analysis suggestion and every
-  // link suggestion in the document, written as unconfirmed machine work in
-  // one operation, the analyses as Auto-analyze's copy step wrote them, then
-  // the links. `analyses` are [{ wordTokenId, analysis }], `links` [{
-  // tokenId, vocabItemId }], each with its rule's source and provDetail. The
-  // operation is a service run naming the copy rule when it writes any
-  // analysis, else the link rule. Returns { analyses, links }, the counts
-  // written, or false on failure. Nothing left to write opens no operation.
-  async acceptSuggestions({ analyses = [], links = [], analysisRule, linkRule }) {
-    const todo = this._planAnalysisApply(analyses);
-    if (todo === false) return false;
-    const linkStamp = stampInferred(linkRule.source, { detail: linkRule.detail });
-    // A link whose entry is gone or whose token is linked by now takes none
-    // (_planLinks).
-    const wantedLinks = links;
-    if (!todo.length && !wantedLinks.length) return { analyses: 0, links: 0 };
-    const label = msg('Failed to accept suggestions');
-    if (!this._canWrite(label)) return false;
-    const plan = todo.length
-      ? this._planAnalysesApply(
-          todo,
-          stampInferred(analysisRule.source, { detail: analysisRule.detail }),
-        )
-      : { words: [] };
-    const { ids: planned, creates } = this._planMorphemes(
-      wantedLinks.map((l) => l.tokenId),
-      undefined,
-      { stamp: linkStamp },
-    );
-    const linkPlan = this._planLinks(
-      wantedLinks.map((l, i) => ({
-        tokenId: planned[i],
-        vocabItemId: l.vocabItemId,
-        metadata: linkStamp,
-      })),
-      creates,
-    );
-    if (!plan.words.length && !linkPlan.links.length) return { analyses: 0, links: 0 };
-    this._showAnalysesApply(plan);
-    if (linkPlan.links.length) {
-      this._applyRawPatch((next, info, vocabs) => this._showLinks(info, vocabs, linkPlan));
-    }
-    const ok = await this._queueWrite(
-      label,
-      async () => {
-        await this._sendAnalysesApply(plan);
-        if (!linkPlan.links.length) return;
-        const got = new Map();
-        let morphemes;
-        let readLinks;
-        const results = await this._client.batched(async (b) => {
-          morphemes = this._queueMorphemes(b, linkPlan.creates);
-          readLinks = this._queueLinks(b, linkPlan, morphemes.tokenRef);
-        });
-        morphemes.read(results, got);
-        readLinks(results, got);
-        this._settle(got);
-      },
-      undefined,
-      {
-        kind: 'service-run',
-        ref: plan.words.length ? analysisRule.ref : linkRule.ref,
-      },
-    );
-    return ok ? { analyses: plan.words.length, links: linkPlan.links.length } : false;
   },
 
   // "Analyze every ‹again› in this text like this", from the popover: one
@@ -483,31 +412,24 @@ export const analysisCopyMutations = {
 
   // A copy in three parts, so a person's "analyze every ‹x› like this" shows at
   // once: the plan (every piece under a pending id), the patch, and the send.
-  // `_applyAnalysesImpl` runs all three, for the callers already inside a
-  // send. `stamp` is the metadata merged into every created/patched piece
-  // ({} for none).
-  async _applyAnalysesImpl(todo, stamp) {
-    const plan = this._planAnalysesApply(todo, stamp);
-    this._showAnalysesApply(plan);
-    await this._sendAnalysesApply(plan);
-  },
-
+  // `stamp` is the metadata merged into every created/patched piece ({} for
+  // none).
   _planAnalysesApply(todo, stamp) {
     const info = this.layerInfo;
     const wordLayersByName = new Map((info.spanLayers?.word || []).map((l) => [l.name, l]));
     const morphLayersByName = new Map((info.spanLayers?.morpheme || []).map((l) => [l.name, l]));
 
     // Prediction extras (provenance convention): when the pieces carry a
-    // provenance stamp (machine, or a contributor's), each copied span also
+    // provenance stamp (an adopted guess, or a contributor's), each copied span also
     // records the value it was given as provDetail.value and each copied
     // morpheme its segment as provDetail.form, what a contributor's later
     // edit is measured against. A verifier's correction clears it with every
     // other provenance key. A verifier's replace (empty stamp) records
     // nothing.
     // Links need nothing: the item id is the guess.
-    const machine = !!stamp?.[PROV.key];
+    const stamped = !!stamp?.[PROV.key];
     const withDetail = (detail) =>
-      machine ? { ...stamp, [PROV.detailKey]: { ...stamp[PROV.detailKey], ...detail } } : stamp;
+      stamped ? { ...stamp, [PROV.detailKey]: { ...stamp[PROV.detailKey], ...detail } } : stamp;
     const stampValue = (value) => withDetail({ value });
     const stampForm = (form) => (form == null ? stamp : withDetail({ form }));
     const vocab = vocabHomes(this._vocabularies);
@@ -531,8 +453,8 @@ export const analysisCopyMutations = {
       );
     };
     const carries = todo.map(firstCarries);
-    // The first morpheme is the copy's, so it carries the copy's stamp (a
-    // machine copy makes a machine morpheme), never the requester's.
+    // The first morpheme is the copy's, so it carries the copy's stamp (an
+    // adopted guess makes a guess's morpheme), never the requester's.
     const { ids: firstIds, creates: firstCreates } = this._planMorphemes(
       todo.map((p, i) => (carries[i] ? p.m0.id : null)),
       undefined,
@@ -598,18 +520,15 @@ export const analysisCopyMutations = {
         const own = p.m0.metadata?.form ?? token.content;
         if (s0.form != null && s0.form !== own) patch.form = s0.form;
         // A form a person typed keeps its own provenance, which covers the
-        // type too: a machine's copy leaves the type out, since its mark would
-        // let the next machine respell the form. A person's stamps it as a
-        // type set by hand does (setMorphemeType).
+        // type too: the copy stamps it as a type set by hand does
+        // (setMorphemeType).
         const typed = !!personsForm(p.m0.metadata);
         if (!typed) {
           if (s0.gaps) Object.assign(patch, gapsWritten(s0));
           else if (pieceGapsOf(p.m0.metadata)) patch[PIECE_GAPS_KEY] = null;
         }
-        if (!typed || !isMachine(stamp)) {
-          if (s0.morphType != null) patch.morphType = s0.morphType;
-          Object.assign(patch, equalsWritten(s0));
-        }
+        if (s0.morphType != null) patch.morphType = s0.morphType;
+        Object.assign(patch, equalsWritten(s0));
         const mark = !typed
           ? stampForm(s0.form)
           : Object.keys(patch).length
@@ -756,12 +675,11 @@ export const analysisCopyMutations = {
     });
   },
 
-  // A large unanalyzed document can emit far more than one batch's worth of
-  // ops (this runs unattended from the auto-analysis pass). Words are packed
+  // A form that is common in a large document can emit far more than one
+  // batch's worth of ops. Words are packed
   // into chunks under the server cap; each chunk runs its own writes
   // atomically. Partial progress across chunks is fine: a copied word is no
-  // longer unanalyzed, so it won't be silently re-targeted, and it keeps a
-  // too-big copy from failing forever and re-triggering the pass on reload.
+  // longer unanalyzed, so asking again takes up only the rest.
   async _sendAnalysesApply({ words }) {
     const ids = new Map();
     const chunks = [];

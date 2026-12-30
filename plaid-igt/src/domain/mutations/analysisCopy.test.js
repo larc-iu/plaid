@@ -1,16 +1,10 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { buildRawDoc, makeFakeClient, resetIds, makeIgtDoc } from '../test-helpers.js';
 
-// What "Accept suggestions" writes for analyses alone (acceptSuggestions), as
-// Auto-analyze's copy step wrote them. The count of words written, or false.
-const applyAnalyses = async (doc, analyses, source, { detail } = {}) => {
-  const res = await doc.acceptSuggestions({
-    analyses,
-    analysisRule: { source, detail, ref: 'builtin:analysis-copy' },
-    linkRule: { source: 'rule:link', ref: 'builtin:precedent' },
-  });
-  return res && res.analyses;
-};
+// One word's suggested analysis accepted, stamped as an adopted guess of
+// `source`. True when written.
+const accept = (doc, wordTokenId, analysis, source = 'rule:test') =>
+  doc.adoptWordAnalysis(wordTokenId, analysis, doc.adoptStamp(source));
 
 // A document where "kat" (w-2) is analyzed as ka-t / cat-PL with a link on
 // the first morpheme, and "the" (w-1) is an untouched default word.
@@ -309,61 +303,11 @@ describe('bulkReplaceAnalyses', () => {
       .map((c) => c.args[0]);
     expect(confirmed).toEqual(expect.arrayContaining(['g-2', 'p-2']));
   });
-
-  it('Accept suggestions still stamps copies as inferred', async () => {
-    const client = clientFor({ reloadDoc: strippedRaw() });
-    const doc = docFor(strippedRaw(), client);
-    const n = await applyAnalyses(
-      doc,
-      [{ wordTokenId: 'w-2', analysis: targetAnalysis }],
-      'rule:test',
-    );
-    expect(n).toBe(1);
-    const link = client.calls.find((c) => c.kind === 'vocabLinks.bulkCreate');
-    expect(link.args[0][0].metadata).toMatchObject({
-      prov: 'inferred',
-      provSource: 'rule:test',
-    });
-    expect(client.calls[0]).toEqual({
-      kind: 'beginOperation',
-      args: ['Accept suggestions', { kind: 'service-run', ref: 'builtin:analysis-copy' }],
-    });
-  });
 });
 
-// A study reads the audit log and the provenance: a copy made by the built-in
-// rule is one service run naming it, and every piece it writes names the rule
-// and its version beside what it predicted.
-describe('a copy by a built-in rule', () => {
-  it('is one service run, and each piece names the rule and its version', async () => {
-    const client = clientFor({ reloadDoc: strippedRaw() });
-    const doc = docFor(strippedRaw(), client);
-    const detail = { model: 'builtin:analysis-copy', version: '0.0.0+0123abcd' };
-    const n = await applyAnalyses(
-      doc,
-      [{ wordTokenId: 'w-2', analysis: targetAnalysis }],
-      'rule:test',
-      { detail },
-    );
-    expect(n).toBe(1);
-    expect(client.calls[0]).toEqual({
-      kind: 'beginOperation',
-      args: ['Accept suggestions', { kind: 'service-run', ref: 'builtin:analysis-copy' }],
-    });
-    const spans = client.calls
-      .filter((c) => c.kind === 'spans.bulkCreate')
-      .flatMap((c) => c.args[0]);
-    expect(spans.length).toBeGreaterThan(0);
-    for (const s of spans) expect(s.metadata.provDetail).toEqual({ ...detail, value: s.value });
-    const link = client.calls.find((c) => c.kind === 'vocabLinks.bulkCreate').args[0][0];
-    expect(link.metadata).toMatchObject({ prov: 'inferred', provSource: 'rule:test' });
-    expect(link.metadata.provDetail).toEqual(detail);
-  });
-});
-
-// Prediction extras: a machine copy records what it wrote (provDetail.value on
-// spans, provDetail.form on morphemes) so a later consumer can tell an
-// accepted-as-is copy from a corrected one; a human replace records nothing.
+// Prediction extras: an accepted suggestion records what it wrote
+// (provDetail.value on spans, provDetail.form on morphemes) so a later consumer
+// can tell a value kept from a corrected one; a human replace records nothing.
 describe('analysis prediction extras', () => {
   const twoMorphs = {
     word: { vocabItemId: null, fields: { POS: 'N' } },
@@ -373,12 +317,10 @@ describe('analysis prediction extras', () => {
     ],
   };
 
-  it('Accept suggestions stamps provDetail.value on spans and provDetail.form on morphemes', async () => {
+  it('an accepted analysis stamps provDetail.value on spans and provDetail.form on morphemes', async () => {
     const client = clientFor({ reloadDoc: strippedRaw() });
     const doc = docFor(strippedRaw(), client);
-    expect(
-      await applyAnalyses(doc, [{ wordTokenId: 'w-2', analysis: twoMorphs }], 'rule:test'),
-    ).toBe(1);
+    expect(await accept(doc, 'w-2', twoMorphs)).toBe(true);
     const spans = client.calls
       .filter((c) => c.kind === 'spans.bulkCreate')
       .flatMap((c) => c.args[0]);
@@ -392,7 +334,11 @@ describe('analysis prediction extras', () => {
       ].sort(byValue),
     );
     for (const s of spans)
-      expect(s.metadata).toMatchObject({ prov: 'inferred', provSource: 'rule:test' });
+      expect(s.metadata).toMatchObject({
+        prov: 'inferred',
+        provSource: 'rule:test',
+        provConfirmed: true,
+      });
     const m0 = client.calls.find((c) => c.kind === 'tokens.bulkUpdate').args[0][0];
     expect(m0.metadata).toEqual(
       expect.arrayContaining([
@@ -453,9 +399,7 @@ describe('a copy onto a word with no stored morpheme', () => {
       word: { vocabItemId: null, fields: { POS: 'N' } },
       morphemes: [{ form: 'kat', morphType: null, vocabItemId: null, fields: {} }],
     };
-    expect(
-      await applyAnalyses(doc, [{ wordTokenId: 'w-2', analysis: wordOnly }], 'rule:test'),
-    ).toBe(1);
+    expect(await accept(doc, 'w-2', wordOnly)).toBe(true);
     expect(morphemeCreates(client)).toEqual([]);
     expect(client.calls.find((c) => c.kind === 'tokens.bulkUpdate')).toBeUndefined();
     const spans = client.calls
@@ -467,9 +411,7 @@ describe('a copy onto a word with no stored morpheme', () => {
   it('makes it with what the first slot carries', async () => {
     const client = clientFor({ reloadDoc: bareRaw() });
     const doc = docFor(bareRaw(), client);
-    expect(
-      await applyAnalyses(doc, [{ wordTokenId: 'w-2', analysis: targetAnalysis }], 'rule:test'),
-    ).toBe(1);
+    expect(await accept(doc, 'w-2', targetAnalysis)).toBe(true);
     const created = morphemeCreates(client);
     expect(created).toHaveLength(1);
     expect(created[0]).toMatchObject({ begin: 4, end: 7, precedence: 1 });

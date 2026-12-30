@@ -82,8 +82,8 @@ export const translateParts = (result, replace = null) => {
 };
 
 // `replace` as in translateParts. The words left alone are those a person
-// analyzed (`protected`) and those Accept suggestions copied a person's
-// analysis to (`precedent`).
+// analyzed (`protected`) and those that hold an unconfirmed copy of a
+// person's analysis (`precedent`).
 export const analyzeParts = (result, replace = null) => {
   const written = count(result?.wordsWritten);
   const kept = count(result?.skipped?.protected);

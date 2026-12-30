@@ -55,8 +55,8 @@ export const pendingMutations = {
     const info = this.layerInfo;
     const words = new Map((info.primaryTokenLayer?.tokens || []).map((t) => [t.id, t]));
     // _currentMorphemeId over an index built once, not a scan of the
-    // morphemes per id: a whole document's links are planned here at once
-    // ("Accept suggestions"). The first morpheme of a word's extent, as there.
+    // morphemes per id: linking every occurrence of a form plans them all
+    // here at once. The first morpheme of a word's extent, as there.
     let byExtent = null;
     const currentOf = (word) => {
       if (!byExtent) {
