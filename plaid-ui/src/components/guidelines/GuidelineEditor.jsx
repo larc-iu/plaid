@@ -316,6 +316,18 @@ export function GuidelineEditor({
     for (const draw of redraw) draw();
   }, [redraw, mark]);
 
+  // The browser tells of a moved caret some moments later, and the editor hears
+  // it only while it has the keyboard. A press elsewhere takes that away, so the
+  // caret is read first, or what the press puts in the text goes where it was.
+  useEffect(() => {
+    if (!editor) return undefined;
+    const readCaret = () => {
+      if (!editor.isDestroyed && editor.view.hasFocus()) editor.view.domObserver.flush();
+    };
+    document.addEventListener('pointerdown', readCaret, true);
+    return () => document.removeEventListener('pointerdown', readCaret, true);
+  }, [editor]);
+
   const pick = ({ text }) => {
     changeIn(editor)
       .insertContentAt({ from: menu.from, to: menu.to }, { type: 'text', text })

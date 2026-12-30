@@ -402,6 +402,31 @@ test('an argument shows the counts it names, and copies them', async ({ page, co
   expect(await copyAs(page, copy, 'Plain text')).toContain('3 of 7 verbs, see 7.');
 });
 
+test('a link chosen right after the caret is moved goes to the caret', async ({ page }) => {
+  const own = await createNotesCorpus(client, `Grammar notes caret ${Date.now()}`);
+  try {
+    await seedAuth(page);
+    await newNote(page, 'Links', 'Negation is a prefix.', own);
+    await addSearch(page, claimAt(page), NEGATED);
+    await count(page, 'q1').click();
+    await claimAt(page).getByRole('button', { name: 'Add argument' }).click();
+    const writing = page.locator('.guideline-editor__doc');
+    await expect(writing).toBeFocused();
+    await page.keyboard.type('Here  begins it.');
+    const link = search(page, 'q1').getByRole('button', { name: 'Link in text' }).first();
+    const at = await link.boundingBox();
+    // All at once, so that the press comes before the browser tells of the move.
+    await Promise.all([
+      ...Array.from(' begins it.', () => page.keyboard.press('ArrowLeft')),
+      page.mouse.click(at.x + at.width / 2, at.y + at.height / 2),
+    ]);
+    await page.getByRole('menuitem', { name: 'me NEG', exact: true }).click();
+    await expect(writing).toHaveText('Here me ‘NEG’ begins it.');
+  } finally {
+    await client.projects.delete(own.projectId);
+  }
+});
+
 test('an argument links to a morpheme, which opens in Analyze and says when it is deleted', async ({
   page,
   context,
