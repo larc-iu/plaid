@@ -709,7 +709,8 @@ def _example_line(ws: Workspace, e: dict) -> str:
         return f'a document that is gone ({e["document"]})'
     for sent in doc.sentences:
         for w in sent.words:
-            if w.id == e['token']:
+            # The app names the token the link is on, which can be a morpheme.
+            if w.id == e['token'] or any(m.id == e['token'] for m in w.morphemes):
                 ws.note_printed(doc, sent)
                 return f'{ws.doc_tag(doc)}{word_ref(sent, w)} {w.surface} || {sent.text}'
     return f'{ws.doc_tag(doc)}a word that is gone ({e["token"]})'

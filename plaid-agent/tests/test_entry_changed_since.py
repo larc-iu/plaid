@@ -24,6 +24,7 @@ def test_an_example_added_after_the_plan_is_not_written_over(live_client, replan
     c = live_client
     s, ws = seeded(c, base_project(), _docs(), name='entry changed since: example')
     try:
+        call_tool(ws, 'link_entry', {'document': 'Doc A', 'refs': ['s1.w1.m1'], 'entry_form': 'Ali'})
         call_tool(ws, 'senses', {'action': 'promote_example', 'entry_form': 'Ali', 'document': 'Doc A',
                                  'ref': 's1.w1'})
         # The person adds a usage example of their own to "Ali" in the lexicon screen.

@@ -33,10 +33,16 @@ ITEMS = [
 ]
 
 
-def dict_ws(items=None):
+def dict_ws(items=None, linked=None):
+    """``linked``: ``(token, entry id)``, a link on a morpheme of the text."""
     raw = project_raw()
     raw['vocabs'][0]['config'] = {'igt': {'fields': dict(FIELDS)}}
-    c = FakeClient(project=raw, documents={'d1': document_raw()})
+    doc = document_raw()
+    if linked:
+        token, item_id = linked
+        doc['text_layers'][0]['token_layers'][2]['vocabs'][0]['vocab_links'].append(
+            {'id': 'l-9', 'vocab_item': {'id': item_id, 'form': 'x'}, 'tokens': [token]})
+    c = FakeClient(project=raw, documents={'d1': doc})
     c._lexicon = {'id': VOCAB, 'name': 'Lexicon',
                   'items': [dict(it, metadata=dict(it['metadata'])) for it in (items or ITEMS)]}
     return fake_ws(c)
@@ -381,10 +387,11 @@ def test_structural_tools_compose_within_one_plan():
 # ---- usage examples --------------------------------------------------------
 
 def test_promote_and_remove_an_example():
-    w = dict_ws()
+    # The example names the morpheme the link is on, never the word over it.
+    w = dict_ws(linked=('m-2', 'd-phika'))
     out = call_tool(w, 'senses', {'action': 'promote_example', 'entry_form': 'phika', 'document': 'd1', 'ref': 's1.w2'})
     assert 'Planned 1 change' in out
-    assert w.ops[-1]['metadata'] == {'examples': [{'document': 'd1', 'token': 'w-2'}]}
+    assert w.ops[-1]['metadata'] == {'examples': [{'document': 'd1', 'token': 'm-2'}]}
     assert 'usage example "Text 1" s1.w2 "gam"' in w.ops[-1]['label']
     # It shows up numbered, and that number is what removes it.
     assert '[0] "Text 1" s1.w2' in call_tool(w, 'lexicon_entry', {'entry_form': 'phika'})
@@ -393,8 +400,18 @@ def test_promote_and_remove_an_example():
     assert w.ops == []
 
 
+def test_a_word_not_linked_to_the_entry_is_no_example_of_it():
+    w = dict_ws(linked=('m-2', 'd-nyumba'))
+    out = call_tool(w, 'senses', {'action': 'promote_example', 'entry_form': 'phika', 'document': 'd1', 'ref': 's1.w2'})
+    assert 'is not linked to "phika"' in out and w.ops == []
+    # Linked by the same plan, it is.
+    call_tool(w, 'link_entry', {'document': 'd1', 'refs': ['s1.w2.m1'], 'entry_form': 'phika'})
+    call_tool(w, 'senses', {'action': 'promote_example', 'entry_form': 'phika', 'document': 'd1', 'ref': 's1.w2'})
+    assert w.ops[-1]['metadata'] == {'examples': [{'document': 'd1', 'token': 'm-2'}]}
+
+
 def test_a_duplicate_example_is_ignored_and_a_bad_index_says_the_range():
-    w = dict_ws()
+    w = dict_ws(linked=('m-2', 'd-phika'))
     call_tool(w, 'senses', {'action': 'promote_example', 'entry_form': 'phika', 'document': 'd1', 'ref': 's1.w2'})
     out = call_tool(w, 'senses', {'action': 'promote_example', 'entry_form': 'phika', 'document': 'd1', 'ref': 's1.w2'})
     assert 'already has that example' in out

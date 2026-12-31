@@ -1014,6 +1014,8 @@ class Workspace(BaseWorkspace):
         if kind == 'set_analysis':
             return [(fv.get('layer_id'), fv.get('value'))
                     for m in op.get('morphemes') or [] for fv in m.get('fields') or []]
+        if kind == 'make_examples':
+            return [(op.get('field_id'), r['translation']) for r in op.get('rows') or [] if r.get('translation')]
         if kind == 'set_doc_metadata':
             return [((DOC_FIELD, op.get('field')), op.get('value'))]
         if kind == 'create_document':
@@ -1100,6 +1102,10 @@ class Workspace(BaseWorkspace):
                                             if g.get('layer_id') == f.layer_id), '')} for x in chain]
                     out.append((f.name, f.tagset, fv.get('value'),
                                 lambda word=word, j=j: morpheme_gloss_reading(word, j)))
+        elif kind == 'make_examples':
+            f = self.project.field_by_layer(op.get('field_id'))
+            if f is not None and f.tagset:
+                out += [(f.name, f.tagset, r['translation'], None) for r in op['rows'] if r.get('translation')]
         elif kind in ('set_doc_metadata', 'create_document'):
             given = ({op.get('field'): op.get('value')} if kind == 'set_doc_metadata'
                      else (op.get('metadata') or {}))
@@ -1479,12 +1485,13 @@ class Workspace(BaseWorkspace):
     def exclusive_message(self, staging_it: bool) -> str:
         """A restore rewrites a document wholesale, so nothing else can be
         planned against the ids and offsets read before it: a restore is
-        always a plan of its own, whichever of the two is staged first."""
+        always a plan of its own, whichever of the two is staged first. So
+        is a document of examples, which changes many entries at once."""
         if staging_it:
-            return ('A restore must be a plan of its own: discard_plan first, or let the user approve the '
-                    'plan so far and ask for the restore afterwards.')
-        return ('The plan holds a restore, which must be approved on its own; discard_plan first, '
-                'or let the user approve the restore and plan this afterwards.')
+            return ('A restore, or a document of examples, must be a plan of its own: discard_plan first, or let the user '
+                    'approve the plan so far and ask for it afterwards.')
+        return ('The plan holds a restore or a document of examples, which must be approved on its own; discard_plan '
+                'first, or let the user approve it and plan this afterwards.')
 
     def planned_respells(self, text_id: str) -> List[tuple]:
         return [(op['begin'], op['end']) for op in self.ops if op.get('kind') == 'respell' and op.get('text_id') == text_id]

@@ -77,6 +77,7 @@ def _write(lex):
     call_tool(w, 'set_entry_field', {'entry_form': 'nyumba', 'field': 'variantOf', 'value': 'kwatha#1.2'})
     call_tool(w, 'senses', {'action': 'move', 'entry_form': 'kwatha#1.2', 'number': '1'})
     call_tool(w, 'senses', {'action': 'add', 'entry_form': 'kwatha', 'fields': {'gloss': 'stew'}})
+    call_tool(w, 'link_entry', {'document': 'Text 1', 'refs': ['s1.w2.m1'], 'entry_form': 'phika'})
     call_tool(w, 'senses', {'action': 'promote_example', 'entry_form': 'phika', 'document': 'Text 1', 'ref': 's1.w2'})
     run(lex, w)
     got = items_of(lex)
@@ -95,7 +96,8 @@ def test_writes_land_in_the_shape_the_app_reads(lex):
     stew = got[ids['stew']]
     assert stew['metadata']['parent'] == ids['kwatha'] and stew['metadata']['senseOrder'] == 3
     ex = got[ids['phika']]['metadata']['examples']
-    assert len(ex) == 1 and set(ex[0]) == {'document', 'token'}
+    # The token the link is on, the word's morpheme, as the app's "Use as example" stores it.
+    assert ex == [{'document': lex.ids['d1'], 'token': lex.ids['m-2']}]
 
 
 def test_deleting_an_entry_carries_its_senses_and_references(lex):

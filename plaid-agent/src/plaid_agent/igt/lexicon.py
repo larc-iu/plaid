@@ -16,7 +16,7 @@ from ..core.plan import change_of, labelled
 from ..core.tools import ToolError, next_step
 
 from .plan import NEW_ENTRY
-from .project import word_ref
+from .project import is_virtual, word_ref
 from .reads import _example_line
 from .lexview import entry_line, morph_type
 from .vocab import (PARENT_KEY, FIELD_ITEM, FIELD_TEXT, SCOPE_ENTRY, SCOPE_SENSE, SENSE_ORDER_KEY, all_examples,
@@ -494,13 +494,31 @@ def t_promote_example(ws: Workspace, document: str, ref: str, entry_form: Option
     if len(found) != 1:
         raise ToolError('Give one word reference, e.g. "s3.w2".', kind='invalid-argument')
     _, sent, word = found[0]
+    token = _linked_token(ws, word, target['id'])
+    if token is None:
+        raise ToolError(f'{word_ref(sent, word)} {qv(word.surface)} is not linked to {view.label(target["id"])}, and '
+                        'only a linked word is shown as an example. Link it first'
+                        + next_step(ws, ', and mark it once that is approved.', '.'), kind='conflict')
     before = _meta_of(ws, target)
-    after = with_example_added(before, {'document': doc.id, 'token': word.id})
+    after = with_example_added(before, {'document': doc.id, 'token': token})
     if after == before:
         return ws.planned_note(0) + f' {view.label(target["id"])} already has that example.'
     return _stage_examples(ws, vocab, view, target['id'], before, after,
                            f'usage example {ws.doc_label(doc.id, quote=True)} {word_ref(sent, word)} '
                            f'{qv(word.surface)}')
+
+
+def _linked_token(ws: Workspace, word, item_id: str) -> Optional[str]:
+    """The token of ``word`` that is linked to the entry, or that this plan
+    links to it: the word itself, one of its morphemes, or the word as a part
+    of a multi-word expression. An example names that token, as the app's "Use
+    as example" does, since the Examples panel shows one only while the very
+    token it names is linked to the entry."""
+    if any(link is not None and link.item_id == item_id for link in (word.link, *word.mwes)):
+        return word.id
+    planned = {op.get('token_id') for op in ws.ops if op.get('kind') == 'link' and op.get('item_id') == item_id}
+    return next((t.id for t in (word, *word.morphemes) if not is_virtual(t.id)
+                 and (t.id in planned or (t.link is not None and t.link.item_id == item_id))), None)
 
 
 def _stage_examples(ws: Workspace, vocab: dict, view, item_id: str, before: dict, after: dict, label: str) -> str:
@@ -566,8 +584,8 @@ taken, so "2" and "1.2" both mean second among its siblings.
 of the number they and all their senses are shown with, so it renumbers the whole group. order names every \
 one of them, in the order they should be numbered, by the number each is shown with now (or by id), e.g. \
 ["2", "1", "3"].
-- promote_example (document, ref): mark a word in a document as a usage example of the entry. ref is one \
-word reference, e.g. "s3.w2". The example is a reference, so it follows the word and is shown with its \
+- promote_example (document, ref): mark a word in a document as a usage example of the entry it is linked to. ref \
+is one word reference, e.g. "s3.w2". The example is a reference, so it follows the word and is shown with its \
 sentence.
 - remove_example (index): drop one of the entry's usage examples, by its position as lexicon_entry lists it.
 To move an entry, with everything under it, under another entry, use make_sense_of.'''

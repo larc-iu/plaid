@@ -23,6 +23,7 @@ from .bulk import (t_copy_to_orthography, t_delete_entry, t_merge_entries, t_ren
                    t_rename_entry, t_replace_in_field, t_respell_all, t_set_analysis_for_form,
                    t_set_field_for_form)
 from .lines import t_analyze_sentence
+from .examples import t_make_examples
 from .lexicon import t_create_entry, t_make_sense_of, t_senses, t_set_entry_field
 from .query import t_query, t_query_help
 from ..core.history import (add_comment_on_values as t_add_comment, comments_on_values as t_comments,
@@ -639,6 +640,21 @@ TOOLS += [_fn('grammar_note',
                'section': {'type': 'string'}}, ['action'])]
 _IMPL['grammar_note'] = t_grammar_note
 
+# Example sentences made into a document, its manual behind "help".
+TOOLS += [_fn('make_examples',
+    'PLAN: make a searchable document out of example sentences, the text examples on a lexicon\'s entries or the '
+    'rows of an attached table, in bulk: their translations, a link from a word of each to its entry, and that '
+    'word as the entry\'s usage example. For a user who wants example sentences searchable or glossed, or has a '
+    'table of them. Call with action "help" first.',
+    {'action': {'type': 'string', 'enum': ['help', 'unsettled', 'plan']},
+     'lexicon': {'type': 'string'}, 'entries': {'type': 'array', 'items': {'type': 'string'}},
+     'file': {'type': 'string'}, 'form_column': {'type': 'string'}, 'sentence_column': {'type': 'string'},
+     'translation_column': {'type': 'string'}, 'document': {'type': 'string'},
+     'translation_field': {'type': 'string'}, 'words': {'type': 'array', 'items': {'type': 'object'}},
+     'from_row': {'type': 'integer'}, 'from_number': {'type': 'integer'}},
+    ['action'])]
+_IMPL['make_examples'] = t_make_examples
+
 # The app's user guide behind one short schema: most conversations never ask
 # how the app is used (guide.py).
 TOOLS += [_fn('app_guide',
@@ -692,7 +708,7 @@ TOOLS, WRITE_TOOLS, tools_for, call_tool = toolkit.build(
     code_functions=', lexicon(), recording()', rewrite=entry_form_named_form,
     # A plan tool's actions that only read, open to a Reader (REV-SVB-R2-2).
     read_actions={'tagsets': ('check',), 'sentence_links': ('list',),
-                  'grammar_note': ('read', 'read_file')})
+                  'grammar_note': ('read', 'read_file'), 'make_examples': ('unsettled',)})
 
 #: The tools that do nothing but segment words or change a morpheme, which a
 #: project with morphemes off is not offered: every call of theirs would be
@@ -891,7 +907,7 @@ SEARCH_TOOL = next(t for t in TOOLS if t['function']['name'] == 'search')
 #: the user a search or a grammar note are the chat's business (REV-JG-13), and so is a new
 #: field, which only a person asks for (the owner's ruling of 2026-12-05).
 JOB_LEFT_OUT = ('propose_job', 'read_job', 'create_field', 'sentence_links', 'search_pattern',
-                'grammar_note')
+                'grammar_note', 'make_examples')
 #: Tools the planning context is not offered besides: it stages nothing, so
 #: reading or dropping a staged plan means nothing there (REV-JG-22).
 PLAN_LEFT_OUT = ('discard_plan', 'plan_status')

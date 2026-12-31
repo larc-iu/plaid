@@ -188,6 +188,9 @@ TABLE = {
         'action': 'unlink', 'document': 'd1', 'sentence': 's2', 'other': 's1'},
         'prepare': 'a sentence link', 'stamps': NONE},
     ('igt', 'add_comment'): {'exempt': f'{NO_ANNOTATION}: a comment'},
+    # Its document is made as it applies: its translations and links are
+    # stamped, each mode, in test_make_examples.py.
+    ('igt', 'make_examples'): {'exempt': 'needs a real server, see test_make_examples.py'},
     ('igt', 'restore_document'): {'exempt': f'{NO_ANNOTATION}: core restores the document as it was'},
     ('igt', 'keep'): {'exempt': f'{NO_ANNOTATION}: the card keeps a change as stored'},
 

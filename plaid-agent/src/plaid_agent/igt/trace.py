@@ -221,6 +221,13 @@ def _own(name: str, a: Dict[str, Any]) -> Optional[str]:
         if act == 'remove_example':
             return f'Planned dropping a usage example from {_entry(a)}'
         return f'Planned a change to the sense tree of {_entry(a)}'
+    if name == 'make_examples':
+        act = _action(a)
+        if act == 'help':
+            return 'Read how to make a document of examples'
+        if act == 'unsettled':
+            return 'Listed the example sentences with no word settled'
+        return f'Planned a document of example sentences, {q(a.get("document"))}'
     if name == 'make_sense_of':
         return f'Planned {_entry(a)} as a sense of {q(a.get("under_form") or a.get("under_id"))}'
     if name == 'merge_entries':
@@ -379,6 +386,8 @@ _PROGRESS = {
                          'promote_example': 'Marking a usage example…',
                          'remove_example': 'Dropping a usage example…'}.get(_action(a), 'Working on senses…'),
     'make_sense_of': lambda a: 'Moving an entry under another…',
+    'make_examples': lambda a: ('Reading the example sentences…' if _action(a) in ('help', 'unsettled')
+                                else 'Planning a document of examples…'),
     'check_integrity': lambda a: 'Checking data integrity…',
     'sequence_search': lambda a: 'Searching for the sequence…',
     'app_guide': lambda a: 'Reading the app guide…',
@@ -398,6 +407,7 @@ _READING = {'analyze_sentence': lambda a: META if a.get('help') else None,
             'tagsets': lambda a: {'help': META, 'check': READ}.get(_action(a)),
             'sentence_links': lambda a: {'help': META, 'list': READ}.get(_action(a)),
             'senses': lambda a: META if _action(a) == 'help' else None,
+            'make_examples': lambda a: {'help': META, 'unsettled': READ}.get(_action(a)),
             'app_guide': lambda a: META,
             'propose_job': lambda a: {'help': META, 'facts': READ}.get(_action(a), PLAN),
             'search_pattern': lambda a: META if _action(a) == 'help' else None,

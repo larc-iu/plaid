@@ -12,7 +12,7 @@ import { isFieldPlan, writeFieldPlan } from '../../../domain/fieldPlan.js';
 import { putRulesInForce } from '../settings/putRulesInForce.js';
 import { ExampleCard } from './ExampleCard.jsx';
 import { JobCard } from './JobCard.jsx';
-import { NoteChange } from './NoteChange.jsx';
+import { PlanChange } from './PlanChange.jsx';
 import { SearchCard } from './SearchCard.jsx';
 import { searchLine } from './searchLine.js';
 import { isNotePlan, writeNotePlan } from './notePlan.js';
@@ -170,8 +170,8 @@ export const IGT_ASSISTANT = {
   // A search a reply wrote for the reader to run (SearchCard.jsx).
   SearchCard,
   searchLine,
-  // A change to a grammar note, on a plan card (NoteChange.jsx).
-  ChangeDetail: NoteChange,
+  // A change to a grammar note, or a document of examples, on a plan card.
+  ChangeDetail: PlanChange,
   changePlace,
   groupOf,
   hrefFrom,

@@ -123,6 +123,7 @@ def test_a_discarded_plan_leaves_nothing_in_the_next_one():
     def stage(w):
         plan(w, 'delete_entry', entry_id='v-kwatha')
         plan(w, 'set_entry_field', entry_form='phika', field='seeAlso', value='nyumba')
+        plan(w, 'link_entry', document='Text 1', refs=['s1.w1.m1'], entry_form='phika')
         plan(w, 'senses', action='promote_example', entry_form='phika', document='Text 1', ref='s1.w1')
         return [{k: v for k, v in op.items()} for op in w.ops]
     w = lex_ws(KWATHA)
@@ -206,9 +207,9 @@ def test_two_changes_to_the_usage_examples_are_one_that_names_both(written):
     assert 'drop usage example [0]' in op['label'] and 'drop usage example [1]' in op['label'], op['label']
     assert 'superseded' not in out and lexicon_after(written(w), items)['v-phika'] == {'examples': [_ex(3)]}
     # Added and dropped again: nothing is left of it.
-    w = lex_ws(items := [item('v-phika', 'phika')])
-    plan(w, 'senses', action='promote_example', entry_form='phika', document='Text 1', ref='s1.w1')
-    assert 'Took back' in plan(w, 'senses', action='remove_example', entry_form='phika', index=0) and w.ops == []
+    w = lex_ws(items := [item('vi-ali', 'Ali')])
+    plan(w, 'senses', action='promote_example', entry_form='Ali', document='Text 1', ref='s1.w1')
+    assert 'Took back' in plan(w, 'senses', action='remove_example', entry_form='Ali', index=0) and w.ops == []
 
 
 def test_a_field_set_twice_shows_the_stored_value_and_set_back_leaves_nothing():

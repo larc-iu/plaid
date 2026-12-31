@@ -33,7 +33,7 @@ UD_ARGS = {'document': 'Viaje', 'pattern': 'mar', 'field': 'lemma', 'ref': 's1.w
 # number.
 # `query` is a Plaid query object to the query tool and a phrase to the web.
 OVERRIDES = {'igt': {'list_documents': {'pattern': 'Text'}, 'web_search': {'query': 'ergative alignment'},
-                     'senses': {'action': 'remove_example'}, 'grammar_note': {'action': 'read'},
+                     'senses': {'action': 'remove_example'}, 'make_examples': {'action': 'unsettled'}, 'grammar_note': {'action': 'read'},
                      'guidelines': {'action': 'read', 'title': 'Glossing'}},
              'ud': {'list_documents': {'pattern': 'Viaje'}, 'web_search': {'query': 'ergative alignment'},
                     'guidelines': {'action': 'read', 'title': 'Glossing'}}}

@@ -105,7 +105,7 @@ Running code:
 
 ## Tools
 
-73 tools, in the order the model receives them: 42 plan a change (`PLAN:`), 2 reach the web, the rest read the project or manage the plan.
+74 tools, in the order the model receives them: 43 plan a change (`PLAN:`), 2 reach the web, the rest read the project or manage the plan.
 
 ### project_overview
 
@@ -702,6 +702,23 @@ PLAN: a new grammar note of the user's own or changes to one, only when they ask
 - `start_line` (integer)
 - `page` (string)
 - `section` (string)
+
+### make_examples
+
+PLAN: make a searchable document out of example sentences, the text examples on a lexicon's entries or the rows of an attached table, in bulk: their translations, a link from a word of each to its entry, and that word as the entry's usage example. For a user who wants example sentences searchable or glossed, or has a table of them. Call with action "help" first.
+
+- `action` (one of `help`, `unsettled`, `plan`, required)
+- `lexicon` (string)
+- `entries` (array of string)
+- `file` (string)
+- `form_column` (string)
+- `sentence_column` (string)
+- `translation_column` (string)
+- `document` (string)
+- `translation_field` (string)
+- `words` (array of object)
+- `from_row` (integer)
+- `from_number` (integer)
 
 ### app_guide
 
