@@ -39,7 +39,7 @@ from .fields import _visible
 from .lexview import _dict_hits
 from .plan import _sentence_rows, entry_stamp
 from .project import is_virtual, load_document, shown_link_holder
-from .vocab import all_examples, descendants_of, example_with_text
+from .vocab import all_examples, descendants_of
 from .workspace import Workspace
 
 logger = logging.getLogger(__name__)
@@ -187,11 +187,13 @@ def _from_table(ws: Workspace, vocab: dict, file: str, form_column, sentence_col
             left['repeated'] += 1
             continue
         seen.add((item['id'], text))
-        # A sentence the entry already holds as text is replaced, not doubled.
-        exs = all_examples(item)
-        same = example_with_text(exs, text)
-        rows.append(_row(n, item, text, _line(r.get(translation_column)) if translation_column else '',
-                         exs.index(same) if same is not None else None))
+        translation = _line(r.get(translation_column)) if translation_column else ''
+        # A sentence the entry already holds as text is replaced, not doubled,
+        # unless its text has a translation the row does not give, which would
+        # be lost with it.
+        at = next((i for i, e in enumerate(all_examples(item)) if isinstance(e.get('text'), str)
+                   and _line(e['text']) == text and _line(e.get('translation')) in ('', translation)), None)
+        rows.append(_row(n, item, text, translation, at))
     return rows, left
 
 
@@ -327,7 +329,7 @@ def _plan(ws: Workspace, vocab: dict, rows, left: Counter, table: bool, document
     field = _field(ws, translation_field, rows)
     into = next((d for d in ws.documents() if name_fold(d.get('name') or '') == name_fold(name)), None)
     if into is not None:
-        rows = _still_missing(ws, into, rows, left)
+        rows = _still_missing(ws, into, rows, left, field)
     elif not (ws.project.word_layer_id and ws.project.tokenize_new_text):
         raise ToolError('This project does not split new text into words ("Tokenize new text" is off), so no word '
                         'could be linked. The user can turn it on in the project\'s settings.', kind='not-allowed')
@@ -400,20 +402,24 @@ def _label(op, counts: Dict[str, int], left: Counter, vocab: dict) -> str:
     return out + (f'. Left out: {_left_line(left)}' if +left else '')
 
 
-def _still_missing(ws: Workspace, into: dict, rows, left: Counter) -> List[SimpleNamespace]:
+def _still_missing(ws: Workspace, into: dict, rows, left: Counter, field) -> List[SimpleNamespace]:
     """The rows whose link or example ``into``, a document of the name asked
-    for, still lacks. It must hold every sentence, as an earlier run of the
-    same call left it: another document of that name is a name taken."""
+    for, still lacks. It must hold every sentence with its translation, as an
+    earlier run of the same call left it: another document of that name is a
+    name taken, and a translation it lacks would be lost with the text
+    example."""
     doc = ws.doc(into['id'])
     have = Counter(_line(s.text) for s in doc.sentences)
-    if Counter(r.text for r in rows) - have:
+    told = Counter((_line(s.text), _said(s, field)) for s in doc.sentences)
+    if Counter(r.text for r in rows) - have or Counter((r.text, r.translation) for r in rows if r.translation) - told:
         raise ToolError(f'A document named {plain_quote(into.get("name"))} already exists, and it does not hold '
-                        'these sentences. Pick a different name.', kind='conflict')
+                        'these sentences with these translations. Pick a different name.', kind='conflict')
     linked = [r for r in rows if r.word is not None]
-    asked = [{'text': r.text, 'item_id': r.item['id'], 'begin': r.word[0], 'word': r.text[slice(*r.word)]}
+    asked = [{'text': r.text, 'translation': r.translation, 'item_id': r.item['id'], 'begin': r.word[0],
+              'word': r.text[slice(*r.word)]}
              for r in linked]
     out = []
-    for r, found in zip(linked, _places(ws.project, doc, asked)):
+    for r, found in zip(linked, _places(ws.project, doc, asked, field)):
         if found is None:
             left['elsewhere'] += 1
         elif {'document': doc.id, 'token': found[1]} not in all_examples(r.item):
@@ -435,10 +441,17 @@ def _holder(project, w):
     return w.morphemes[0] if len(w.morphemes) == 1 else None
 
 
-def _places(project, doc, rows: List[Dict[str, Any]]) -> List[Optional[tuple]]:
+def _said(sentence, field) -> str:
+    """The sentence's translation in ``field``, '' without one."""
+    span = sentence.fields.get(field.name) if field else None
+    return _line(span.value) if span else ''
+
+
+def _places(project, doc, rows: List[Dict[str, Any]], field) -> List[Optional[tuple]]:
     """For each row, ``(word, token id, linked)``: its word in a sentence of
-    ``doc`` that reads as the row does, and whether it is linked to the row's
-    entry already. None where there is no such word free to link. A sentence
+    ``doc`` that reads as the row does, with the row's translation in
+    ``field``, and whether it is linked to the row's entry already. A row with
+    no translation takes a sentence without one first. None where there is no such word free to link. A sentence
     serves one row: first the rows whose link stands, then the others in the
     document's order."""
     by_text: Dict[str, list] = {}
@@ -450,7 +463,10 @@ def _places(project, doc, rows: List[Dict[str, Any]]) -> List[Optional[tuple]]:
         for i, r in enumerate(rows):
             if out[i] is not None:
                 continue
-            for s in by_text.get(r['text'], ()):
+            told = r.get('translation') or ''
+            same = by_text.get(r['text'], [])
+            fits = [s for s in same if _said(s, field) == told]
+            for s in fits if told else [*fits, *(s for s in same if _said(s, field))]:
                 w = next((w for w in s.words if w.begin - s.begin == r['begin'] and w.surface == r['word']), None)
                 holder = _holder(project, w) if w is not None and s.id not in used else None
                 if holder is None or (holder.link is not None) != linked:
@@ -517,9 +533,10 @@ def _write_links(ctx, op, doc_id: str) -> None:
     done = left = 0
     try:
         doc = load_document(client, project, doc_id)
+        field = project.field_by_layer(op['field_id']) if op.get('field_id') else None
         items = {it['id']: it for it in client.vocab_layers.get(op['vocab_id'], include_items=True).get('items') or []}
         by_entry: Dict[str, list] = {}
-        for r, place in zip(rows, _places(project, doc, rows)):
+        for r, place in zip(rows, _places(project, doc, rows, field)):
             if place is None or r['item_id'] not in items:
                 left += 1
             else:

@@ -296,3 +296,82 @@ def test_the_words_planned_are_the_ones_the_server_makes(lex, rule):
     assert len(doc.sentences) == len(lines)
     for s, text in zip(doc.sentences, lines):
         assert [(x.begin - s.begin, x.end - s.begin) for x in s.words] == examples._runs(w, text), ascii(text)
+
+
+COLUMNS = {'file': 'ex.csv', 'form_column': 'form', 'sentence_column': 'sentence'}
+
+
+def translation_of(w):
+    return w.project.fields_by_scope('Sentence')[0].name
+
+
+def test_a_sentence_twice_in_a_table_is_linked_where_its_own_translation_is(lex):
+    """The first row settles no word, so its sentence stands unlinked in the
+    document. The second row's word is linked in the second sentence, whose
+    translation is that row's."""
+    entry(lex, 'kai')
+    ni = entry(lex, 'ni')
+    w = ws_of(lex, 'form,sentence,english\nkai,ha ni,first\nni,ha ni,second\n')
+    ask(w, **COLUMNS, translation_column='english', translation_field=translation_of(w))
+    apply(lex, w)
+    doc = doc_of(lex)
+    assert field(doc) == ['first', 'second']
+    assert {k: v[0] for k, v in linked(doc).items()} == {(2, 'ni'): ni}
+    assert examples_of(lex, ni) == [{'document': doc.id, 'token': linked(doc)[2, 'ni'][1]}]
+
+
+def test_a_text_example_is_not_replaced_where_its_translation_would_be_lost(lex):
+    kai = entry(lex, 'kai', ('Ha\nkai', 'He ate'), ('kai po', 'Eat that'), ('kai ni', 'Eat this'))
+    w = ws_of(lex, 'form,sentence,english\nkai,Ha kai,He ate\nkai,kai po,\nkai,kai ni,Eat it\n')
+    ask(w, **COLUMNS, translation_column='english', translation_field=translation_of(w))
+    apply(lex, w)
+    exs = examples_of(lex, kai)
+    # The first says all its text did, over a line break. The others stay, and
+    # their rows' sentences come after them.
+    assert [e.get('translation', 'sentence') for e in exs] == ['sentence', 'Eat that', 'Eat this', 'sentence', 'sentence']
+    # A document of the name with the sentences and not the translations is another document.
+    po = entry(lex, 'po', ('nga po', 'go'))
+    w = ws_of(lex)
+    call_tool(w, 'create_document', {'name': 'Mine', 'text': 'nga po'})
+    apply(lex, w)
+    w = ws_of(lex)
+    assert 'already exists' in ask(w, entries=['po'], document='Mine', translation_field=translation_of(w))
+    assert not w.ops and examples_of(lex, po) == [{'text': 'nga po', 'translation': 'go'}]
+
+
+FORMS = ['kai', '\u0e44\u0e1b', 'ni', '\u00e9', '\u05e9\u05dc\u05d5\u05dd', 'KAI ni', '\u0130', '-ni', '.']
+
+
+@pytest.mark.parametrize('seed_', range(4))
+def test_made_up_sentences_each_link_their_own_entry(lex, seed_):
+    """Every sentence linked is linked once, to the entry whose example it
+    was, on a word spelled as the entry, and no example is lost or doubled."""
+    import random
+
+    from plaid_agent.igt import fit
+    rnd = random.Random(seed_)
+    made = {}
+    for form in FORMS + ['kai']:
+        exs = [(''.join(rnd.choice(PIECES) for _ in range(rnd.randint(1, 9))), rnd.choice(['', 't1', 't2']))
+               for _ in range(12)]
+        item_id = entry(lex, form, *exs, gloss='g')
+        made[item_id] = (form, examples_of(lex, item_id))
+    w = ws_of(lex)
+    assert 'Planned' in ask(w, translation_field=translation_of(w))
+    apply(lex, w)
+    doc = doc_of(lex)
+    at = {m.id: (s, x, m.link) for s in doc.sentences for x in s.words for m in x.morphemes if m.link}
+    seen = []
+    for item_id, (form, was) in made.items():
+        now = examples_of(lex, item_id)
+        assert len(now) == len(was)
+        for old, new in zip(was, now):
+            if 'text' in new:
+                assert new == old
+                continue
+            s, word, link = at[new['token']]
+            seen.append(new['token'])
+            assert link.item_id == item_id and fit.form_key(word.surface) == fit.form_key(form)
+            assert s.text.strip() == examples._line(old['text'])
+            assert (s.fields['Translation'].value if 'Translation' in s.fields else '') == old['translation']
+    assert sorted(seen) == sorted(at) and len(doc.sentences) == len(at) == w.ops[0]['detail']['examples']['links']
