@@ -375,3 +375,21 @@ def test_made_up_sentences_each_link_their_own_entry(lex, seed_):
             assert s.text.strip() == examples._line(old['text'])
             assert (s.fields['Translation'].value if 'Translation' in s.fields else '') == old['translation']
     assert sorted(seen) == sorted(at) and len(doc.sentences) == len(at) == w.ops[0]['detail']['examples']['links']
+
+
+def test_an_entry_changed_while_the_plan_is_written_is_left_as_it_is(lex, monkeypatch):
+    """After the check and before the links: the person's list stands, and the
+    sentence is in the document without a link."""
+    kai, ni = entry(lex, 'kai', 'ha', 'kai ni'), entry(lex, 'ni', 'ha ni')
+    real = examples._write_document
+
+    def meanwhile(ctx, op):
+        doc_id = real(ctx, op)
+        lex.client.vocab_items.patch_metadata(kai, [{'op': 'set', 'path': ['examples'], 'value': [{'text': 'kai ni'}]}])
+        return doc_id
+    monkeypatch.setattr(examples, '_write_document', meanwhile)
+    w = ws_of(lex)
+    ask(w)
+    apply(lex, w)
+    assert examples_of(lex, kai) == [{'text': 'kai ni'}] and len(doc_of(lex).sentences) == 2
+    assert {v[0] for v in linked(doc_of(lex)).values()} == {ni}

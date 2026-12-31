@@ -534,10 +534,14 @@ def _write_links(ctx, op, doc_id: str) -> None:
     try:
         doc = load_document(client, project, doc_id)
         field = project.field_by_layer(op['field_id']) if op.get('field_id') else None
+        read = dict(op['read'])
         items = {it['id']: it for it in client.vocab_layers.get(op['vocab_id'], include_items=True).get('items') or []}
         by_entry: Dict[str, list] = {}
         for r, place in zip(rows, _places(project, doc, rows, field)):
-            if place is None or r['item_id'] not in items:
+            item = items.get(r['item_id'])
+            # An entry somebody changed since the approval was checked is
+            # left as they made it.
+            if place is None or item is None or entry_stamp(item) != read.get(r['item_id']):
                 left += 1
             else:
                 by_entry.setdefault(r['item_id'], []).append((r, place))
@@ -562,7 +566,7 @@ def _write_links(ctx, op, doc_id: str) -> None:
                         partly_count=(done, len(rows), 'sentences')) from e
     if left:
         ctx.notes.append(f'{_plural(left, "sentence")} got no link and no example: the word was linked '
-                         'otherwise, or changed.')
+                         'otherwise, or the word or its entry changed.')
 
 
 def _write_entries(ctx, op, doc, items, chunk) -> None:
