@@ -42,5 +42,7 @@ def test_an_attached_table_of_entries_is_sent_to_bulk_add(monkeypatch):
     _service().process_request(_request(client), Helper())
     assert IgtWorkspace.FILE_ROUTES in seen['stamp']
     assert 'Bulk Add' in IgtWorkspace.FILE_ROUTES and 'save_file' in IgtWorkspace.FILE_ROUTES
+    # Example sentences go in with the entries, never sent off to a document.
+    assert 'a column of example sentences and a column of their translations' in IgtWorkspace.FILE_ROUTES
     # Apps never name each other's screens.
     assert UdService.WORKSPACE.FILE_ROUTES == ''

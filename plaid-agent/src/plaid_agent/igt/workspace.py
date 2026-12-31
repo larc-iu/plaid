@@ -210,7 +210,9 @@ class Workspace(BaseWorkspace):
     # A model handed a table of entries staged them one by one (2026-10-12
     # survey).
     FILE_ROUTES = ('A table of lexicon entries goes in through Bulk Add on the lexicon\'s page, not through a '
-                   'plan. Where it will not go in as it is, give the user a cleaned copy with save_file.')
+                   'plan. Bulk Add also takes a column of example sentences and a column of their translations, '
+                   'and stores them on the entries as text. Where it will not go in as it is, '
+                   'give the user a cleaned copy with save_file.')
 
     def __init__(self, client, project: IgtProject, on_progress=None):
         super().__init__(client, project, on_progress)

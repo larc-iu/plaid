@@ -940,6 +940,9 @@ A homonym stays separate, and an existing entry is not overwritten unless you sa
 When a file has a title or extra lines above its header, set the row the table starts at.
 **The same value on every row** gives every new entry one value in a field, such as a source or a status.
 
+A column can also be an **Example**, a sentence showing the entry in use, or an **Example translation**.
+Each example is added to the end of the entry's examples as text, unless the entry already has an example with the same text.
+
 === Replace
 
 **Replace** matches as plain text, as a whole value, or as a regular expression, and a maintainer can replace in the form too.
@@ -1057,10 +1060,11 @@ A field can also be set to **Headword only**, so it is offered on a headword and
 
 === Examples
 
-Examples are chosen from the texts, never typed in.
-**Use as example**, beside each row of an entry's Concordance, adds that sentence to the entry's **Examples** panel, with its translation and a link into the document.
+An entry's **Examples** panel shows sentences from the texts, and examples that came as text from a FLEx import or from <<_bulk_add>>.
+
+**Use as example**, beside each row of an entry's Concordance, adds that sentence to the panel, with its translation and a link into the document.
 When the word is later deleted or linked elsewhere, the example says so and can be removed.
-A sentence worth citing that is not in any text belongs in a document, where it is glossed like any other.
+To gloss a sentence that is not in any text, put it in a document, then use it as an example from there.
 
 === Deleting, merging and importing
 
@@ -1968,7 +1972,7 @@ The files of a conversation are private to you.
 Of a PDF only the text is kept.
 Keeping a file takes permission to annotate.
 
-To add many lexicon entries from a table, load it with **Bulk Add** as it is, then ask the assistant to tidy the new entries: merge repeated forms, normalize values, mark where they came from.
+To add many lexicon entries from a table, load it with **Bulk Add** as it is, example sentences and their translations included, then ask the assistant to tidy the new entries: merge repeated forms, normalize values, mark where they came from.
 
 A PDF must have text in it, so a scan is refused.
 Ask about "§9" or "page 41" and the assistant reads that part.
