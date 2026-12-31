@@ -1071,8 +1071,9 @@ The assistant does this for many sentences at once.
 Ask it to make a document out of the text examples of a vocabulary, or out of a table of sentences you attach.
 Its plan holds one new document with a sentence per example, their translations, and a link from one word of each sentence to its entry.
 Each text example is replaced by its sentence in the document.
-The word linked is the first one spelled as the entry's form, or one the assistant picks, and the plan card shows the words it picked.
+The word linked is the first one spelled as the entry's form, or one the assistant picks, and the plan card shows the words it picked, 50 at most.
 A text example with no such word stays as it is.
+Text in a script written without spaces between words gets no words, so nothing in it is linked.
 From a table, a row whose form names no entry, or several, is left out, and a sentence with no such word goes in the document without a link.
 The plan card counts all of these.
 **Undo** in the vocabulary's history brings the text examples back and removes the links. The document stays and can be deleted.
