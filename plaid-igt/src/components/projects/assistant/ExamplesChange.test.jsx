@@ -31,4 +31,6 @@ it('says what a document of examples writes, what it leaves out, and which words
   const words = [...v.container.querySelectorAll('[data-testid="examples-sample"] strong')];
   expect(words.map((w) => w.textContent)).toEqual(['kaila', 'kai']);
   expect(text).toContain('Words picked by the assistant: 1 of 1');
+  // A translation runs in its own direction, whatever the sentence's.
+  expect(v.container.querySelector('[dir="auto"]').textContent).toBe('He ate');
 });

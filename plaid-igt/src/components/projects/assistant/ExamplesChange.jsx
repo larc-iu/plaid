@@ -38,7 +38,11 @@ const Sample = ({ rows, label }) =>
               <span className="text-muted-foreground">
                 → <bdi>{r.entry}</bdi>
               </span>
-              {r.translation && <div className="text-muted-foreground">{r.translation}</div>}
+              {r.translation && (
+                <div dir="auto" className="text-muted-foreground">
+                  {r.translation}
+                </div>
+              )}
             </li>
           );
         })}
