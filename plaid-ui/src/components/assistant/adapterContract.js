@@ -69,7 +69,8 @@ export const ADAPTER_MEMBERS = [
 // approver's own things (the plan's `own`: igt's grammar notes).
 // Optional: `ChangeDetail`, the component drawing a plan row that has a
 // `detail` (what the service says of a change one line does not hold), given
-// `{detail, projectId, applied}`, `applied` once the change was written.
+// `{detail, op, projectId, applied}`, `op` the stored change while the plan is
+// undecided and `applied` once the change was written.
 // Optional: `JobCard`, the component drawing a job card a reply carries (an
 // unattended job the app's assistant drafted), given `{card, projectId, client,
 // conversationId, readOnly, busy, onSettle, onGrow}`, `conversationId` the

@@ -50,10 +50,11 @@ wire's key recasing):
                    reference repair a delete or merge carries, and a null in the patch deletes that key)
   set_doc_metadata {document_id, field, value}
   create_document {name, text, metadata}   (needs the project: text layer, token layers, ignored config)
-  make_examples   {name, into|null, vocab_id, field_id|null, rows: [{text, translation?, item_id?, begin?, word?, at?}],
+  make_examples   {name, into|null, vocab_id, field_id|null, rows: [{text, translation?, item_id?, begin?, word?, entry?, at?}],
                    read: [[entry id, digest]], detail}   (example sentences made into a document, each with a link
                    from one word to its entry and that word as the entry's example, always a plan of its own.
                    into: the document an earlier run of it made. begin and word: the word within the sentence.
+                   entry: the entry's label, on a row whose word the assistant chose, for the card.
                    at: the place of the text example it replaces. See igt/examples.py)
   merge_entries   {keep_id, remove_id, links: [{link_id, token_id}]}
   delete_entry    {item_id, links: [link_id], keep_type?, keep_on?: [morpheme id]}   (as unlink's keep_type)

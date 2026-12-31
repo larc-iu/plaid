@@ -215,7 +215,7 @@ export const ChangeRow = ({
     return (
       <tr className={cn('align-top', written === false && 'text-muted-foreground')}>
         <td colSpan={2}>
-          <ChangeDetail detail={row.detail} projectId={projectId} applied={applied} />
+          <ChangeDetail detail={row.detail} op={row.op} projectId={projectId} applied={applied} />
         </td>
       </tr>
     );

@@ -393,5 +393,6 @@
   "Links from a word to its entry": "Liens d’un mot vers son entrée",
   "Examples on entries": "Exemples dans les entrées",
   "Over the limit of one plan": "Au-delà de la limite d’un plan",
-  "Words picked by the assistant: {shown} of {total}": "Mots choisis par l’assistant : {shown} sur {total}"
+  "Words picked by the assistant: {shown, number} of {total, number}": "Mots choisis par l’assistant : {shown, number} sur {total, number}",
+  "Show all {n, number}": "Afficher les {n, number}"
 }

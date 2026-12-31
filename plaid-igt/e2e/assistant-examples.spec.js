@@ -39,7 +39,7 @@ const spanLayersOf = (project) =>
     .flatMap((l) => (l.spanLayers || []).map((s) => ({ ...s, tokenLayer: l })));
 
 // A project with one entry, "kai", and its translations' field.
-async function setUp({ morphemes, table }) {
+async function setUp({ morphemes, table, texts }) {
   const { projectId } = await assistantProject('assistant examples');
   const { id: vocabularyId } = await client.vocabLayers.create(projectId, `Examples ${Date.now()}`);
   made.push({ projectId, vocabularyId });
@@ -48,7 +48,7 @@ async function setUp({ morphemes, table }) {
     ...(table
       ? { examples: [{ text: 'ha' }] }
       : {
-          examples: [
+          examples: texts ?? [
             { text: 'Kai ni po.', translation: 'He eats.' },
             { text: 'ha kaila', translation: 'He ate.' },
             { text: 'ha' },
@@ -71,6 +71,51 @@ async function setUp({ morphemes, table }) {
   return { projectId, vocabularyId, entryId, field };
 }
 
+// The assistant running `script` in the project, asked for its plan, while
+// `check(card)` runs.
+async function withPlan(page, { projectId, script, table = false }, check) {
+  const serviceId = 'igt:assist:e2e-examples';
+  const service = await startIgtAssistant({
+    token: readToken().token,
+    projectId,
+    serviceId,
+    script: [...script, { content: 'The plan makes a document of the examples.' }],
+  });
+  try {
+    await expect
+      .poll(
+        async () =>
+          (await client.messages.discoverServices(projectId)).some(
+            (s) => s.serviceId === serviceId && s.online,
+          ),
+        { timeout: 90_000, message: () => `the assistant never came online:\n${service.log()}` },
+      )
+      .toBe(true);
+    await page.goto(`/#/projects/${projectId}?tab=assistant`);
+    const box = page.getByRole('textbox', { name: 'Message' });
+    await expect(box).toBeEditable({ timeout: 30_000 });
+    if (table) {
+      await page
+        .locator('input[type="file"]')
+        .setInputFiles({ name: 'ex.csv', mimeType: 'text/csv', buffer: Buffer.from(TABLE) });
+      await expect(page.getByText('ex.csv').first()).toBeVisible();
+    }
+    await box.fill('Make my example sentences searchable.');
+    await box.press('Enter');
+    await expect(page.getByText('The plan makes a document of the examples.')).toBeVisible({
+      timeout: 60_000,
+    });
+    await check(page.getByTestId('examples-change'));
+  } finally {
+    await test.info().attach('assistant service log', {
+      body: service.log(),
+      contentType: 'text/plain',
+    });
+    await service.stop();
+    await client.messages.discardService(projectId, serviceId).catch(() => {});
+  }
+}
+
 for (const { source, button, morphemes } of [
   { source: 'entries', button: 'Approve as unverified', morphemes: true },
   { source: 'table', button: 'Approve as verified', morphemes: true },
@@ -86,7 +131,6 @@ for (const { source, button, morphemes } of [
     const table = source === 'table';
     const { projectId, vocabularyId, entryId, field } = await setUp({ morphemes, table });
     const lexicon = (await client.vocabLayers.get(vocabularyId)).name;
-    const serviceId = 'igt:assist:e2e-examples';
     const from = {
       lexicon,
       ...(table && {
@@ -103,41 +147,11 @@ for (const { source, button, morphemes } of [
       translation_field: field.name,
       words: [{ number: 2, word: 2, form: 'kaila' }],
     };
-    const service = await startIgtAssistant({
-      token: readToken().token,
-      projectId,
-      serviceId,
-      script: [
-        { calls: [{ name: 'make_examples', arguments: { action: 'unsettled', ...from } }] },
-        { calls: [{ name: 'make_examples', arguments: plan }] },
-        { content: 'The plan makes a document of the examples.' },
-      ],
-    });
-    try {
-      await expect
-        .poll(
-          async () =>
-            (await client.messages.discoverServices(projectId)).some(
-              (s) => s.serviceId === serviceId && s.online,
-            ),
-          { timeout: 90_000, message: () => `the assistant never came online:\n${service.log()}` },
-        )
-        .toBe(true);
-      await page.goto(`/#/projects/${projectId}?tab=assistant`);
-      const box = page.getByRole('textbox', { name: 'Message' });
-      await expect(box).toBeEditable({ timeout: 30_000 });
-      if (table) {
-        await page
-          .locator('input[type="file"]')
-          .setInputFiles({ name: 'ex.csv', mimeType: 'text/csv', buffer: Buffer.from(TABLE) });
-        await expect(page.getByText('ex.csv').first()).toBeVisible();
-      }
-      await box.fill('Make my example sentences searchable.');
-      await box.press('Enter');
-      await expect(page.getByText('The plan makes a document of the examples.')).toBeVisible({
-        timeout: 60_000,
-      });
-      const card = page.getByTestId('examples-change');
+    const script = [
+      { calls: [{ name: 'make_examples', arguments: { action: 'unsettled', ...from } }] },
+      { calls: [{ name: 'make_examples', arguments: plan }] },
+    ];
+    await withPlan(page, { projectId, script, table }, async (card) => {
       await expect(card).toContainText(`New document ${DOC}`);
       await expect(card.locator('strong', { hasText: 'kaila' })).toBeVisible();
       await expect(card.getByTestId('examples-left')).toContainText(
@@ -173,13 +187,36 @@ for (const { source, button, morphemes } of [
       await expect(examples.getByText('‘He eats.’')).toBeVisible();
       await expect(examples.getByText('‘He ate.’')).toBeVisible();
       await expect(page.getByText(/no longer exists/)).toHaveCount(0);
-    } finally {
-      await test.info().attach('assistant service log', {
-        body: service.log(),
-        contentType: 'text/plain',
-      });
-      await service.stop();
-      await client.messages.discardService(projectId, serviceId).catch(() => {});
-    }
+    });
   });
 }
+
+test('every word the assistant picked is on the card behind Show all', async ({ page }) => {
+  skipUnlessAgent(test);
+  test.setTimeout(180_000);
+  await seedAuth(page);
+  const texts = Array.from({ length: 60 }, (_, i) => ({ text: `ha kaila${i}` }));
+  const { projectId, vocabularyId } = await setUp({ morphemes: true, texts });
+  const lexicon = (await client.vocabLayers.get(vocabularyId)).name;
+  const words = texts.map((_, i) => ({ number: i + 1, word: 2, form: `kaila${i}` }));
+  const plan = { lexicon, action: 'plan', document: DOC, words };
+  const script = [{ calls: [{ name: 'make_examples', arguments: plan }] }];
+  await withPlan(page, { projectId, script }, async (card) => {
+    const samples = card.getByTestId('examples-sample');
+    await expect(samples).toHaveCount(50);
+    await card.getByRole('button', { name: 'Show all 60' }).click();
+    await expect(samples).toHaveCount(60);
+    await samples.last().scrollIntoViewIfNeeded();
+    await expect(samples.last().locator('strong')).toHaveText('kaila59');
+    await expect(samples.last()).toBeInViewport();
+    // Its own box scrolls, not the card.
+    const box = await samples.last().locator('xpath=..').boundingBox();
+    expect(box.height).toBeLessThanOrEqual(320);
+
+    await page.getByRole('button', { name: 'Approve as verified' }).click();
+    await expect(page.getByText('Applied', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(samples).toHaveCount(50);
+    await expect(card).toContainText('Words picked by the assistant: 50 of 60');
+    await expect(card.getByRole('button', { name: /Show all/ })).toHaveCount(0);
+  });
+});

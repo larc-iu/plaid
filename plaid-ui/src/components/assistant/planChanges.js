@@ -235,7 +235,8 @@ export const planRows = (plan) => {
       replacesWork: Number(c.replacesWork) || 0,
       // What a change is made of, for the app's own drawing of it
       // (`adapter.ChangeDetail`).
-      ...(c.detail ? { detail: c.detail } : {}),
+      // With it the stored change itself, which only an undecided plan has.
+      ...(c.detail ? { detail: c.detail, op: plan.ops?.[i] } : {}),
       // One stored change standing for many (core/rules.py in plaid-agent):
       // its tool and arguments, total, count per document and a sample.
       rule: c.rule || null,

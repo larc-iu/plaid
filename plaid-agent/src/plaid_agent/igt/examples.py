@@ -55,7 +55,9 @@ MAX_ROWS = 19000
 LISTED = 60
 #: The entries whose links and examples go in one request.
 ENTRIES_PER_WRITE = 200
-#: The card's sample: the words the assistant chose, then the spelling's.
+#: The card's sample: the words the assistant chose, then the spelling's. The
+#: card of an undecided plan reads the rest of the chosen ones from the op's
+#: ``rows``, which a settled plan no longer has (`compact_plan`).
 SAMPLE_CHOSEN = 50
 SAMPLE_SPELLED = 5
 
@@ -362,20 +364,25 @@ def _plan(ws: Workspace, vocab: dict, rows, left: Counter, table: bool, document
               'translations': sum(1 for r in rows if r.translation) if field and not into else 0,
               'links': len(linked), 'examples': len(linked), 'chosen': sum(1 for r in linked if r.chosen),
               'entries': len(named)}
+    view = ws.view(vocab)
+
+    def entry_of(r):
+        return view.label(r.item['id']).strip('"')
+
     op = {'kind': 'make_examples', 'name': name, 'into': into['id'] if into else None, 'vocab_id': vocab['id'],
           'field_id': field.layer_id if field else None,
           'rows': [{'text': r.text, **({'translation': r.translation} if r.translation and field else {}),
                     **({'item_id': r.item['id'], 'begin': r.word[0], 'word': r.text[slice(*r.word)]}
                        if r.word else {}),
+                    **({'entry': entry_of(r)} if r.chosen else {}),
                     **({'at': r.at} if r.word and r.at is not None else {})} for r in rows],
           'read': [[i, entry_stamp(stored[i])] for i in named], 'entry_form': None}
     op['label'] = _label(op, counts, left, vocab)
-    view = ws.view(vocab)
     op['detail'] = {'examples': {
         'document': name, 'lexicon': vocab['name'], 'into': bool(into), **counts,
         'left': [[k, left[k]] for k in LEFT if left[k]], 'later': len(more),
         'sample': [{'text': r.text, 'translation': r.translation if field else '', 'begin': r.word[0],
-                    'end': r.word[1], 'entry': view.label(r.item['id']).strip('"'), 'chosen': r.chosen}
+                    'end': r.word[1], 'entry': entry_of(r), 'chosen': r.chosen}
                    for r in _sample(linked)]}}
     ws.add_op(op)
     said = ws.planned_note(1) + ' ' + op['label'] + '.'

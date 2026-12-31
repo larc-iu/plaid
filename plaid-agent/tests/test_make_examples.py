@@ -6,6 +6,7 @@ from fixtures import VOCAB, WORD_LAYER, document_raw, lexicon_raw, project_raw
 from live import live_client, seed  # noqa: F401 - fixture
 
 from plaid_agent.core.approval import PlanOutOfDate
+from plaid_agent.core.conversation import compact_plan
 from plaid_agent.core.files import Attachment, Attachments
 from plaid_agent.core.plan import PlanError
 from plaid_agent.igt import examples
@@ -112,6 +113,26 @@ def test_the_assistant_names_words_and_a_moved_number_is_refused(lex):
     assert w.ops[0]['detail']['examples']['sample'][0]['chosen'] is True
     apply(lex, w)
     assert {k: v[0] for k, v in linked(doc_of(lex)).items()} == {(1, 'kaila'): kai}
+
+
+def test_an_undecided_plan_names_every_word_the_assistant_chose(lex):
+    n = examples.SAMPLE_CHOSEN + 10
+    entry(lex, 'kai', *((f'ha kaila{i}', f't{i}') for i in range(n)))
+    entry(lex, 'ni', 'kai ni')
+    w = ws_of(lex)
+    ask(w, translation_field=w.project.fields_by_scope('Sentence')[0].name,
+        words=[{'number': i + 1, 'word': 2, 'form': f'kaila{i}'} for i in range(n)])
+    plan = w.plan_payload()
+    [op], [card] = plan['ops'], plan['changes']
+    shown = card['detail']['examples']
+    assert shown['chosen'] == n and sum(r['chosen'] for r in shown['sample']) == examples.SAMPLE_CHOSEN
+    # The row whose word the spelling settled names no entry.
+    assert [(r['word'], r['entry'], r['translation']) for r in op['rows'] if 'entry' in r] == [
+        (f'kaila{i}', 'kai', f't{i}') for i in range(n)]
+    assert len(op['rows']) == n + 1
+    # Settled, the card keeps its sample and the total.
+    settled = compact_plan({'plan': plan, 'status': 'applied'})['plan']
+    assert 'ops' not in settled and settled['changes'][0]['detail']['examples'] == shown
 
 
 def test_named_entries_only(lex):
