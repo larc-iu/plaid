@@ -368,7 +368,7 @@
   "{n, plural, one {# entry refers} other {# entries refer}} to {of, plural, one {it} other {them}}. Those references are removed.": "{n, plural, one {# entrée fait} other {# entrées font}} référence à {of, plural, one {celle-ci} other {celles-ci}}. Ces références sont retirées.",
   "Entry to keep": "Entrée à garder",
   "Keep {name}": "Garder {name}",
-  "Links and references to the other entries move to the survivor, which also takes their examples from documents. Their field values are lost, and the entries are deleted.": "Les liens et les références aux autres entrées passent à l’entrée gardée, qui reçoit aussi leurs exemples tirés des documents. Les valeurs de leurs champs sont perdues, et ces entrées sont supprimées.",
+  "Links and references to the other entries move to the survivor, which also takes their examples. Their field values are lost, and the entries are deleted.": "Les liens et les références aux autres entrées passent à l’entrée gardée, qui reçoit aussi leurs exemples. Les valeurs de leurs champs sont perdues, et ces entrées sont supprimées.",
   "Merge entries": "Fusionner des entrées",
   "Merging opens the survivor.": "La fusion ouvre l’entrée gardée.",
   "Remove {name}": "Retirer {name}",

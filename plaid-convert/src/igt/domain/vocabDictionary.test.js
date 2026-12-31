@@ -882,12 +882,12 @@ describe('delete and merge', () => {
   });
 
   // Ruling Q2: the losers' promoted examples are added to the survivor's,
-  // each once. Imported text examples stay with the loser.
+  // each once.
   it("adds the losers' promoted examples to the survivor's, each once", () => {
     const ex = (token) => ({ document: 'd', token });
     const list = [
       item('s', 's', { examples: [{ text: 'old' }, ex('t1')] }),
-      item('l1', 'l', { examples: [ex('t2'), ex('t1'), { text: 'lost' }] }),
+      item('l1', 'l', { examples: [ex('t2'), ex('t1')] }),
       item('l2', 'l', { examples: [ex('t3'), ex('t2')] }),
     ];
     const byId = Object.fromEntries(
@@ -895,6 +895,47 @@ describe('delete and merge', () => {
     );
     expect(byId.s.examples).toEqual([{ text: 'old' }, ex('t1'), ex('t2'), ex('t3')]);
     expect(planMergeRefs([item('s', 's'), item('l', 'l')], fields, 's', ['l'])).toEqual([]);
+  });
+
+  it("ends the survivor's examples with the losers' text ones, less a text it has", () => {
+    const ex = (token) => ({ document: 'd', token });
+    const list = [
+      item('s', 's', {
+        gloss: 'g',
+        examples: [{ text: 'k\u00e1i ni', translation: 'mine' }, ex('t1')],
+      }),
+      item('l1', 'l', {
+        examples: [
+          { text: 'kai ta', translation: 'you eat' },
+          ex('t2'),
+          { text: ' ka\u0301i ni ', translation: 'theirs' },
+          { text: 'kai lo' },
+        ],
+      }),
+      item('l2', 'l', { examples: [{ text: 'kai ta' }, { text: 'kai mi' }] }),
+    ];
+    const merged = (items, losers) => planMergeRefs(items, fields, 's', losers);
+    expect(merged(list, ['l1', 'l2'])).toEqual([
+      {
+        id: 's',
+        metadata: {
+          gloss: 'g',
+          examples: [
+            { text: 'k\u00e1i ni', translation: 'mine' },
+            ex('t1'),
+            ex('t2'),
+            { text: 'kai ta', translation: 'you eat' },
+            { text: 'kai lo' },
+            { text: 'kai mi' },
+          ],
+        },
+      },
+    ]);
+    // A survivor with none of its own takes them, and one that has them all is left as it is.
+    expect(merged([item('s', 's'), list[2]], ['l2'])).toEqual([
+      { id: 's', metadata: { examples: [{ text: 'kai ta' }, { text: 'kai mi' }] } },
+    ]);
+    expect(merged([list[1], item('s', 's', list[1].metadata)], ['l1'])).toEqual([]);
   });
 });
 

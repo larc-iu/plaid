@@ -160,7 +160,7 @@ export const MergeDialog = ({
           <DialogTitle>{t('Merge entries')}</DialogTitle>
           <DialogDescription>
             {t(
-              'Links and references to the other entries move to the survivor, which also takes their examples from documents. Their field values are lost, and the entries are deleted.',
+              'Links and references to the other entries move to the survivor, which also takes their examples. Their field values are lost, and the entries are deleted.',
             )}
           </DialogDescription>
         </DialogHeader>

@@ -960,7 +960,8 @@ In the box, **↑** and **↓** choose an entry and **Enter** adds it.
 
 The entries are shown in full, with a choice of the one to keep, the survivor.
 Until you choose another, it is the open entry.
-Every link and reference to the others moves to the survivor, in every document, and it takes their examples from documents.
+Every link and reference to the others moves to the survivor, in every document.
+Their examples are added to the end of its examples, unless it already has the same one.
 The values in their fields are lost, and the entries are deleted.
 Saved searches and grammar notes that name a merged entry by its id no longer find it.
 

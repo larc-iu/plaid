@@ -17,7 +17,7 @@ const {
   buildSenseTree, buildItemNumbers, planDeleteRefs, planMergeRefs, mergeMorphType, planSenseDrop,
   nextSenseOrder, descendantsOf, referencesTo, validateVocabRefs,
   homographGroup, planHomographOrder, homographOf, arrangeAsTree, morphTypeOf,
-  exampleRefs, withParentSet,
+  exampleRefs, exampleWithText, withParentSet,
 } = dictMod;
 const { normalizeVocabFields } = fieldsMod;
 
@@ -44,6 +44,12 @@ if (process.argv[2] === '--surface') {
   process.exit(0);
 }
 
+// The dicts of an entry's examples list, a reference and a text alike.
+const exampleTexts = (it) => {
+  const v = it.metadata?.examples;
+  return Array.isArray(v) ? v.filter((e) => e && typeof e === 'object') : [];
+};
+
 const cases = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const out = cases.map((c) => {
   const t = buildSenseTree(c.items);
@@ -66,6 +72,9 @@ const out = cases.map((c) => {
     descendantsOf: descendantsOf(t, c.orderParent).map((x) => x.id),
     morphTypeOf: Object.fromEntries(c.items.map((it) => [it.id, morphTypeOf(t, it.id)])),
     exampleRefs: Object.fromEntries(c.items.map((it) => [it.id, exampleRefs(it)])),
+    exampleWithText: Object.fromEntries(
+      c.items.map((it) => [it.id, exampleWithText(exampleTexts(it), 'k\u00e1i') ?? null]),
+    ),
     withParentSet: Object.fromEntries(c.items.map((it) => [it.id, withParentSet(t, it, c.orderParent)])),
     referencesTo: referencesTo(c.items, c.fields, c.orderParent)
       .map((x) => [x.item.id, x.field ? x.field.name : null]),

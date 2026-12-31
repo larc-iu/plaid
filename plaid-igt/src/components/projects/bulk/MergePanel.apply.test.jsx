@@ -182,15 +182,17 @@ describe('Merge', () => {
     await view.unmount();
   });
 
-  // Ruling Q2 (CR-IGT-5): the panel shows each ticked entry's examples from
-  // documents, and the survivor takes the others' in the merge's batch, each
-  // once.
+  // Ruling Q2 (CR-IGT-5): the panel shows each ticked entry's examples, and
+  // the survivor takes the others' in the merge's batch, each once, the ones
+  // kept as text last.
   it("lists each entry's examples and carries the merged one's onto the survivor", async () => {
     const client = makeClient({ merged: { moved: 1, duplicates: 0, removed: ['d2'] } });
     const ex = (token) => ({ document: 'doc1', token });
+    const same = { text: 'the dog', translation: 'le chien' };
+    const text = { text: 'a dog', translation: 'un chien' };
     client.items = [
-      { id: 'd1', form: 'dog', metadata: { examples: [ex('t1')] } },
-      { id: 'd2', form: 'dog', metadata: { examples: [ex('t1'), ex('t2')] } },
+      { id: 'd1', form: 'dog', metadata: { examples: [ex('t1'), same] } },
+      { id: 'd2', form: 'dog', metadata: { examples: [text, ex('t1'), same, ex('t2')] } },
       { id: 'c1', form: 'cat' },
     ];
     const view = await mount(client);
@@ -202,7 +204,7 @@ describe('Merge', () => {
     expect(updates).toEqual([
       {
         id: 'd1',
-        metadata: [{ op: 'set', path: ['examples'], value: [ex('t1'), ex('t2')] }],
+        metadata: [{ op: 'set', path: ['examples'], value: [ex('t1'), same, ex('t2'), text] }],
       },
     ]);
     expect(client.sent).toEqual(['bulkUpdate', 'merge']);

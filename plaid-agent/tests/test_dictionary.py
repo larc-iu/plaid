@@ -471,6 +471,28 @@ def test_merging_carries_the_removed_entrys_examples_onto_the_survivor():
     assert 'takes 1 example from the merged entry' in by_id['d-phika']['label']
 
 
+def test_merging_keeps_the_removed_entrys_text_examples_at_the_end_of_the_survivors():
+    """The text examples of the entry merged away (an import's, Bulk Add's) end
+    the survivor's list in order, less one whose text it has, as the app's
+    merge keeps them (planMergeRefs), in a second merge of the plan too."""
+    items = [dict(it, metadata=dict(it['metadata'])) for it in ITEMS]
+    ref = {'document': 'd1', 'token': 't1'}
+    mine = {'text': 'k\u00e1i ni', 'translation': 'mine'}
+    items[0]['metadata']['examples'] = [               # kwatha, merged away
+        {'text': 'kai ta', 'translation': 'you eat'}, ref, {'text': ' ka\u0301i ni ', 'translation': 'theirs'}]
+    items[4]['metadata']['examples'] = [mine]          # phika, the survivor
+    simmer = next(it for it in items if it['id'] == 'd-simmer')
+    simmer['metadata']['examples'] = [{'text': 'kai ta'}, {'text': 'kai lo'}]
+    w = dict_ws(items=items)
+    call_tool(w, 'merge_entries', {'keep_form': 'phika', 'remove_form': 'kwatha'})
+    first = {o['item_id']: o for o in ops_of(w, 'set_entry_metadata')}['d-phika']
+    assert first['metadata']['examples'] == [mine, ref, {'text': 'kai ta', 'translation': 'you eat'}]
+    assert 'takes 2 examples from the merged entry' in first['label']
+    call_tool(w, 'merge_entries', {'keep_form': 'phika', 'remove_id': 'd-simmer'})
+    last = [o for o in ops_of(w, 'set_entry_metadata') if o['item_id'] == 'd-phika'][-1]
+    assert last['metadata']['examples'] == [mine, ref, {'text': 'kai ta', 'translation': 'you eat'}, {'text': 'kai lo'}]
+
+
 def test_merging_a_typed_entry_into_an_untyped_one_gives_the_survivor_its_type():
     """Luke 2026-11-01: an untyped survivor takes the type the removed entry
     goes by, in the merge's change, so the morphemes it moves keep it, as the

@@ -38,14 +38,16 @@ Reserved item keys, which are never fields:
               sort after the numbered ones, in creation order.
   homograph   an integer ordering an ENTRY among the entries spelled the same.
               Same fallback.
-  examples    a list of {document, token} references. A FLEx import stores
-              {text, translation} entries in the same list. Those are text.
+  examples    a list of {document, token} references. A FLEx import and
+              Bulk Add store {text, translation} entries in the same list.
+              Those are text.
 
 A field of type ``item`` holds a reference (or, with ``many``, a list of them)
 to another entry of the SAME vocabulary. References never cross vocabularies.
 """
 
 import math
+import unicodedata
 from typing import Dict, List, Optional, Tuple
 
 # The sense tree is shared with the services (one Python reading of it).
@@ -54,6 +56,7 @@ from plaid_client.workflows.igt.senses import (  # noqa: F401
     parent_of, sense_order_of,
 )
 
+from plaid_client.constraints import JS_TRIMMED
 from plaid_client.workflows.igt.entry_forms import entry_form
 
 # The field schema is read by the services too, so it lives in the client
@@ -147,12 +150,15 @@ def with_parent(metadata: Optional[dict], parent_id: Optional[str], order) -> di
     return nxt
 
 
+def _is_example_ref(e) -> bool:
+    return isinstance(e, dict) and _is_id(e.get('document')) and _is_id(e.get('token'))
+
+
 def example_refs(item: Optional[dict]) -> List[dict]:
     """Promoted example references on an item, {document, token} only.
     Mirrors vocabDictionary.js's ``exampleRefs``."""
     v = ((item or {}).get('metadata') or {}).get(EXAMPLES_KEY)
-    return [e for e in v if isinstance(e, dict) and _is_id(e.get('document')) and _is_id(e.get('token'))] \
-        if isinstance(v, list) else []
+    return [e for e in v if _is_example_ref(e)] if isinstance(v, list) else []
 
 
 def all_examples(item: Optional[dict]) -> List[dict]:
@@ -160,8 +166,15 @@ def all_examples(item: Optional[dict]) -> List[dict]:
     v = ((item or {}).get('metadata') or {}).get(EXAMPLES_KEY)
     if not isinstance(v, list):
         return []
-    return [e for e in v if isinstance(e, dict) and
-            ((_is_id(e.get('document')) and _is_id(e.get('token'))) or isinstance(e.get('text'), str))]
+    return [e for e in v if _is_example_ref(e) or (isinstance(e, dict) and isinstance(e.get('text'), str))]
+
+
+def example_with_text(examples: List[dict], text: str) -> Optional[dict]:
+    """The example of ``examples`` whose text is ``text``, compared trimmed and
+    in NFC, or None. A reference into a document has no text."""
+    def norm(s):
+        return unicodedata.normalize('NFC', s.strip(JS_TRIMMED))
+    return next((e for e in examples if isinstance(e.get('text'), str) and norm(e['text']) == norm(text)), None)
 
 
 def with_example_added(metadata: Optional[dict], ref: dict) -> dict:
@@ -451,8 +464,9 @@ def plan_merge_refs(items: List[dict], fields: List[dict], survivor_id: str, los
     sense order, appended after the survivor's), and a survivor that hangs
     anywhere under a loser is lifted to where the topmost such loser stood.
     The losers' promoted examples are added to the survivor's, each once
-    (ruling Q2), and an untyped survivor takes the type its losers go by
-    (merge_morph_type). Losers get no patch (they are deleted). Mirrors
+    (ruling Q2), then their text examples, less one whose text the survivor
+    already has (example_with_text), and an untyped survivor takes the type its
+    losers go by (merge_morph_type). Losers get no patch (they are deleted). Mirrors
     planMergeRefs, which is what Bulk Edit's merge does.
 
     The lift looks at the survivor's whole ancestor chain, not only its parent:
@@ -475,7 +489,9 @@ def plan_merge_refs(items: List[dict], fields: List[dict], survivor_id: str, los
                 continue
             order_of[c['id']] = order
             order += 1
-    carried = [ref for it in items or [] if it['id'] in losers for ref in example_refs(it)]
+    merged = [it for it in items or [] if it['id'] in losers]
+    carried = [ref for it in merged for ref in example_refs(it)]
+    carried_texts = [e for it in merged for e in all_examples(it) if not _is_example_ref(e)]
     patches = []
     for it in items or []:
         if it['id'] in losers:
@@ -497,6 +513,12 @@ def plan_merge_refs(items: List[dict], fields: List[dict], survivor_id: str, los
                     continue
                 have.add(key)
                 meta = with_example_added(meta, ref)
+                changed = True
+            for example in carried_texts:
+                lst = all_examples({'metadata': meta})
+                if example_with_text(lst, example['text']):
+                    continue
+                meta = {**meta, EXAMPLES_KEY: lst + [example]}
                 changed = True
         elif it['id'] in order_of:
             meta = with_parent(meta, survivor_id, order_of[it['id']])

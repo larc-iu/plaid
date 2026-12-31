@@ -86,6 +86,14 @@ test('the kept entry, left open, shows the uses it took', async ({ page }) => {
 });
 
 test('two entries become one, and every text follows', async ({ page }) => {
+  const mine = { text: 'kai ni', translation: 'I eat' };
+  const theirs = [{ text: ' kai ni', translation: 'my food' }, { text: 'kai ta' }];
+  const setExamples = (id, value) =>
+    client.vocabItems.patchMetadata(id, [{ op: 'set', path: ['examples'], value }]);
+  await setExamples(keep, [mine]);
+  await setExamples(lose, theirs);
+  const metadataOf = async (id) =>
+    (await client.vocabLayers.get(vocabId, true)).items.find((it) => it.id === id)?.metadata;
   // The entry merged away is the one open. Keyboard only.
   await page.goto(`/#/vocabularies/${vocabId}?item=${lose}`);
   const dialog = mergeDialog(page);
@@ -138,6 +146,8 @@ test('two entries become one, and every text follows', async ({ page }) => {
   expect(entries).toContain(keep);
   expect(entries).not.toContain(lose);
   for (const id of docIds) expect(await linkedEntries(id)).toEqual([keep, null]);
+  // Its text example ends the survivor's, less the one the survivor had.
+  expect(await metadataOf(keep)).toEqual({ gloss: 'eat', examples: [mine, { text: 'kai ta' }] });
 
   // In Analyze the word's link opens the survivor.
   await page.goto(`/#/projects/${projectId}/documents/${docIds[0]}?tab=analyze`);
@@ -167,6 +177,8 @@ test('two entries become one, and every text follows', async ({ page }) => {
   await expect(undo).toHaveCount(0, { timeout: 20_000 });
   await expect(row(page, lose)).toBeVisible({ timeout: 20_000 });
   expect(await entryIds()).toEqual(expect.arrayContaining([keep, lose]));
+  expect(await metadataOf(keep)).toEqual({ gloss: 'eat', examples: [mine] });
+  expect(await metadataOf(lose)).toEqual({ gloss: 'food', examples: theirs });
   for (const id of docIds) expect(await linkedEntries(id)).toEqual([lose, null]);
 });
 

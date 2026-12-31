@@ -22,8 +22,8 @@ const isBookkeepingKey = (k) => PROVENANCE_KEYS.includes(k);
 // keys), then its examples as the entry screen shows
 // them, promoted and imported alike. Shown under a ticked row so what survives
 // and what is lost in a merge is plain to see: the survivor takes the others'
-// promoted examples (planMergeRefs). `nameOf` names another entry of the
-// vocabulary, for the fields that refer to one.
+// examples (planMergeRefs). `nameOf` names another entry of the vocabulary,
+// for the fields that refer to one.
 export const EntryDetail = ({ item, fields, nameOf, client }) => {
   const meta = item.metadata || {};
   const known = new Set(fields.map((f) => f.name));

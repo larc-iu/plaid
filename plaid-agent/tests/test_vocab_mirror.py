@@ -42,7 +42,7 @@ from plaid_agent.igt import vocab as vocab_module
 from plaid_agent.igt.vocab import (
     build_sense_tree, build_item_numbers, plan_delete_refs,
     plan_merge_refs, merge_morph_type, plan_sense_drop, next_sense_order, descendants_of, references_to,
-    morph_type_of, example_refs, with_parent_set,
+    morph_type_of, example_refs, example_with_text, with_parent_set,
     validate_vocab_refs, homograph_group, plan_homograph_order, homograph_of,
     arrange_as_tree, normalize_vocab_fields)
 
@@ -118,6 +118,11 @@ def _case(seed: int) -> dict:
             meta['examples'] = r.choice([
                 [{'document': 'd1', 'token': 't1'}, {'text': 'a', 'translation': 'b'}],
                 [{'document': 'd1'}, {'document': ' ', 'token': 't'}, 'x', None],
+                # Texts a merge keeps once: decomposed, padded (a no-break
+                # space, a BOM), under another translation, and blank.
+                [{'text': 'k\u00e1i', 'translation': 'x'}, {'text': 'b'}],
+                [{'text': '\ufeff ka\u0301i\u00a0'}, {'document': 'd1', 'token': 't2'}, {'text': 'a'}, {'text': 'b '}],
+                [{'text': '\x1cb'}, {'text': ''}, {'text': 5}],
                 'notalist', []])
         items.append({'id': i, 'form': r.choice(FORMS), 'metadata': meta})
     move = r.choice(ids)
@@ -199,6 +204,9 @@ def _python_side(c: dict) -> dict:
         'descendantsOf': [x['id'] for x in descendants_of(t, c['orderParent'])],
         'morphTypeOf': {it['id']: morph_type_of(t, it['id']) for it in c['items']},
         'exampleRefs': {it['id']: example_refs(it) for it in c['items']},
+        'exampleWithText': {it['id']: example_with_text(
+            [e for e in ex if isinstance(e, dict)] if isinstance(ex := it['metadata'].get('examples'), list) else [],
+            'k\u00e1i') for it in c['items']},
         'withParentSet': {it['id']: with_parent_set(t, it, c['orderParent']) for it in c['items']},
         'referencesTo': [[x['item']['id'], x['field']['name'] if x['field'] else None]
                          for x in references_to(c['items'], c['fields'], c['orderParent'])],
@@ -350,7 +358,7 @@ def test_the_two_runners_cover_the_same_functions(compared):
     'itemNumbers', 'homographOf', 'homographGroup', 'planHomographOrder',
     'planSenseDrop', 'nextSenseOrder', 'descendantsOf', 'referencesTo',
     'planDeleteRefs', 'planMergeRefs', 'mergeMorphType', 'validateVocabRefs', 'validateVocabRefsFindings',
-    'arrangeAsTree', 'morphTypeOf', 'exampleRefs', 'withParentSet',
+    'arrangeAsTree', 'morphTypeOf', 'exampleRefs', 'exampleWithText', 'withParentSet',
     'normalizeVocabFields',
 ])
 def test_the_port_matches_the_app(compared, key):

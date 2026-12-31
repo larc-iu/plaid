@@ -35,6 +35,7 @@ import {
   EXAMPLES_KEY,
   buildItemNumbers,
   buildSenseTree,
+  exampleWithText,
   morphTypeOf,
 } from '../domain/vocabDictionary.js';
 import { parseDelimited } from '../../ui/lib/delimited.js';
@@ -696,11 +697,6 @@ export const TARGETED_POLICY = {
   // and a reviewer who means one of the senses picks it here.
   enrich: ENRICH_FILL,
 };
-
-// The example of a list whose text is `text`, or undefined. A reference to a
-// sentence of a document has no text.
-const exampleWithText = (examples, text) =>
-  examples.find((e) => typeof e?.text === 'string' && norm(e.text) === norm(text));
 
 const isExampleChange = (c) => c.field === EXAMPLE || c.field === EXAMPLE_TRANSLATION;
 

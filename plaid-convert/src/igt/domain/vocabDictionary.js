@@ -15,8 +15,9 @@
 //   homograph   an integer ordering an ENTRY among the entries spelled the
 //               same. Same fallback.
 //   examples    a list of example references, each {document, token}, chosen
-//               from the concordance. A FLEx import stores {text, translation}
-//               entries in the same list; those are read-only text.
+//               from the concordance. A FLEx import and Bulk Add store
+//               {text, translation} entries in the same list; those are
+//               read-only text.
 //
 // A field of type `item` holds a reference (or, with `many`, a list of them)
 // to another entry of the SAME vocabulary. References never cross vocabularies.
@@ -272,18 +273,27 @@ const withParent = (metadata, parentId, order) => {
   return next;
 };
 
+const isExampleRef = (e) => !!e && isId(e.document) && isId(e.token);
+
 /** Promoted example references on an item, `{document, token}` only. */
 export const exampleRefs = (item) => {
   const v = item?.metadata?.[EXAMPLES_KEY];
-  return Array.isArray(v) ? v.filter((e) => e && isId(e.document) && isId(e.token)) : [];
+  return Array.isArray(v) ? v.filter(isExampleRef) : [];
 };
 
 /** The whole examples list, references and imported text alike, in order. */
 export const allExamples = (item) => {
   const v = item?.metadata?.[EXAMPLES_KEY];
-  return Array.isArray(v)
-    ? v.filter((e) => e && ((isId(e.document) && isId(e.token)) || typeof e.text === 'string'))
-    : [];
+  return Array.isArray(v) ? v.filter((e) => isExampleRef(e) || typeof e?.text === 'string') : [];
+};
+
+/**
+ * The example of `examples` whose text is `text`, compared trimmed and in
+ * NFC, or undefined. A reference into a document has no text.
+ */
+export const exampleWithText = (examples, text) => {
+  const norm = (s) => s.trim().normalize('NFC');
+  return examples.find((e) => typeof e?.text === 'string' && norm(e.text) === norm(text));
 };
 
 /**
@@ -908,8 +918,9 @@ export const mergeMorphType = (items, survivorId, loserIds) => {
  * sense order, appended after the survivor's), a survivor that hangs
  * anywhere under a loser is lifted to where the topmost such loser stood, and
  * the losers' promoted examples are added to the survivor's, each once
- * (ruling Q2), and an untyped survivor takes the type its losers go by
- * (mergeMorphType). Losers themselves get no patch (they are deleted).
+ * (ruling Q2), then their text examples, less one whose text the survivor
+ * already has (exampleWithText), and an untyped survivor takes the type its
+ * losers go by (mergeMorphType). Losers themselves get no patch (they are deleted).
  *
  * The lift looks at the survivor's whole ancestor chain, not only its parent.
  * With a headword merged into a sense two levels down, the sense between them
@@ -933,7 +944,9 @@ export const planMergeRefs = (items, fields, survivorId, loserIds) => {
       orderOf.set(c.id, order++);
     }
   }
-  const carried = (items || []).filter((it) => losers.has(it.id)).flatMap(exampleRefs);
+  const merged = (items || []).filter((it) => losers.has(it.id));
+  const carried = merged.flatMap(exampleRefs);
+  const carriedTexts = merged.flatMap(allExamples).filter((e) => !isExampleRef(e));
   const patches = [];
   for (const it of items || []) {
     if (losers.has(it.id)) continue;
@@ -958,6 +971,12 @@ export const planMergeRefs = (items, fields, survivorId, loserIds) => {
         if (have.has(key)) continue;
         have.add(key);
         meta = withExampleAdded(meta, ref);
+        changed = true;
+      }
+      for (const example of carriedTexts) {
+        const list = allExamples({ metadata: meta });
+        if (exampleWithText(list, example.text)) continue;
+        meta = { ...meta, [EXAMPLES_KEY]: [...list, example] };
         changed = true;
       }
     } else if (orderOf.has(it.id)) {
