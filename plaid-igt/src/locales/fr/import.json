@@ -537,5 +537,12 @@
   "Tier": "Tier",
   "{n, plural, one {Joined with # other value of its sentence.} other {Joined with # other values of its sentence.}}": "{n, plural, one {Réunie avec # autre valeur de sa phrase.} other {Réunie avec # autres valeurs de sa phrase.}}",
   "{n, plural, one {Joined with # other value of its word.} other {Joined with # other values of its word.}}": "{n, plural, one {Réunie avec # autre valeur de son mot.} other {Réunie avec # autres valeurs de son mot.}}",
-  "{n, plural, one {Joined with # other value of its morpheme.} other {Joined with # other values of its morpheme.}}": "{n, plural, one {Réunie avec # autre valeur de son morphème.} other {Réunie avec # autres valeurs de son morphème.}}"
+  "{n, plural, one {Joined with # other value of its morpheme.} other {Joined with # other values of its morpheme.}}": "{n, plural, one {Réunie avec # autre valeur de son morphème.} other {Réunie avec # autres valeurs de son morphème.}}",
+  "adds an example": "ajoute un exemple",
+  "adds {fields} and an example": "ajoute {fields} et un exemple",
+  "could add an example": "pourrait ajouter un exemple",
+  "could add {fields} and an example": "pourrait ajouter {fields} et un exemple",
+  "replaces {fields} and adds an example": "remplace {fields} et ajoute un exemple",
+  "an example of the entry": "un exemple de l’entrée",
+  "the translation of the example": "la traduction de l’exemple"
 }

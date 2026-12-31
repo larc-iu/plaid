@@ -41,6 +41,8 @@ import { NotUtf8FileError, readTextFile } from '@ui/lib/textFile.js';
 import {
   FORM,
   IGNORE,
+  EXAMPLE,
+  EXAMPLE_TRANSLATION,
   DEFAULT_STRATEGIES,
   OVERRIDE_VALUES,
   TARGETED_POLICY,
@@ -269,13 +271,30 @@ const ValueCell = ({ value, clash, add }) => (
   </td>
 );
 
+// The example a row brings, or the one an entry already has of the same text,
+// with its translation under it. Green where the row adds it.
+const ExampleCell = ({ example, add }) => (
+  <td className="break-words px-1 align-top">
+    {example && (
+      <span dir="auto" className={cn(add && 'font-semibold text-success-foreground')}>
+        {example.text}
+      </span>
+    )}
+    {example?.translation && (
+      <span dir="auto" className="block italic text-muted-foreground">
+        ‘{example.translation}’
+      </span>
+    )}
+  </td>
+);
+
 // One decision, laid out so the judgement is possible: what the file says, what
 // is already in the vocabulary that it collided with, and the choice. The two
 // sides share a column per field so they can be read down rather than
 // re-scanned across. Showing the matched entries at all is the whole point.
 // "differs on gloss" is not something you can act on without seeing the entry
 // it differs from.
-const DecisionRow = ({ d, columns, override, fallback, onChoose }) => {
+const DecisionRow = ({ d, columns, withExamples, override, fallback, onChoose }) => {
   const has = (values, f) => String(values?.[f] ?? '').trim() !== '';
   // A field the file supplies that no matched entry has: new information.
   const added = new Set(
@@ -290,6 +309,7 @@ const DecisionRow = ({ d, columns, override, fallback, onChoose }) => {
   // Against the row, every disagreement across the matches it was weighed on.
   const rowClash = new Set(d.matches.flatMap((m) => [...clashWith(m)]));
   const shownMatches = d.matches.slice(0, MAX_MATCHES);
+  const addsExample = d.changes.some((c) => c.field === EXAMPLE);
 
   return (
     <div className="border-b px-2 py-2 last:border-b-0">
@@ -323,7 +343,7 @@ const DecisionRow = ({ d, columns, override, fallback, onChoose }) => {
         </div>
       </div>
 
-      {columns.length > 0 && (
+      {(columns.length > 0 || withExamples) && (
         <table className="mt-1 w-full table-fixed rounded-md bg-muted/40 text-xs">
           <thead>
             <tr>
@@ -333,6 +353,11 @@ const DecisionRow = ({ d, columns, override, fallback, onChoose }) => {
                   {fieldDisplayName(f)}
                 </th>
               ))}
+              {withExamples && (
+                <th className="px-1 pt-1 text-left font-normal text-muted-foreground">
+                  {t('Example')}
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -341,6 +366,7 @@ const DecisionRow = ({ d, columns, override, fallback, onChoose }) => {
               {columns.map((f) => (
                 <ValueCell key={f} value={d.values[f]} clash={rowClash.has(f)} add={added.has(f)} />
               ))}
+              {withExamples && <ExampleCell example={d.example} add={addsExample} />}
             </tr>
             {shownMatches.map((m, i) => {
               const clash = clashWith(m);
@@ -364,12 +390,16 @@ const DecisionRow = ({ d, columns, override, fallback, onChoose }) => {
                   {columns.map((f) => (
                     <ValueCell key={f} value={m.values[f]} clash={clash.has(f)} />
                   ))}
+                  {withExamples && <ExampleCell example={m.example} />}
                 </tr>
               );
             })}
             {d.matches.length > shownMatches.length && (
               <tr>
-                <td className="px-2 py-0.5 text-muted-foreground" colSpan={columns.length + 1}>
+                <td
+                  className="px-2 py-0.5 text-muted-foreground"
+                  colSpan={columns.length + 1 + (withExamples ? 1 : 0)}
+                >
                   {t('and {n} more with this form', {
                     n: d.matches.length - shownMatches.length,
                   })}
@@ -960,6 +990,18 @@ export const BulkAddDialog = ({
                           {fieldDisplayName(f)}
                         </option>
                       ))}
+                      {[
+                        [EXAMPLE, t('Example')],
+                        [EXAMPLE_TRANSLATION, t('Example translation')],
+                      ].map(([value, label]) => (
+                        <option
+                          key={value}
+                          value={value}
+                          disabled={target !== value && usedFields.includes(value)}
+                        >
+                          {label}
+                        </option>
+                      ))}
                       <option value={IGNORE}>{t("Don't import")}</option>
                     </select>
                   </td>
@@ -1052,6 +1094,14 @@ export const BulkAddDialog = ({
                 {fieldDisplayDescription(f)}
               </LegendEntry>
             ))}
+            <LegendEntry term={t('{field} (optional):', { field: t('Example') })}>
+              {t('A sentence showing the entry in use, added to its examples as text.')}
+            </LegendEntry>
+            <LegendEntry term={t('{field} (optional):', { field: t('Example translation') })}>
+              {t(
+                'The translation of the example in the same row. Left out of a row with no example.',
+              )}
+            </LegendEntry>
             {/* A field no column supplies may be the one a left-out column
                 holds, so the way to keep it is to pick that field, and adding
                 a field is said only when every field has its column. */}
@@ -1081,6 +1131,7 @@ export const BulkAddDialog = ({
     const columns = fieldNames.filter((f) =>
       visible.some((d) => has(d.values, f) || d.matches.some((m) => has(m.values, f))),
     );
+    const withExamples = visible.some((d) => d.example);
     // One answer for everything the filter has selected. Offered only where it
     // means the same thing for every row: the answers common to the classes on
     // screen, which for a mixed view is their overlap and for new or already
@@ -1166,6 +1217,7 @@ export const BulkAddDialog = ({
                   key={d.line}
                   d={d}
                   columns={columns}
+                  withExamples={withExamples}
                   override={overrides[d.line]}
                   fallback={strategies[d.kind]}
                   onChoose={(value) =>

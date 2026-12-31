@@ -20,7 +20,7 @@ const FIELD_CONFIG = inherent(
   'A column header names a field and nothing else about it. Bulk Add sets no field configuration.',
 );
 const NOT_A_FIELD = inherent(
-  "The columns are the form, the number and the vocabulary's declared fields. A key no field declares has no column, and Bulk Add writes declared fields only.",
+  "The columns are the form, the number and the vocabulary's declared fields. A key no field declares has no column, and of what no field declares Bulk Add writes only examples.",
 );
 // Also fixed on 2026-09-17: a vocabulary with a field of its own called Number had two columns
 // of that name, and the entry's number, being the first, landed in the field. The number column
@@ -160,7 +160,9 @@ export default {
     'item.exampleCorpus': inherent(
       'A promoted example is a reference to a token in a document. It is not a field, and a spreadsheet cell cannot hold a reference Bulk Add could resolve.',
     ),
-    'item.exampleText': NOT_A_FIELD,
+    'item.exampleText': inherent(
+      "The columns are the form, the number and the vocabulary's declared fields, so the file has no example column for Bulk Add to read.",
+    ),
     'item.flexIdentity': NOT_A_FIELD,
     'item.provenance': NOT_A_FIELD,
     'item.zeroMorph': carried,

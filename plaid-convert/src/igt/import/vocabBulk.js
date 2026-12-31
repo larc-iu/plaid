@@ -12,8 +12,10 @@
 //
 //   new        no entry has this form                      → create
 //   identical  an entry already has every value in the row → skip (a no-op)
+//              and its example, when the row has one
 //   enrich     one entry has this form, agrees everywhere  → fill its blanks
 //              it has a value, and the row fills a blank
+//              or brings an example
 //   conflict   entries with this form all disagree with    → skip / new sense /
 //              the row on some value                          overwrite
 //   ambiguous  several entries could be enriched and     → skip / new sense
@@ -29,14 +31,24 @@ import { entryForm } from '../../client/entryForms.js';
 import { FLEX_MORPH_TYPES } from '../domain/affixMarkers.js';
 import { entryTagsetFor, isValueAllowed, tagsetEnforces } from '../domain/tagsets.js';
 import { fieldBaseName } from '../domain/vocabFields.js';
-import { buildItemNumbers, buildSenseTree, morphTypeOf } from '../domain/vocabDictionary.js';
+import {
+  EXAMPLES_KEY,
+  buildItemNumbers,
+  buildSenseTree,
+  morphTypeOf,
+} from '../domain/vocabDictionary.js';
 import { parseDelimited } from '../../ui/lib/delimited.js';
 import { formatMessage, message } from '../../messages.js';
 import { tsvCell } from '../export/vocabTsv.js';
 
-/** Mapping sentinels: a column becomes the item's form, or is left out. */
+/**
+ * Mapping sentinels: a column becomes the item's form, or is left out, or
+ * holds an example sentence of the entry or that sentence's translation.
+ */
 export const FORM = '__form__';
 export const IGNORE = '__ignore__';
+export const EXAMPLE = '__example__';
+export const EXAMPLE_TRANSLATION = '__example_translation__';
 
 // ---------------------------------------------------------------------------
 // 0. value normalization
@@ -241,6 +253,14 @@ const FIELD_ALIASES = {
   morphType: ['morph type', 'morpheme type', 'type'],
 };
 
+// The headers of an example column and of its translation: these names and
+// their plurals. They are not looked for inside a longer header, since
+// "Example sentence in English" is as likely a translation as an example.
+const EXAMPLE_HEADERS = new Map([
+  ['example', EXAMPLE],
+  ['exampletranslation', EXAMPLE_TRANSLATION],
+]);
+
 // Columns our own export emits that must never be read back in as data.
 const EXPORT_ONLY = new Set(['uses', 'id'].map(normalizeHeader));
 
@@ -268,8 +288,8 @@ const CONTAINS = 3;
 
 /**
  * Match one header cell to a mapping target, and say how good the match is:
- * `{target, rank}` with target FORM, IGNORE or a field name, or null when
- * nothing recognizes it.
+ * `{target, rank}` with target FORM, IGNORE, EXAMPLE, EXAMPLE_TRANSLATION or a
+ * field name, or null when nothing recognizes it.
  *
  * @param {string} cell - the header cell
  * @param {string[]} fieldNames - the vocabulary's field names
@@ -290,6 +310,7 @@ export const rankHeader = (cell, fieldNames, humanize = (n) => n) => {
   }
   if (EXPORT_ONLY.has(n)) return { target: IGNORE, rank: ALIAS };
   if (FORM_ALIASES.has(n)) return { target: FORM, rank: ALIAS };
+  if (EXAMPLE_HEADERS.has(n)) return { target: EXAMPLE_HEADERS.get(n), rank: EXACT };
   for (const field of fieldNames) {
     // No more words than the alias has: "Gloss (es)" is not "glosses".
     if (
@@ -324,6 +345,8 @@ export const rankHeader = (cell, fieldNames, humanize = (n) => n) => {
     );
   if (plural) return { target: plural, rank: PLURAL };
   if (singular && FORM_ALIASES.has(singular)) return { target: FORM, rank: PLURAL };
+  if (singular && EXAMPLE_HEADERS.has(singular))
+    return { target: EXAMPLE_HEADERS.get(singular), rank: PLURAL };
   const contained = unique((f) =>
     [f, humanize(f)].some((name) => {
       const run = headerWords(name);
@@ -495,8 +518,8 @@ export const columnsAt = (
 };
 
 /**
- * The mapping with column `index` set to `target` (a field name, FORM or
- * IGNORE). The form comes from exactly one column, so claiming it releases
+ * The mapping with column `index` set to `target` (a field name or one of the
+ * sentinels). The form comes from exactly one column, so claiming it releases
  * the column that had it.
  */
 export const withColumn = (mapping, index, target) => {
@@ -559,7 +582,11 @@ export const guessColumns = (rows, fieldNames, humanize = (n) => n) => {
  *
  * A line break inside a cell is read as a space, as the review shows it.
  *
- * @returns {{line: number, form: string, values: object, rejected: {field, value}[]}[]}
+ * A row whose EXAMPLE column is filled carries `example`, `{text, translation?}`
+ * as an import stores one (lexiconPlan.js). A translation alone is left out.
+ *
+ * @returns {{line: number, form: string, values: object, rejected: {field, value}[],
+ *   example?: {text: string, translation?: string}}[]}
  */
 export const rowsToEntries = (
   rows,
@@ -595,10 +622,15 @@ export const rowsToEntries = (
     const morphType = read.morphType;
     const values = {};
     const rejected = [];
+    const sentence = {};
     mapping.forEach((target, i) => {
       if (target === IGNORE || target === FORM) return;
       const raw = cellOf(i);
       if (!raw) return;
+      if (target === EXAMPLE || target === EXAMPLE_TRANSLATION) {
+        sentence[target] = raw;
+        return;
+      }
       const value = clean(target, raw, { morphType, form });
       if (value) values[target] = value;
       else rejected.push({ field: target, value: raw });
@@ -609,7 +641,10 @@ export const rowsToEntries = (
       else rejected.push({ field, value: String(raw).trim() });
     }
     if (morphType !== givenType) values.morphType = morphType;
-    return { line, form, values, rejected };
+    const text = sentence[EXAMPLE];
+    const translation = sentence[EXAMPLE_TRANSLATION];
+    const example = text && { text, ...(translation && { translation }) };
+    return { line, form, values, rejected, ...(example && { example }) };
   });
 };
 
@@ -662,6 +697,54 @@ export const TARGETED_POLICY = {
   enrich: ENRICH_FILL,
 };
 
+// The example of a list whose text is `text`, or undefined. A reference to a
+// sentence of a document has no text.
+const exampleWithText = (examples, text) =>
+  examples.find((e) => typeof e?.text === 'string' && norm(e.text) === norm(text));
+
+const isExampleChange = (c) => c.field === EXAMPLE || c.field === EXAMPLE_TRANSLATION;
+
+// An example as the changes a row makes, always something added.
+const exampleChanges = (example) =>
+  example
+    ? [
+        { field: EXAMPLE, from: '', to: example.text },
+        ...(example.translation
+          ? [{ field: EXAMPLE_TRANSLATION, from: '', to: example.translation }]
+          : []),
+      ]
+    : [];
+
+// Changes as the metadata they set, examples aside (they go in one list).
+const fieldPatch = (changes) =>
+  Object.fromEntries(changes.filter((c) => !isExampleChange(c)).map((c) => [c.field, c.to]));
+
+// What `changes` do to an entry, in words. An example is only ever added, so
+// it is never among the fields a row replaces.
+const changesSaid = (changes) => {
+  const fields = Object.keys(fieldPatch(changes)).join(', ');
+  return { fields, example: changes.some(isExampleChange) };
+};
+const saysAdds = (changes) => {
+  const { fields, example } = changesSaid(changes);
+  if (!example) return message('adds {fields}', { fields });
+  return fields ? message('adds {fields} and an example', { fields }) : message('adds an example');
+};
+const saysCouldAdd = (changes) => {
+  const { fields, example } = changesSaid(changes);
+  if (!example) return message('could add {fields}', { fields });
+  return fields
+    ? message('could add {fields} and an example', { fields })
+    : message('could add an example');
+};
+const saysReplaces = (changes) => {
+  const { fields, example } = changesSaid(changes);
+  if (!example) return message('replaces {fields}', { fields });
+  return fields
+    ? message('replaces {fields} and adds an example', { fields })
+    : message('adds an example');
+};
+
 const parseAnswer = (raw) => {
   const [policy, position] = String(raw ?? '').split(':');
   const index = position ? Number(position) - 1 : null;
@@ -691,12 +774,18 @@ const parseAnswer = (raw) => {
  * A headword and its senses share a form, so a row names the ENTRY, and its
  * senses can still be picked by hand.
  *
+ * An entry's `example` goes to the end of the examples of the entry the row
+ * makes or goes to, and is not added where an example of that text is already
+ * there. It is never a disagreement: a row that agrees with an entry on every
+ * field and brings a new example is an addition to that entry.
+ *
  * @returns {{
  *   decisions: {
  *     line, form, values, kind, detail,
  *     action: 'create' | 'update' | 'skip',
  *     targetId, targetForm, candidates,
- *     matches: {form, values, pending, target}[],
+ *     example?,
+ *     matches: {form, values, pending, target, example?}[],
  *     changes: {field, from, to}[],
  *   }[],
  *   counts: object,
@@ -755,6 +844,7 @@ export const planVocabImport = ({
       id: item.id,
       form: item.form,
       values,
+      examples: Array.isArray(item?.metadata?.[EXAMPLES_KEY]) ? item.metadata[EXAMPLES_KEY] : [],
       root: !liveParent.get(item.id),
       number: numbers.get(item.id) ?? '',
     });
@@ -775,8 +865,10 @@ export const planVocabImport = ({
   };
 
   // Every value the row carries, as something it would add from nothing.
-  const additions = (entry, fields) =>
-    fields.map((f) => ({ field: f, from: '', to: entry.values[f] }));
+  const additions = (entry, fields) => [
+    ...fields.map((f) => ({ field: f, from: '', to: entry.values[f] })),
+    ...exampleChanges(entry.example),
+  ];
 
   // The row against one candidate, field by field: a blank `from` is an
   // addition, a filled one is a disagreement.
@@ -785,18 +877,48 @@ export const planVocabImport = ({
       .filter((f) => norm(candidate.values[f]) !== norm(entry.values[f]))
       .map((f) => ({ field: f, from: candidate.values[f] ?? '', to: entry.values[f] }));
 
+  const holdsExample = (candidate, entry) =>
+    !entry.example || !!exampleWithText(candidate.examples, entry.example.text);
+
+  // What writing the row to one candidate changes: the fields it differs on,
+  // and its example when the candidate has none of that text.
+  const changesTo = (candidate, entry, fields) => [
+    ...diffAgainst(candidate, entry, fields),
+    ...(holdsExample(candidate, entry) ? [] : exampleChanges(entry.example)),
+  ];
+
+  // Write `changes` to an entry of the pool. The examples are one list, set
+  // whole. An entry this same import is about to create takes them into that
+  // pending create instead of being written twice, which is no business of the
+  // reader: both report the same way.
+  const write = (target, entry, changes) => {
+    const patch = fieldPatch(changes);
+    Object.assign(target.values, patch);
+    if (changes.some(isExampleChange)) {
+      target.examples = [...target.examples, entry.example];
+      patch[EXAMPLES_KEY] = target.examples;
+    }
+    if (target.id == null) Object.assign(target.pending.metadata, patch);
+    else addUpdate(target.id, patch);
+  };
+
   // A candidate frozen at decision time. Pool values are mutated as later rows
   // fill blanks in, so a live reference would show a reviewer the wrong thing.
   // `canTarget` is false for a candidate that cannot receive this row: an
-  // ambiguous row can only expand an entry it agrees with.
-  const snapshot = (c, target, canTarget = true) => ({
-    form: c.form,
-    number: c.number ?? '',
-    values: { ...c.values },
-    pending: c.id == null,
-    target: !!target,
-    canTarget,
-  });
+  // ambiguous row can only expand an entry it agrees with. `example` is the one
+  // it already holds of the row's text.
+  const snapshot = (c, entry, target, canTarget = true) => {
+    const example = entry.example && exampleWithText(c.examples, entry.example.text);
+    return {
+      form: c.form,
+      number: c.number ?? '',
+      values: { ...c.values },
+      pending: c.id == null,
+      target: !!target,
+      canTarget,
+      ...(example && { example }),
+    };
+  };
 
   // Each decision that writes, with the candidate it writes to, for the
   // tagset check once every row has landed (below).
@@ -806,6 +928,7 @@ export const planVocabImport = ({
       line: entry.line,
       form: entry.form,
       values: { ...entry.values },
+      ...(entry.example && { example: entry.example }),
       targetId: null,
       targetForm: null,
       candidates: 0,
@@ -820,14 +943,19 @@ export const planVocabImport = ({
   const createFrom = (entry, fields, kind, detail, extra = {}) => {
     // Stored as typed (trimmed only): NFC is how we COMPARE forms, not a
     // normalization we impose on the user's orthography.
-    const metadata = { ...entry.values };
+    const examples = entry.example ? [entry.example] : [];
+    const metadata = {
+      ...entry.values,
+      ...(examples.length && { [EXAMPLES_KEY]: examples }),
+    };
     const pending = { form: String(entry.form).trim(), metadata };
     creates.push(pending);
     // What this run creates is an entry of its own, never a sense.
     const created = {
       id: null,
       form: pending.form,
-      values: metadata,
+      values: { ...entry.values },
+      examples,
       pending,
       root: true,
       number: '',
@@ -863,8 +991,10 @@ export const planVocabImport = ({
     }
 
     // Already covered: some entry with this form holds every value in the row
-    // (vacuously true for a form-only row, which is then nothing new to say).
-    const same = candidates.find((c) => !diffAgainst(c, entry, fields).length);
+    // (vacuously true for a form-only row, which is then nothing new to say),
+    // and its example.
+    const agreeing = candidates.filter((c) => !diffAgainst(c, entry, fields).length);
+    const same = agreeing.find((c) => holdsExample(c, entry));
     if (same) {
       counts.identical += 1;
       record(entry, {
@@ -873,7 +1003,7 @@ export const planVocabImport = ({
         targetId: same.id,
         targetForm: same.form,
         candidates: candidates.length,
-        matches: candidates.map((c) => snapshot(c, c === same)),
+        matches: candidates.map((c) => snapshot(c, entry, c === same)),
         detail: message('already present'),
       });
       continue;
@@ -885,39 +1015,51 @@ export const planVocabImport = ({
       fields.every((f) => blank(c.values[f]) || norm(c.values[f]) === norm(entry.values[f])),
     );
 
-    // A form shared by a headword and its senses is one entry: a row names
-    // the ENTRY, so a headword that contradicts the row is a disagreement
-    // even when a blank sense under it would take the row's values. Left to
-    // enrich, the row would land on that sense, which nothing on the
-    // comparison lets the reviewer redirect.
+    // Where the row goes unless a reviewer says otherwise. An entry that has
+    // every value of the row already (it only brings an example) comes before
+    // one with blanks to fill.
+    //
+    // A form shared by a headword and its senses is not really a question: the
+    // row names the ENTRY, as a bare form does everywhere else. The senses stay
+    // on the comparison, and a reviewer can still target one. Two headwords
+    // sharing a form are a real question, and stay one.
+    //
+    // So a headword that contradicts the row is a disagreement even when a
+    // blank sense under it would take the row's values. Left to enrich, the
+    // row would land on that sense, which nothing on the comparison lets the
+    // reviewer redirect.
+    const fitting = agreeing.length ? agreeing : compatible;
+    const heads = fitting.filter((c) => c.root);
     const onlySenseWhileHeadwordDisagrees =
-      compatible.length === 1 &&
-      !compatible[0].root &&
+      !agreeing.length &&
+      fitting.length === 1 &&
+      !heads.length &&
       candidates.some((c) => c.root && !compatible.includes(c));
-    if (compatible.length === 1 && !onlySenseWhileHeadwordDisagrees) {
+    let fits = null;
+    if (fitting.length === 1 && !onlySenseWhileHeadwordDisagrees) fits = fitting[0];
+    else if (fitting.length > 1 && heads.length === 1) fits = heads[0];
+    if (fits) {
       counts.enrich += 1;
-      const { policy: onePolicy, index: oneIndex } = answerFor('enrich', entry.line, candidates);
+      const { policy, index } = answerFor('enrich', entry.line, candidates);
       // Only a candidate the row does not contradict can take it: filling a
       // blank is what enrich means, and the other candidates are here for the
       // reader to see, not to be written over.
-      const onePick = oneIndex != null ? candidates[oneIndex] : null;
-      const oneRefused = onePick != null && !compatible.includes(onePick);
-      const target = oneRefused || !onePick ? compatible[0] : onePick;
-      const changes = diffAgainst(target, entry, fields);
-      const patch = Object.fromEntries(changes.map((c) => [c.field, c.to]));
-      const added = changes.map((c) => c.field).join(', ');
+      const pick = index != null ? candidates[index] : null;
+      const refused = pick != null && !compatible.includes(pick);
+      const target = refused || !pick ? fits : pick;
+      const changes = changesTo(target, entry, fields);
       const base = {
         kind: 'enrich',
         targetId: target.id,
         targetForm: target.form,
         candidates: candidates.length,
-        matches: candidates.map((c) => snapshot(c, c === target, compatible.includes(c))),
+        matches: candidates.map((c) => snapshot(c, entry, c === target, compatible.includes(c))),
         changes,
       };
       // A pick the row contradicts is not quietly rerouted to another entry:
       // the reviewer named one, and writing to a different one is worse than
       // writing to none.
-      if (oneRefused) {
+      if (refused) {
         record(entry, {
           ...base,
           action: 'skip',
@@ -925,90 +1067,12 @@ export const planVocabImport = ({
         });
         continue;
       }
-      if (onePolicy !== ENRICH_FILL) {
-        record(entry, {
-          ...base,
-          action: 'skip',
-          detail: message('could add {fields}', { fields: added }),
-        });
+      if (policy !== ENRICH_FILL) {
+        record(entry, { ...base, action: 'skip', detail: saysCouldAdd(changes) });
         continue;
       }
-      Object.assign(target.values, patch);
-      if (target.id == null) {
-        // Filling in an entry this same import is about to create, so fold the
-        // values into that pending create instead of writing twice. Same
-        // outcome as patching a stored entry, so it reports the same way: the
-        // difference is which call we make, which is no business of the reader.
-        Object.assign(target.pending.metadata, patch);
-      } else {
-        addUpdate(target.id, patch);
-      }
-      wrote.push([
-        record(entry, {
-          ...base,
-          action: 'update',
-          detail: message('adds {fields}', { fields: added }),
-        }),
-        target,
-      ]);
-      continue;
-    }
-
-    // A form shared by a headword and its senses is not really a question: the
-    // row names the ENTRY, as a bare form does everywhere else. The senses stay
-    // on the comparison, and a reviewer can still target one. Two headwords
-    // sharing a form are a real question, and stay one.
-    const heads = compatible.filter((c) => c.root);
-    if (compatible.length > 1 && heads.length === 1) {
-      counts.enrich += 1;
-      const { policy: enrichPolicy, index: enrichIndex } = answerFor(
-        'enrich',
-        entry.line,
-        candidates,
-      );
-      // The row names the ENTRY unless a reviewer has picked one of its senses,
-      // and only a candidate the row does not contradict can be picked.
-      const enrichPick = enrichIndex != null ? candidates[enrichIndex] : null;
-      const enrichRefused = enrichPick != null && !compatible.includes(enrichPick);
-      const target = enrichRefused || !enrichPick ? heads[0] : enrichPick;
-      const changes = diffAgainst(target, entry, fields);
-      const patch = Object.fromEntries(changes.map((c) => [c.field, c.to]));
-      const added = changes.map((c) => c.field).join(', ');
-      const base = {
-        kind: 'enrich',
-        targetId: target.id,
-        targetForm: target.form,
-        candidates: candidates.length,
-        matches: candidates.map((c) => snapshot(c, c === target, compatible.includes(c))),
-        changes,
-      };
-      if (enrichRefused) {
-        record(entry, {
-          ...base,
-          action: 'skip',
-          detail: message('the entry chosen disagrees with this row'),
-        });
-        continue;
-      }
-      if (enrichPolicy !== ENRICH_FILL) {
-        record(entry, {
-          ...base,
-          action: 'skip',
-          detail: message('could add {fields}', { fields: added }),
-        });
-        continue;
-      }
-      Object.assign(target.values, patch);
-      if (target.id == null) Object.assign(target.pending.metadata, patch);
-      else addUpdate(target.id, patch);
-      wrote.push([
-        record(entry, {
-          ...base,
-          action: 'update',
-          detail: message('adds {fields}', { fields: added }),
-        }),
-        target,
-      ]);
+      write(target, entry, changes);
+      wrote.push([record(entry, { ...base, action: 'update', detail: saysAdds(changes) }), target]);
       continue;
     }
 
@@ -1021,27 +1085,27 @@ export const planVocabImport = ({
       // can be expanded: the others contradict the row somewhere.
       const chosen = index != null ? candidates[index] : null;
       if (chosen && compatible.includes(chosen)) {
-        const changes = diffAgainst(chosen, entry, fields);
-        const patch = Object.fromEntries(changes.map((c) => [c.field, c.to]));
-        Object.assign(chosen.values, patch);
-        if (chosen.id == null) Object.assign(chosen.pending.metadata, patch);
-        else addUpdate(chosen.id, patch);
+        const changes = changesTo(chosen, entry, fields);
+        const matches = candidates.map((c) =>
+          snapshot(c, entry, c === chosen, compatible.includes(c)),
+        );
+        write(chosen, entry, changes);
         const decision = record(entry, {
           kind: 'ambiguous',
           action: 'update',
           targetId: chosen.id,
           targetForm: chosen.form,
           candidates: candidates.length,
-          matches: candidates.map((c) => snapshot(c, c === chosen, compatible.includes(c))),
+          matches,
           changes,
-          detail: message('adds {fields}', { fields: changes.map((c) => c.field).join(', ') }),
+          detail: saysAdds(changes),
         });
         wrote.push([decision, chosen]);
         continue;
       }
       const extra = {
         candidates: candidates.length,
-        matches: candidates.map((c) => snapshot(c, false, compatible.includes(c))),
+        matches: candidates.map((c) => snapshot(c, entry, false, compatible.includes(c))),
       };
       if (policy === AMBIGUOUS_NEW) {
         createFrom(
@@ -1078,7 +1142,7 @@ export const planVocabImport = ({
             candidates.findIndex((c) => c.root),
           )
       ];
-    const changes = diffAgainst(first, entry, fields);
+    const changes = changesTo(first, entry, fields);
     const clashed = changes
       .filter((c) => c.from !== '')
       .map((c) => c.field)
@@ -1089,7 +1153,7 @@ export const planVocabImport = ({
       targetForm: first.form,
       candidates: candidates.length,
       matches: candidates.map((c) =>
-        snapshot(c, c === first && (candidates.length === 1 || chosenIndex != null)),
+        snapshot(c, entry, c === first && (candidates.length === 1 || chosenIndex != null)),
       ),
       changes,
     };
@@ -1104,29 +1168,17 @@ export const planVocabImport = ({
           targetId: first.id,
           targetForm: first.form,
           candidates: candidates.length,
-          matches: candidates.map((c) => snapshot(c, false)),
+          matches: candidates.map((c) => snapshot(c, entry, false)),
         },
       );
       continue;
     }
     if (mode === CONFLICT_OVERWRITE && (candidates.length === 1 || chosenIndex != null)) {
-      const patch = Object.fromEntries(changes.map((c) => [c.field, c.to]));
-      const replaced = Object.keys(patch).join(', ');
-      Object.assign(first.values, patch);
-      if (first.id == null) {
-        // The only entry with this form is one this import is adding a few rows
-        // up, so the replacement lands on that pending entry. Dropping it here
-        // (there is no id to patch) would ignore the answer without saying so.
-        Object.assign(first.pending.metadata, patch);
-      } else {
-        addUpdate(first.id, patch);
-      }
+      // Where the only entry with this form is one this import is adding a few
+      // rows up, the replacement lands on that pending entry.
+      write(first, entry, changes);
       wrote.push([
-        record(entry, {
-          ...base,
-          action: 'update',
-          detail: message('replaces {fields}', { fields: replaced }),
-        }),
+        record(entry, { ...base, action: 'update', detail: saysReplaces(changes) }),
         first,
       ]);
       continue;
@@ -1158,6 +1210,7 @@ export const planVocabImport = ({
       const bad = d.changes.filter(
         (c) =>
           c.field !== 'morphType' &&
+          !isExampleChange(c) &&
           norm(out?.[c.field]) === norm(c.to) &&
           refuses(c.field, c.to, { morphType, form: target.form }),
       );
@@ -1166,14 +1219,12 @@ export const planVocabImport = ({
       d.rejected = bad.map((c) => ({ field: c.field, value: c.to }));
       d.changes = d.changes.filter((c) => !bad.includes(c));
       if (d.action !== 'update') continue;
-      const left = d.changes.map((c) => c.field).join(', ');
-      if (!left) {
+      if (!d.changes.length) {
         d.action = 'skip';
         d.detail = message('{fields} not accepted', { fields: bad.map((c) => c.field).join(', ') });
         // An update that replaces is a conflict overwritten, and one that adds
         // is any other.
-      } else if (d.kind === 'conflict') d.detail = message('replaces {fields}', { fields: left });
-      else d.detail = message('adds {fields}', { fields: left });
+      } else d.detail = (d.kind === 'conflict' ? saysReplaces : saysAdds)(d.changes);
     }
   }
 
@@ -1203,9 +1254,14 @@ export const rejectedFields = (entries) => {
   return out;
 };
 
+// What the report calls the changes that are not a field's. i18n-ignore: written in a file
+const CHANGE_NAMES = { [EXAMPLE]: 'example', [EXAMPLE_TRANSLATION]: 'example translation' };
+
 /** One change as a phrase: `pos: N` for an addition, `gloss: cat > wildcat` for a clash. */
-export const describeChange = (c) =>
-  c.from === '' ? `${c.field}: ${c.to}` : `${c.field}: ${c.from} > ${c.to}`;
+export const describeChange = (c) => {
+  const name = CHANGE_NAMES[c.field] ?? c.field;
+  return c.from === '' ? `${name}: ${c.to}` : `${name}: ${c.from} > ${c.to}`;
+};
 
 /**
  * The whole plan as a TSV the user can open in a spreadsheet, still the way to

@@ -47,11 +47,11 @@ const lexicon = async (stamp) => {
   return { vocab, ids };
 };
 
-const openReview = async (page, vocab) => {
+const openReview = async (page, vocab, table = TABLE) => {
   await seedAuth(page);
   await page.goto(`/#/vocabularies/${vocab.id}`);
   await page.getByRole('button', { name: 'Bulk Add' }).click();
-  await page.locator('textarea').fill(TABLE);
+  await page.locator('textarea').fill(table);
   await page.getByRole('button', { name: 'Next: columns' }).click();
   await page.getByRole('button', { name: 'Next: review' }).click();
 };
@@ -89,6 +89,41 @@ test('writes what the review counts: new entries, blanks filled, an off-list val
     // X is not on the closed list, so it is left out of the row.
     ['tami', { gloss: 'fish' }],
   ]);
+});
+
+test('stores example sentences as text on the entries, once', async ({ page }) => {
+  const { vocab, ids } = await lexicon(Date.now() + 2);
+  const mine = { text: 'nima ta', translation: 'your hand' };
+  await client.vocabItems.patchMetadata(ids.n2, [{ op: 'set', path: ['examples'], value: [mine] }]);
+  const table = [
+    'Form\tGloss\tExample\tExample translation',
+    'kai\teat\tkai ni\tI eat',
+    'nima\tarm\tnima ni\tmy arm',
+    'loa\twater\t\tthe water',
+  ].join('\n');
+  await openReview(page, vocab, table);
+  await expect(page.getByText('(adds an example)')).toBeVisible();
+  await page.getByRole('button', { name: 'Add 2 · update 1' }).click();
+  await expect(page.getByText('Bulk Add complete')).toBeVisible({ timeout: 30_000 });
+
+  const after = await client.vocabLayers.get(vocab.id, true);
+  const of = (form) => after.items.find((it) => it.form === form).metadata;
+  expect(of('kai')).toEqual({ gloss: 'eat', examples: [{ text: 'kai ni', translation: 'I eat' }] });
+  expect(of('loa')).toEqual({ gloss: 'water' });
+  // The sense that agrees with the row takes it after its own, and keeps its place.
+  expect(after.items.find((it) => it.id === ids.n2).metadata).toEqual({
+    gloss: 'arm',
+    parent: ids.n1,
+    senseOrder: 1,
+    examples: [mine, { text: 'nima ni', translation: 'my arm' }],
+  });
+
+  // The same table again has nothing to add.
+  await page.getByRole('button', { name: 'Bulk Add' }).click();
+  await page.locator('textarea').fill(table);
+  await page.getByRole('button', { name: 'Next: columns' }).click();
+  await page.getByRole('button', { name: 'Next: review' }).click();
+  await expect(page.getByRole('button', { name: 'Nothing to import' })).toBeDisabled();
 });
 
 test('shows the review again when an entry changed after it, and writes nothing', async ({

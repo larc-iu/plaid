@@ -3,6 +3,8 @@ import { parseDelimited } from '../../ui/lib/delimited.js';
 import {
   FORM,
   IGNORE,
+  EXAMPLE,
+  EXAMPLE_TRANSLATION,
   ENRICH_SKIP,
   CONFLICT_NEW,
   CONFLICT_OVERWRITE,
@@ -1279,5 +1281,205 @@ describe('a header with a language in brackets', () => {
     ]);
     // The field that says the language itself is the closer one.
     expect(matchHeader('POS (eng)', ['pos', 'pos (eng)'])).toBe('pos (eng)');
+  });
+});
+
+describe('an example column', () => {
+  const read = (cells, mapping = [FORM, 'gloss', EXAMPLE, EXAMPLE_TRANSLATION]) =>
+    rowsToEntries([{ line: 1, cells }], mapping)[0];
+  const row = (line, form, values, text, translation) => ({
+    ...entry(line, form, values),
+    ...(text && { example: { text, ...(translation && { translation }) } }),
+  });
+  const kai = (examples, more = {}) => ({
+    id: 'k',
+    form: 'kai',
+    metadata: { gloss: 'eat', ...more, ...(examples && { examples }) },
+  });
+  const shown = (d) => [d.kind, d.action, d.detail];
+
+  it('is found by its own name or the plural, never inside a longer header', () => {
+    const target = (cell, fields = FIELDS) => matchHeader(cell, fields, humanize);
+    expect(target('Example')).toBe(EXAMPLE);
+    expect(target('examples')).toBe(EXAMPLE);
+    expect(target('Example Translation')).toBe(EXAMPLE_TRANSLATION);
+    expect(target('example_translations')).toBe(EXAMPLE_TRANSLATION);
+    expect(target('Example sentence in English')).toBeNull();
+    expect(target('en_exampleSentence')).toBeNull();
+    // A field the vocabulary declares under that name comes first.
+    expect(target('Example', ['Example'])).toBe('Example');
+  });
+
+  it('gives a row the text and its translation, as an import stores them', () => {
+    expect(read(['kai', 'eat', 'kai ni', 'I eat'])).toEqual({
+      line: 1,
+      form: 'kai',
+      values: { gloss: 'eat' },
+      rejected: [],
+      example: { text: 'kai ni', translation: 'I eat' },
+    });
+    expect(read(['kai', 'eat', 'kai ni', ' ']).example).toEqual({ text: 'kai ni' });
+  });
+
+  it('makes a line break in the cell one space', () => {
+    expect(read(['kai', '', ' kai \r\n ni\n\nta ', 'I\neat']).example).toEqual({
+      text: 'kai ni ta',
+      translation: 'I eat',
+    });
+  });
+
+  it('adds nothing for an empty example, or a translation alone', () => {
+    for (const cells of [
+      ['kai', 'eat', '', ''],
+      ['kai', 'eat', ' \n ', 'I eat'],
+    ]) {
+      expect(read(cells)).not.toHaveProperty('example');
+    }
+    expect(read(['kai', 'eat', 'I eat'], [FORM, 'gloss', EXAMPLE_TRANSLATION])).toEqual(
+      entry(1, 'kai', { gloss: 'eat' }),
+    );
+  });
+
+  it('is stored on a new entry', () => {
+    const p = plan([row(1, 'kai', { gloss: 'eat' }, 'kai ni', 'I eat')], []);
+    expect(p.creates).toEqual([
+      {
+        form: 'kai',
+        metadata: { gloss: 'eat', examples: [{ text: 'kai ni', translation: 'I eat' }] },
+      },
+    ]);
+  });
+
+  it('makes a row that agrees on every field an addition, at the end of what is there', () => {
+    const there = [
+      { document: 'd', token: 't' },
+      { text: 'kai ta', translation: 'you eat' },
+    ];
+    const p = plan([row(1, 'kai', { gloss: 'eat' }, 'kai ni', 'I eat')], [kai(there)]);
+    expect(p.updates).toEqual([
+      { id: 'k', patch: { examples: [...there, { text: 'kai ni', translation: 'I eat' }] } },
+    ]);
+    expect(p.counts).toMatchObject({ enrich: 1, identical: 0 });
+    expect(shown(p.decisions[0])).toEqual(['enrich', 'update', 'adds an example']);
+    expect(p.decisions[0].changes).toEqual([
+      { field: EXAMPLE, from: '', to: 'kai ni' },
+      { field: EXAMPLE_TRANSLATION, from: '', to: 'I eat' },
+    ]);
+    expect(serializeImportReport(p.decisions)).toContain(
+      'adds an example\texample: kai ni · example translation: I eat',
+    );
+  });
+
+  it('goes with the blanks a row fills', () => {
+    const p = plan([row(1, 'kai', { gloss: 'eat', pos: 'v' }, 'kai ni')], [kai()]);
+    expect(p.updates).toEqual([{ id: 'k', patch: { pos: 'v', examples: [{ text: 'kai ni' }] } }]);
+    expect(p.decisions[0].detail).toBe('adds pos and an example');
+  });
+
+  it('is not added again, whatever its normalization, spaces or translation', () => {
+    const there = [{ text: ' k\u00e1i ni ', translation: 'I eat' }];
+    const again = row(1, 'kai', { gloss: 'eat' }, 'ka\u0301i ni', 'I am eating');
+    const p = plan([again], [kai(there)]);
+    expect(p.updates).toEqual([]);
+    expect(shown(p.decisions[0])).toEqual(['identical', 'skip', 'already present']);
+    const filled = plan([{ ...again, values: { gloss: 'eat', pos: 'v' } }], [kai(there)]);
+    expect(filled.updates).toEqual([{ id: 'k', patch: { pos: 'v' } }]);
+    expect(filled.decisions[0].detail).toBe('adds pos');
+  });
+
+  it('adds nothing the second time the same file is imported', () => {
+    const rows = [
+      row(1, 'kai', { gloss: 'eat' }, 'kai ni'),
+      row(2, 'kai', { gloss: 'eat' }, 'kai ta'),
+      row(3, 'kai', { gloss: 'eat' }, 'kai ni'),
+      row(4, 'loa', {}, 'loa ni'),
+    ];
+    const first = plan(rows, []);
+    expect(first.creates).toEqual([
+      {
+        form: 'kai',
+        metadata: { gloss: 'eat', examples: [{ text: 'kai ni' }, { text: 'kai ta' }] },
+      },
+      { form: 'loa', metadata: { examples: [{ text: 'loa ni' }] } },
+    ]);
+    const stored = first.creates.map((c, i) => ({ id: `i${i}`, ...c }));
+    const second = plan(rows, stored);
+    expect([second.creates, second.updates]).toEqual([[], []]);
+    expect(second.counts.identical).toBe(4);
+  });
+
+  it('gathers the examples of several rows of one stored entry in one list', () => {
+    const rows = [
+      row(1, 'kai', { gloss: 'eat' }, 'kai ni'),
+      row(2, 'kai', { gloss: 'eat' }, 'kai ta'),
+    ];
+    expect(plan(rows, [kai([{ text: 'a' }])]).updates).toEqual([
+      { id: 'k', patch: { examples: [{ text: 'a' }, { text: 'kai ni' }, { text: 'kai ta' }] } },
+    ]);
+  });
+
+  it('adds nothing from a row that is skipped', () => {
+    const clash = row(1, 'kai', { gloss: 'food' }, 'kai ni');
+    const p = plan([clash], [kai()]);
+    expect([p.creates, p.updates]).toEqual([[], []]);
+    // The disagreement is on the gloss alone.
+    expect(shown(p.decisions[0])).toEqual(['conflict', 'skip', 'differs on gloss']);
+
+    const homographs = [
+      { id: 'a', form: 'kai', metadata: { gloss: 'eat' } },
+      { id: 'b', form: 'kai', metadata: { gloss: 'food' } },
+    ];
+    const q = plan([row(1, 'kai', {}, 'kai ni')], homographs);
+    expect(q.updates).toEqual([]);
+    expect(q.decisions[0]).toMatchObject({ kind: 'ambiguous', action: 'skip' });
+    const told = plan([row(1, 'kai', {}, 'kai ni')], homographs, {
+      overrides: { 1: targetedAnswer('fill', 1) },
+    });
+    expect(told.updates).toEqual([{ id: 'b', patch: { examples: [{ text: 'kai ni' }] } }]);
+
+    const off = plan([row(1, 'kai', { gloss: 'eat' }, 'kai ni')], [kai()], {
+      strategies: { enrich: ENRICH_SKIP },
+    });
+    expect(off.updates).toEqual([]);
+    expect(off.decisions[0].detail).toBe('could add an example');
+  });
+
+  it('is added, never replaced, where a disagreement replaces the values', () => {
+    const p = plan([row(1, 'kai', { gloss: 'food' }, 'kai ni')], [kai([{ text: 'a' }])], {
+      strategies: { conflict: CONFLICT_OVERWRITE },
+    });
+    expect(p.updates).toEqual([
+      { id: 'k', patch: { gloss: 'food', examples: [{ text: 'a' }, { text: 'kai ni' }] } },
+    ]);
+    expect(p.decisions[0].detail).toBe('replaces gloss and adds an example');
+  });
+
+  it('goes with a disagreeing row added as an entry of its own', () => {
+    const p = plan([row(1, 'kai', { gloss: 'food' }, 'kai ni')], [kai()], {
+      strategies: { conflict: CONFLICT_NEW },
+    });
+    expect(p.creates).toEqual([
+      { form: 'kai', metadata: { gloss: 'food', examples: [{ text: 'kai ni' }] } },
+    ]);
+    expect(p.updates).toEqual([]);
+  });
+
+  it('goes to the entry the row agrees with, over one with blanks and over its headword', () => {
+    const items = [
+      { id: 'h', form: 'kai', metadata: { gloss: 'eat' } },
+      { id: 's', form: 'kai', metadata: { gloss: 'food', parent: 'h', senseOrder: 1 } },
+      { id: 'b', form: 'kai', metadata: {} },
+    ];
+    expect(plan([row(1, 'kai', { gloss: 'food' }, 'kai ni')], items).updates).toEqual([
+      { id: 's', patch: { examples: [{ text: 'kai ni' }] } },
+    ]);
+  });
+
+  it('stays when the only value of its row is refused', () => {
+    const p = plan([row(1, 'kai', { gloss: 'eat', pos: 'X' }, 'kai ni')], [kai()], {
+      refuses: (field) => field === 'pos',
+    });
+    expect(p.updates).toEqual([{ id: 'k', patch: { examples: [{ text: 'kai ni' }] } }]);
+    expect(p.decisions[0].detail).toBe('adds an example');
   });
 });

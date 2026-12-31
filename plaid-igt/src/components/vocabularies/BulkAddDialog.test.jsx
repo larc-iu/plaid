@@ -141,6 +141,54 @@ describe('Bulk Add', () => {
     expect(mintedSpecs(sent, 'imports.ingest')).toHaveLength(2);
   });
 
+  it('stores an example column and its translation on new and existing entries', async () => {
+    const reference = { document: 'd', token: 't' };
+    const existingItems = [
+      { id: 'c', form: 'chat', metadata: { gloss: 'cat', homograph: 2, examples: [reference] } },
+      { id: 'l', form: 'loup', metadata: { gloss: 'wolf', examples: [{ text: 'un loup' }] } },
+    ];
+    stored = existingItems;
+    const ingest = vi.fn(async () => ({}));
+    const { view } = await open({ ingest, existingItems });
+    mounted = view;
+    await paste(
+      view,
+      [
+        'form\tgloss\tsentence\tin English',
+        'perro\tdog\tun perro\ta dog',
+        'chat\tcat\tle chat\t',
+        'loup\twolf\tun loup\ta wolf',
+        'oso\tbear\t\ta bear',
+      ].join('\n'),
+    );
+    const column = (i) => all(document.body, 'tbody select')[i];
+    expect(column(2).value).toBe('__ignore__');
+    await view.step(() => setValue(column(2), '__example__'));
+    await view.step(() => setValue(column(3), '__example_translation__'));
+    // Each is given to one column at most.
+    const offered = [...column(1).options].find((o) => o.value === '__example__');
+    expect(offered.textContent).toBe('Example');
+    expect(offered.disabled).toBe(true);
+    await view.step(() => button('Next: review').click());
+    // chat agrees with its entry, so only its example makes it a change.
+    expect(document.body.textContent).toContain('chat will be expanded (adds an example)');
+    expect(document.body.textContent).toContain('le chat');
+    expect(document.body.textContent).toContain('‘a dog’');
+    await view.step(async () => {
+      button('Add 2 · update 1').click();
+      await settle(5);
+    });
+    const [vocab] = ingest.mock.calls[0][0].project.vocabs;
+    expect(vocab.items.map((c) => [c.form, c.metadata])).toEqual([
+      ['perro', { gloss: 'dog', examples: [{ text: 'un perro', translation: 'a dog' }] }],
+      ['oso', { gloss: 'bear' }],
+    ]);
+    // The list whole, and no other key of the entry.
+    expect(vocab.setItemMetadata).toEqual([
+      { id: 'c', metadata: { examples: [reference, { text: 'le chat' }] } },
+    ]);
+  });
+
   it('pages through a long review', async () => {
     const { view } = await open();
     mounted = view;

@@ -34,7 +34,7 @@ const SENSE_ORDER_KEY = 'senseOrder';
 // import writes FLEx's homograph number here; reordering in the app
 // rewrites it 1..n. Missing or zero sorts after the numbered ones.
 const HOMOGRAPH_KEY = 'homograph';
-const EXAMPLES_KEY = 'examples';
+export const EXAMPLES_KEY = 'examples';
 
 /** The editorial status field a new vocabulary is seeded with, and its list. */
 export const STATUS_FIELD = 'status';

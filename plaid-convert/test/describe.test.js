@@ -12,7 +12,7 @@ import { formatMessage, isMessage } from '../src/messages.js';
 import { answered, ALL, cldf, eaf, lexiconTsv, srt, wav } from './fixtures.js';
 import { snapshotOfReads } from '../src/igt/fidelity/snapshotReads.js';
 import { diffSnapshots } from '../../plaid-igt/src/test/fidelity/compare.js';
-import { FORM, IGNORE } from '../src/igt/import/vocabBulk.js';
+import { EXAMPLE, EXAMPLE_TRANSLATION, FORM, IGNORE } from '../src/igt/import/vocabBulk.js';
 import { BECOMES } from '../src/igt/import/elan/settings.js';
 
 // The package takes the ids and the time from its caller: these give
@@ -745,6 +745,24 @@ group('a changed answer does what the screen does with it', () => {
     expect(entries.filter(([form]) => form === 'tami')).toHaveLength(2);
     // Only the suffix, whose marker says what it is.
     expect(entries.filter(([, , type]) => type)).toEqual([['ka', 'PL', 'suffix']]);
+  });
+
+  it('lexicon: an example column and its translation go onto the entry', async () => {
+    const table = {
+      name: 'words.tsv',
+      bytes: new TextEncoder().encode('Form\tGloss\tExample\tNote\nkai\teat\tkai ni\tI eat\n'),
+    };
+    const described = await describe([table], { from: 'lexicon' });
+    expect(described.choices.columns.value).toEqual({ 0: FORM, 1: 'gloss', 2: EXAMPLE, 3: IGNORE });
+    const { snap } = await imported(
+      'lexicon',
+      [table],
+      changed(described, { columns: { 3: EXAMPLE_TRANSLATION } }),
+    );
+    expect(snap.vocabularies[0].items[0].metadata).toEqual({
+      gloss: 'eat',
+      examples: [{ text: 'kai ni', translation: 'I eat' }],
+    });
   });
 
   it('lexicon: starting a row lower reads the columns there', async () => {

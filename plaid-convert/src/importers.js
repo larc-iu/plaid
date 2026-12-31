@@ -88,6 +88,8 @@ import {
   CONFLICT_SKIP,
   ENRICH_FILL,
   ENRICH_SKIP,
+  EXAMPLE,
+  EXAMPLE_TRANSLATION,
   FORM,
   IGNORE,
   bodyStart,
@@ -959,6 +961,8 @@ function reviewLexicon(source, answers, { limits, mint }) {
     { value: FORM, label: message('the form') },
     { value: IGNORE, label: message('don’t import') },
     ...fieldNames.map((f) => ({ value: f, label: f })),
+    { value: EXAMPLE, label: message('an example of the entry') },
+    { value: EXAMPLE_TRANSLATION, label: message('the translation of the example') },
   ];
   const columns = answers.given('columns', {
     type: 'each',
