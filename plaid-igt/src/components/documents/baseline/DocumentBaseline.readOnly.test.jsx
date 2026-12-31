@@ -64,3 +64,16 @@ it('a past version drops typed text, as the question before it says', async () =
   expect(box().value).toBe('uno dos');
   await m.unmount();
 });
+
+it('drops typed text from the answer, before the past version lands', async () => {
+  const doc = fakeDocument({ body: 'uno dos' });
+  const m = await mountDocumentHook(() => null, { doc, render: () => <DocumentBaseline /> });
+  const button = (label) => all(m.container, 'button').find((b) => b.textContent.includes(label));
+  await m.step(async () => button('Edit text').click());
+  const box = () => m.container.querySelector('#baseline-text');
+  await m.step(async () => typeOver(box(), 7, 7, ' tres'));
+  expect(hasUnsavedDraft()).not.toBe(null);
+  await m.setInputs({ ctx: { readOnly: true, canWrite: false, leftForPast: true } });
+  expect(hasUnsavedDraft()).toBe(null);
+  await m.unmount();
+});

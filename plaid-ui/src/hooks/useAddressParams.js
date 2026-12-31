@@ -10,6 +10,9 @@ import { UNSAFE_NavigationContext, useLocation, useSearchParams } from 'react-ro
  * The setter takes `fn(prev)`, `prev` a copy, and the router's options. Where
  * the person has left for another page that is not drawn yet, it does nothing,
  * since it would bring them back.
+ *
+ * The third value reads the parameters of the address as it is now, for a
+ * caller that must not act on one the router has not drawn yet.
  */
 export const useAddressParams = () => {
   const [params, setParams] = useSearchParams();
@@ -25,5 +28,6 @@ export const useAddressParams = () => {
     },
     [navigator, setParams],
   );
-  return [params, set];
+  const now = useCallback(() => new URLSearchParams(navigator.location.search), [navigator]);
+  return [params, set, now];
 };

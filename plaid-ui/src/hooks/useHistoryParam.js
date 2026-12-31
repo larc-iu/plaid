@@ -44,8 +44,13 @@ const write = (prev, id, view = null) => {
 };
 
 export function useHistoryParam({ selectedId, ready, open }) {
-  const [params, setParams] = useAddressParams();
-  const wanted = params.get(HISTORY_PARAM);
+  const [params, setParams, addressNow] = useAddressParams();
+  // The entry the address names now, and not the one last drawn: the router
+  // draws an address some moments after it is set, and a pick followed at once
+  // by Back never draws the entry's. Read as drawn, the pick looked like a
+  // selection that moved on its own, and Back like no move at all, so the page
+  // stayed on the entry, or its address came back.
+  const wanted = addressNow().get(HISTORY_PARAM);
   const view = params.get(HISTORY_VIEW_PARAM) === 'changes' ? 'changes' : 'document';
   const [chosen, setChosen] = useStickyState(`${appPrefix()}_history_view`, null, (v) =>
     VIEWS.includes(v),

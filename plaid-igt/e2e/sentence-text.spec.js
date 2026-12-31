@@ -334,6 +334,27 @@ test('opening a History entry asks about typed text, and Leave drops it', async 
   await expect(box(page)).toHaveValue('tuna nimma soro');
 });
 
+test('Back pressed right after a History entry is picked leaves the entry', async ({ page }) => {
+  await openAnalyze(page);
+  await editText(page, 2);
+  await page.keyboard.type('x');
+  await page.keyboard.press('Enter');
+  await expect(box(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'History', exact: true }).click();
+  const entry = page
+    .getByRole('region', { name: 'History' })
+    .locator('[data-history-item^="u:"]')
+    .first();
+  await expect(entry).toBeVisible({ timeout: 15_000 });
+  await slow(page);
+  // Before the page has drawn the entry's address.
+  await entry.click();
+  await page.goBack();
+  await expect(page).not.toHaveURL(/history=/);
+  await expect(page.getByText(/^Read-only\. This is the document as of/)).toHaveCount(0);
+  await expect(sentence(page, 2).getByRole('button', { name: 'Edit text' })).toBeAttached();
+});
+
 test('text typed where two sentences meet with no space stays in the one edited', async ({
   page,
 }) => {

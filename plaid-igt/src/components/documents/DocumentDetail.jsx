@@ -236,6 +236,8 @@ const DocumentBody = ({ tab, context }) => {
         client,
         readOnly,
         asOf,
+        // From the click on a history entry, before its snapshot lands.
+        leftForPast: !!pastEntry,
         comments,
         // Whether this user may edit at all, ignoring any run in flight. What
         // gates a run's own controls, so the button carrying its progress does

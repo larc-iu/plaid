@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { applyTextOps, gapsToOps } from '@larc-iu/plaid-client';
 import { useDocumentCtx, useUnsavedDraft } from '../contexts/DocumentContext.jsx';
 import { useDocumentModel } from '@ui/domain/useDocumentModel.js';
@@ -170,7 +170,7 @@ export function baselineChangeSentence(doc, ranges) {
 // - its box takes no typing while a save is on its way (SentenceTextBox.jsx),
 //   so what follows here on text typed during one is the Baseline tab's
 export const useBaselineOperations = ({ sentence, onClosed, check } = {}) => {
-  const { doc, asOf } = useDocumentCtx();
+  const { doc, asOf, leftForPast } = useDocumentCtx();
   useDocumentModel(doc);
   const confirm = useConfirm();
 
@@ -384,11 +384,14 @@ export const useBaselineOperations = ({ sentence, onClosed, check } = {}) => {
 
   // Opening a History entry asks the same question, and it is as good as its
   // word: the typed text is dropped once the past version is on screen, which
-  // may be in this same tab. A save on its way goes on.
-  useEffect(() => {
-    if (asOf && dirty && !saving) handleCancel();
+  // may be in this same tab. Dropped from the answer, not from the past version
+  // landing, or a Back pressed meanwhile would ask again. A save on its way
+  // goes on.
+  const past = !!asOf || !!leftForPast;
+  useLayoutEffect(() => {
+    if (past && dirty && !saving) handleCancel();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [asOf]);
+  }, [past]);
 
   // The box's change, with the selection before it (editLogHandlers) and the
   // caret after it, kept as an edit.
