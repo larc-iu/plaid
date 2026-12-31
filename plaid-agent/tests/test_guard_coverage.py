@@ -60,7 +60,7 @@ ACTIONS = {
                {'action': 'move', 'entry_id': 'vi-gam', 'number': 1},
                {'action': 'free', 'entry_id': 'vi-gam'},
                {'action': 'order_homographs', 'entry_id': 'vi-gam', 'order': ['2', '1']},
-               {'action': 'promote_example', 'entry_id': 'vi-gam', 'document': 'Text 1', 'ref': 's1.w2'},
+               {'action': 'promote_example', 'entry_id': 'vi-ali', 'document': 'Text 1', 'ref': 's1.w1'},
                {'action': 'remove_example', 'entry_id': 'vi-gam', 'index': 0}],
     'guidelines': _GUIDELINE_ACTIONS,
     'grammar_note': [{'action': 'create_note', 'text': 'Case', 'claims': [{'text': 'Ergative subjects.'}]}],
