@@ -2,7 +2,7 @@
 a real server and read back: the document, its sentences and translations, the
 links, and the entries' examples."""
 import pytest
-from fixtures import VOCAB, document_raw, lexicon_raw, project_raw
+from fixtures import VOCAB, WORD_LAYER, document_raw, lexicon_raw, project_raw
 from live import live_client, seed  # noqa: F401 - fixture
 
 from plaid_agent.core.approval import PlanOutOfDate
@@ -268,3 +268,31 @@ def test_past_the_limit_the_rest_is_told(lex, monkeypatch):
     w = ws_of(lex, table)
     ask(w, document='T2', from_row=3, **args)
     assert [r['text'] for r in w.ops[0]['rows']] == ['kai z']
+
+
+#: Letters, capitals, marks, right-to-left, spaces, joiners and punctuation.
+PIECES = ['kai', 'Kai', 'KAI', 'ni', 'e\u0301', '\u00e9', '\u05e9\u05dc\u05d5\u05dd', '\u0645\u0627', '\U0001e2c0', '.', ',',
+          '-', '\u2019', "'", '\u00a0', '\ufeff', '\u200b', '\u200f', '\n', '\r\n', '\u2028', '\x1f', ' ', ' ', ' ', '\t', '3',
+          '\u00df', '\u0130', '\u0e44\u0e1b', '\u5403']
+
+
+@pytest.mark.parametrize('rule', [{'type': 'unicodePunctuation', 'whitelist': ["'", '-']},
+                                  {'type': 'blacklist', 'blacklist': ['.', 'ni']}, None])
+def test_the_words_planned_are_the_ones_the_server_makes(lex, rule):
+    """A word planned that the server does not make would leave its sentence
+    without the link the card counted."""
+    import random
+    rnd = random.Random(1)
+    lines = [examples._line(''.join(rnd.choice(PIECES) for _ in range(rnd.randint(1, 9)))) for _ in range(500)]
+    lines = [t for t in lines if t]
+    if rule:
+        lex.client.token_layers.set_config(lex.ids[WORD_LAYER], 'plaid', 'ignoredTokens', rule)
+    else:
+        lex.client.token_layers.delete_config(lex.ids[WORD_LAYER], 'plaid', 'ignoredTokens')
+    w = ws_of(lex)
+    call_tool(w, 'create_document', {'name': 'Ex', 'text': '\n'.join(lines)})
+    apply(lex, w)
+    doc = doc_of(lex)
+    assert len(doc.sentences) == len(lines)
+    for s, text in zip(doc.sentences, lines):
+        assert [(x.begin - s.begin, x.end - s.begin) for x in s.words] == examples._runs(w, text), ascii(text)

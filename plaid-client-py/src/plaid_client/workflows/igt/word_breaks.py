@@ -26,7 +26,7 @@ def is_unicode_punctuation(c: str) -> bool:
     return i >= 0 and ord(c) <= WORD_BREAK[i][1]
 
 
-def _is_break_char(c: str, cfg) -> bool:
+def is_break_char(c: str, cfg) -> bool:
     """Does this character end a word (the editor's shouldTokenizeCharacter,
     with its exact punctuation class)? Unless whitelisted; or, under a
     blacklist config, a listed character that is punctuation. A listed letter
@@ -48,7 +48,7 @@ def is_kept_out(c: str, cfg) -> bool:
     the tokenizer breaks a word at, and under no rule none."""
     if not isinstance(cfg, dict) or cfg.get('type') not in ('unicodePunctuation', 'blacklist'):
         return False
-    return _is_break_char(c, cfg)
+    return is_break_char(c, cfg)
 
 
 # JavaScript's ``\s`` (what its ``trim`` strips) and NEL (U+0085), which the

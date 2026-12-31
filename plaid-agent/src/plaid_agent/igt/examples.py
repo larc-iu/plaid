@@ -21,8 +21,10 @@ from collections import Counter
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Tuple
 
+import regex
 from plaid_client import compose_text, metadata_ops
 from plaid_client.workflows.igt.ignored import is_token_ignored
+from plaid_client.workflows.igt.word_breaks import is_break_char, is_js_space
 
 from ..core.args import whole
 from ..core.bidi import plain_quote, qv
@@ -33,10 +35,10 @@ from ..core.tools import ToolError
 from ..core.workspace import name_fold
 
 from . import fit
+from .fields import _visible
 from .lexview import _dict_hits
 from .plan import _sentence_rows, entry_stamp
 from .project import is_virtual, load_document, shown_link_holder
-from .retyped import word_runs
 from .vocab import all_examples, descendants_of, example_with_text
 from .workspace import Workspace
 
@@ -73,7 +75,8 @@ translation_field is the sentence field for the translations, which must be name
 words says which word it is for unsettled sentences: [{{"number": 12, "word": 3, "form": "kaila"}}], with the \
 number and the word's position and spelling as unsettled lists them. Name a word only where you can tell from \
 the form and the gloss that it is the entry's word. Leave the others out: from the entries they stay text \
-examples, from a table they go in the document without a link.
+examples, from a table they go in the document without a link. Text in a script written without spaces between words \
+(Chinese, Thai, Burmese) gets no words, so nothing in it can be linked.
 Call unsettled first with the same source, then plan. One plan takes at most {MAX_SENTENCES:,} sentences, fewer when \
 they are long, and the answer says how to go on with the rest. If a plan was partly applied, make the same call again with the \
 same document name: it adds only the links and examples that are missing.'''
@@ -87,9 +90,27 @@ def _line(text) -> str:
     return compose_text(' '.join(p.strip() for p in str(text or '').splitlines() if p.strip()))[0]
 
 
+#: The scripts "Tokenize new text" makes no word of, since they put no space
+#: between words (plaid-igt ``tools/spacelessScripts.mjs``).
+_SPACELESS = regex.compile('[' + ''.join(rf'\p{{Script={s}}}' for s in (
+    'Han', 'Hiragana', 'Katakana', 'Bopomofo', 'Yi', 'Thai', 'Lao', 'Khmer', 'Myanmar', 'Tibetan', 'Tai_Le',
+    'New_Tai_Lue', 'Tai_Tham', 'Tai_Viet', 'Balinese', 'Javanese')) + ']')
+
+
 def _runs(ws: Workspace, text: str) -> List[Tuple[int, int]]:
+    """The words the server will make of ``text``, a sentence of the new
+    document (plaid-core ``plaid.algos.text.tokenize/new-words``)."""
     cfg = ws.project.ignored_cfg
-    return [(b, e) for b, e in word_runs(text, cfg) if not is_token_ignored(text[b:e], cfg)]
+    out, i = [], 0
+    while i < len(text):
+        j = i
+        while j < len(text) and not is_js_space(text[j]) and not is_break_char(text[j], cfg):
+            j += 1
+        word = text[i:j]
+        if word and _visible(word) and not is_token_ignored(word, cfg) and not _SPACELESS.search(word):
+            out.append((i, j))
+        i = j + 1
+    return out
 
 
 def _row(number: int, item: Optional[dict], text: str, translation: str, at: Optional[int]) -> SimpleNamespace:
