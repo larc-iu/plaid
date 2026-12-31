@@ -42,9 +42,10 @@ def test_the_text_tools_are_the_tools_that_change_the_text_and_none_else():
 
 def test_the_text_kinds_are_read_off_the_plan_registry():
     """Every kind that moves a word or sentence boundary or rewrites the
-    text, and a restore."""
+    text, a restore, and a document of examples, which makes a new text."""
     shaped = set(opkind.shaped(igt_plan.KIND, igt_plan.WORD_SHAPE, igt_plan.SENTENCE_SHAPE, igt_plan.TEXT_SHAPE))
-    assert set(jobapply.TEXT_KINDS) == shaped | {'restore_document'}
+    assert set(jobapply.TEXT_KINDS) == shaped | {'restore_document', 'make_examples'}
+    assert 'make_examples' not in shaped
     assert 'restore_document' not in shaped
     assert jobapply.edits_text({'kind': 'bulk_scope', 'tool': 'respell_all'})
     assert not jobapply.edits_text({'kind': 'bulk_scope', 'tool': 'set_field_for_form'})
