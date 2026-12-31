@@ -117,34 +117,42 @@ def _row(number: int, item: Optional[dict], text: str, translation: str, at: Opt
     return SimpleNamespace(number=number, item=item, text=text, translation=translation, at=at, word=None, chosen=False)
 
 
-def _from_entries(ws: Workspace, vocab: dict, entries) -> Tuple[List[SimpleNamespace], Counter]:
+def _from_entries(ws: Workspace, vocab: dict, entries) -> Tuple[List[SimpleNamespace], Counter, set]:
+    """The text examples, what is left out, and the numbers of the examples
+    that are sentences of a document already. Those are counted too, so a
+    sentence keeps its number when an earlier one is made real, and the call
+    of a plan partly applied can be made again as it was."""
     view = ws.view(vocab)
     if entries:
         items = []
         for name in ([entries] if isinstance(entries, str) else entries):
             known = view.tree.by_id.get(name)
             if known is None:
-                known = ws.find_entry(str(name), vocab['name'], None)[1]
+                kind, known = ws.find_entry(str(name), vocab['name'], None)
+                if kind == 'new':
+                    raise ToolError(f'{qv(str(name))} is created by this same plan and has no example yet.',
+                                    kind='conflict')
             if all(known['id'] != it['id'] for it in items):
                 items.append(known)
     else:
         items = [it for root in view.tree.roots for it in [root, *descendants_of(view.tree, root['id'])]]
-    rows, left, n = [], Counter(), 0
+    rows, left, real, n = [], Counter(), set(), 0
     for it in items:
         seen = set()
         for at, e in enumerate(all_examples(it)):
+            n += 1
             if not isinstance(e.get('text'), str):
+                real.add(n)
                 continue
             text = _line(e['text'])
             if not text:
                 continue
-            n += 1
             if text in seen:
                 left['repeated'] += 1
                 continue
             seen.add(text)
             rows.append(_row(n, it, text, _line(e.get('translation')), at))
-    return rows, left
+    return rows, left, real
 
 
 def _from_table(ws: Workspace, vocab: dict, file: str, form_column, sentence_column, translation_column,
@@ -204,9 +212,12 @@ def _settle(ws: Workspace, rows: List[SimpleNamespace]) -> None:
         r.word = next(((b, e) for b, e in _runs(ws, r.text) if want and fit.form_key(r.text[b:e]) == want), None)
 
 
-def _choose(ws: Workspace, rows: List[SimpleNamespace], words) -> None:
+def _choose(ws: Workspace, rows: List[SimpleNamespace], words, real=frozenset()) -> int:
     """The words the model names, each checked against its spelling, so a
-    number that moved since it was read never links another word."""
+    number that moved since it was read never links another word. Returns how
+    many it names in ``real``, sentences of a document already, which an
+    earlier run of the same call settled."""
+    past = 0
     by_number = {r.number: r for r in rows}
     if not isinstance(words or [], list):
         raise ToolError('words is a list of {"number", "word", "form"}.', kind='invalid-argument')
@@ -215,6 +226,9 @@ def _choose(ws: Workspace, rows: List[SimpleNamespace], words) -> None:
             raise ToolError('Each of words is {"number", "word", "form"}.', kind='invalid-argument')
         n, k = whole(w['number'], 'number'), whole(w['word'], 'word')
         r = by_number.get(n)
+        if n in real:
+            past += 1
+            continue
         if r is None:
             raise ToolError(f'No sentence is numbered {n} here. Call unsettled again with the same source.',
                             kind='not-found')
@@ -227,6 +241,7 @@ def _choose(ws: Workspace, rows: List[SimpleNamespace], words) -> None:
             raise ToolError(f'Word {k} of sentence {n} is {qv(there) if there else "not there"}, not '
                             f'{qv(str(w["form"]))}. Call unsettled again with the same source.', kind='conflict')
         r.word, r.chosen = runs[k - 1], True
+    return past
 
 
 # --- the tool -------------------------------------------------------------------
@@ -249,14 +264,16 @@ def t_make_examples(ws: Workspace, action: str, lexicon: Optional[str] = None, e
     if file:
         if entries:
             raise ToolError('Give entries or file, not both.', kind='invalid-argument')
-        rows, left = _from_table(ws, vocab, file, form_column, sentence_column, translation_column, start)
+        (rows, left), real = _from_table(ws, vocab, file, form_column, sentence_column, translation_column,
+                                         start), frozenset()
     else:
-        rows, left = _from_entries(ws, vocab, entries)
+        rows, left, real = _from_entries(ws, vocab, entries)
     _settle(ws, rows)
     if act == 'unsettled':
         return _unsettled(ws, vocab, rows, left, first)
-    _choose(ws, rows, words)
-    return _plan(ws, vocab, rows, left, bool(file), document, translation_field)
+    past = _choose(ws, rows, words, real)
+    return _plan(ws, vocab, rows, left, bool(file), document, translation_field) + (
+        f' {_plural(past, "word")} you named belong to sentences that are in a document already.' if past else '')
 
 
 #: What was left out, as a line for the model says it. The card has its own

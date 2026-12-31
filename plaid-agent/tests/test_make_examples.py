@@ -393,3 +393,54 @@ def test_an_entry_changed_while_the_plan_is_written_is_left_as_it_is(lex, monkey
     apply(lex, w)
     assert examples_of(lex, kai) == [{'text': 'kai ni'}] and len(doc_of(lex).sentences) == 2
     assert {v[0] for v in linked(doc_of(lex)).values()} == {ni}
+
+
+def test_the_same_call_with_named_words_finishes_a_plan_partly_applied(lex, monkeypatch):
+    ids = [entry(lex, form, f'{form}la ni', 'ha') for form in ('kai', 'po')]
+    words = [{'number': 1, 'word': 1, 'form': 'kaila'}, {'number': 3, 'word': 1, 'form': 'pola'}]
+    monkeypatch.setattr(examples, 'ENTRIES_PER_WRITE', 1)
+    real, calls = examples._write_entries, []
+
+    def stops(*a):
+        calls.append(1)
+        if len(calls) == 2:
+            raise RuntimeError('stopped')
+        return real(*a)
+    monkeypatch.setattr(examples, '_write_entries', stops)
+    w = ws_of(lex)
+    assert '3. "po"' in ask(w, 'unsettled')
+    ask(w, words=words)
+    with pytest.raises(PlanError):
+        apply(lex, w)
+    monkeypatch.setattr(examples, '_write_entries', real)
+    w = ws_of(lex)
+    assert '1 link, 1 example' in ask(w, words=words)
+    apply(lex, w)
+    assert {v[0] for v in linked(doc_of(lex)).values()} == set(ids)
+    assert [['text' in e for e in examples_of(lex, i)] for i in ids] == [[False, True]] * 2
+
+
+def test_an_entry_of_the_same_plan_is_refused_by_name(lex):
+    w = ws_of(lex)
+    call_tool(w, 'create_entry', {'form': 'nga', 'lexicon': LEX})
+    assert 'created by this same plan' in ask(w, entries=['nga'])
+
+
+def test_with_morphemes_off_the_link_and_the_example_are_on_the_word(live_client):
+    raw = project_raw()
+    morphemes = raw['text_layers'][0]['token_layers'][2]
+    morphemes['span_layers'], morphemes['config']['igt'] = [], {'showInAnalyze': False}
+    s = seed(live_client, raw, {}, {VOCAB: lexicon_raw()}, name='igt-agent examples test, morphemes off')
+    try:
+        s.lex_id = s.client.vocab_layers.create(s.project_id, LEX)['id']
+        kai = entry(s, 'kai', 'Kai ni.')
+        w = ws_of(s)
+        assert w.project.morphemes_hidden
+        ask(w)
+        apply(s, w)
+        doc = doc_of(s)
+        [word] = [x for x in doc.sentences[0].words if x.surface == 'Kai']
+        assert word.link.item_id == kai and examples_of(s, kai) == [{'document': doc.id, 'token': word.id}]
+        assert all(m.virtual for m in word.morphemes)
+    finally:
+        s.delete()
