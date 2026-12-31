@@ -380,5 +380,18 @@
   "No other entry is spelled alike.": "Aucune autre entrée ne s’écrit de la même façon.",
   "Example translation": "Traduction de l’exemple",
   "A sentence showing the entry in use, added to its examples as text.": "Une phrase qui montre l’emploi de l’entrée, ajoutée à ses exemples sous forme de texte.",
-  "The translation of the example in the same row. Left out of a row with no example.": "La traduction de l’exemple de la même ligne. Omise d’une ligne sans exemple."
+  "The translation of the example in the same row. Left out of a row with no example.": "La traduction de l’exemple de la même ligne. Omise d’une ligne sans exemple.",
+  "Still text examples, no word matches the entry": "Restent des exemples textuels, aucun mot ne correspond à l’entrée",
+  "In the document without a link, no word matches the entry": "Dans le document sans lien, aucun mot ne correspond à l’entrée",
+  "Rows whose form is no entry": "Lignes dont la forme n’est aucune entrée",
+  "Rows whose form is several entries": "Lignes dont la forme est celle de plusieurs entrées",
+  "Rows without a sentence": "Lignes sans phrase",
+  "Repeated sentences": "Phrases répétées",
+  "Word linked otherwise, or changed": "Mot lié à autre chose, ou modifié",
+  "Examples of {lexicon} from document <b>{document}</b>": "Exemples de {lexicon} tirés du document <b>{document}</b>",
+  "New document <b>{document}</b> of examples of {lexicon}": "Nouveau document <b>{document}</b> d’exemples de {lexicon}",
+  "Links from a word to its entry": "Liens d’un mot vers son entrée",
+  "Examples on entries": "Exemples dans les entrées",
+  "Over the limit of one plan": "Au-delà de la limite d’un plan",
+  "Words picked by the assistant: {shown} of {total}": "Mots choisis par l’assistant : {shown} sur {total}"
 }

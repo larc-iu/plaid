@@ -41,7 +41,9 @@ from .vocab import ROLE_STATUS
 #: Project setup (ruling 19): never applied, listed for a person.
 SETUP_KINDS = frozenset({'add_guideline', 'revise_guideline', 'rewrite_guideline', 'assign_tagset', 'set_tagset',
                          'create_field',
-                         'create_document', 'rename_document', 'set_doc_metadata'})
+                         'create_document', 'rename_document', 'set_doc_metadata',
+                         # A new document too, and its choices of word are a person's to review.
+                         'make_examples'})
 #: Never applied for what they are, besides setup: a corpus-wide rule is
 #: resolved over many documents and checked under no one document's lock, a
 #: confirmation makes work verified where a job writes only unverified

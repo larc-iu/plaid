@@ -50,6 +50,11 @@ wire's key recasing):
                    reference repair a delete or merge carries, and a null in the patch deletes that key)
   set_doc_metadata {document_id, field, value}
   create_document {name, text, metadata}   (needs the project: text layer, token layers, ignored config)
+  make_examples   {name, into|null, vocab_id, field_id|null, rows: [{text, translation?, item_id?, begin?, word?, at?}],
+                   read: [[entry id, digest]], detail}   (example sentences made into a document, each with a link
+                   from one word to its entry and that word as the entry's example, always a plan of its own.
+                   into: the document an earlier run of it made. begin and word: the word within the sentence.
+                   at: the place of the text example it replaces. See igt/examples.py)
   merge_entries   {keep_id, remove_id, links: [{link_id, token_id}]}
   delete_entry    {item_id, links: [link_id], keep_type?, keep_on?: [morpheme id]}   (as unlink's keep_type)
   rename_entry    {item_id, form, morph_type?}   (morph_type where an untyped entry's new form's markers named one)
@@ -279,6 +284,8 @@ class Context:
         self.valued: set = set()
         self.restores: List[Dict[str, Any]] = []
         self.new_docs: List[Dict[str, Any]] = []
+        #: The document of example sentences (igt/examples.py).
+        self.example_docs: List[Dict[str, Any]] = []
         # Once per entity, whichever ops name it. The server accepts a
         # `bulk_delete` of ids that are already gone, but a SINGLE delete of
         # one 404s, and the batch it shares is atomic: an unlink beside the
@@ -719,6 +726,12 @@ def _apply_set_doc_metadata(ctx: Context, op) -> int:
 
 def _apply_create_document(ctx: Context, op) -> int:
     ctx.new_docs.append(op)  # after the batches: several dependent calls
+    ctx.defer(op, 'direct')
+    return 1
+
+
+def _apply_make_examples(ctx: Context, op) -> int:
+    ctx.example_docs.append(op)  # after the batches: several dependent calls
     ctx.defer(op, 'direct')
     return 1
 
@@ -1387,6 +1400,13 @@ KIND = ok.registry([
            target=lambda op: ('doc_meta', op.get('document_id'), op.get('field')), stamped=False),
     OpKind('create_document', ('new document', 'new documents'), replaces=None, required=('name', 'text'),
            apply=_apply_create_document, target=lambda op: ('create_document', op.get('name'))),
+    # Example sentences made into a document, in bulk (igt/examples.py). It
+    # changes many entries at once, so it is a plan of its own.
+    OpKind('make_examples', ('document of examples', 'documents of examples'), replaces=None,
+           required=('name', 'vocab_id', 'rows', 'read'), apply=_apply_make_examples, shape=ok.EXCLUSIVE,
+           target=lambda op: ('make_examples',),
+           extra={'hangs_off': lambda op: [i for i, _ in op.get('read') or []], 'pins_entries': 'read',
+                  'lexicon_right': LEXICON_WRITER}),
     OpKind('merge_entries', ('merged entry', 'merged entries'), replaces=None,
            required=('keep_id', 'remove_id'),
            apply=_apply_merge_entries, at=('keep_id',), at_kind=ENTRY,
@@ -1696,6 +1716,17 @@ def pinned_entry(op: Dict[str, Any]) -> Optional[str]:
     return op.get(key) if key else None
 
 
+def _pinned_moved(op: Dict[str, Any], now: Dict[str, Dict[str, Any]]) -> List[str]:
+    """Which of the many entries one change pins (``extra['pins_entries']``,
+    ``[entry id, digest]`` pairs) read otherwise now, the first few by name."""
+    spec = KIND.get(op.get('kind'))
+    key = spec.extra.get('pins_entries') if spec is not None else None
+    moved = [now[i] for i, read in (op.get(key) or [] if key else []) if i in now and entry_stamp(now[i]) != read]
+    out = [f'the lexicon entry "{it.get("form") or it["id"]}" changed since the plan was made' for it in moved[:3]]
+    more = len(moved) - 3
+    return out + ([f'{more} more entries changed since the plan was made'] if more > 0 else [])
+
+
 def check_entries(client, ops: List[Dict[str, Any]], project=None, requester: Optional[str] = None) -> None:
     """Refuse the plan, before anything is written, when an entry it names is
     gone from the server, or one it changes as it read it (:data:`ENTRY_READ`)
@@ -1807,6 +1838,7 @@ def check_entries(client, ops: List[Dict[str, Any]], project=None, requester: Op
                                else f'{_entry_named(op)} got a reference since the plan was made')
     changed = set()
     for op in ops:
+        reasons.extend(_pinned_moved(op, now))
         item_id = pinned_entry(op)
         item = now.get(item_id)
         if item is None or not op.get(ENTRY_READ) or item_id in changed or entry_stamp(item) == op[ENTRY_READ]:
@@ -2424,6 +2456,10 @@ def _execute(client, ops, *, label, project, counts, notes, stamps: Stamps, trac
                                 b.new_id)
             finally:
                 client.strict_mode_document_id = held
+            b.finish(op)
+        for op in ctx.example_docs:
+            from .examples import write_examples
+            write_examples(ctx, op)
             b.finish(op)
         _write_lexicon(ctx, ops)
         said = confirm_note(ctx.confirm_accepted, ctx.confirm_left)

@@ -592,7 +592,8 @@ The modules below are `igt/` unless they say otherwise.
   and `unlink_phrase` (a multi-word expression: one lexicon link shared by
   two or more words, which a member's own link never displaces),
   `create_entry`, `set_entry_field`, `set_document_metadata`,
-  `create_document`, `add_comment`, `make_sense_of` and the lexicon-structure tool
+  `create_document`, `make_examples` (example sentences made into a document, `examples.py`),
+  `add_comment`, `make_sense_of` and the lexicon-structure tool
   `senses` (actions add, move, free, order_homographs, promote_example and
   remove_example: the sense tree, the order of entries spelled the same, entry
   references and usage examples, which are structure on an entry rather than

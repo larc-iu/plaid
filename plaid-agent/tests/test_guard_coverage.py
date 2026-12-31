@@ -234,6 +234,7 @@ NOT_REACHED = {
         'restore_document': 'the fixture reports nothing to restore',
         'sentence_links': 'the fixture project has no sentence-link layers',
         'unlink_phrase': 'the fixture document has no multi-word expression',
+        'make_examples': 'the fixture entries have no text examples',
         ('senses', 'move'): 'the fixture lexicon has no senses',
         ('senses', 'free'): 'the fixture lexicon has no senses',
         ('senses', 'remove_example'): 'the fixture entries have no examples',

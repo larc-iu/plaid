@@ -54,6 +54,9 @@ def describe_changes(ws, ops: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 def describe_change(ws, op: Dict[str, Any]) -> Dict[str, Any]:
     if op.get('kind') in NOTE_KINDS:
         return describe_note_op(op)
+    if op.get('kind') == 'make_examples':
+        # The app draws it from ``detail`` (plaid-igt ``ExamplesChange.jsx``).
+        return {**row(op, None), 'detail': op.get('detail')}
     if op.get('card') is not None:
         # A rule: its row was built when it was staged (core.rules.card).
         docs = op.get('documents') or []
