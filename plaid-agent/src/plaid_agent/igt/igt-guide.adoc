@@ -570,6 +570,7 @@ Break it into morphemes in the morpheme row, and edit their forms:
 * **Split** in the link popover of an unsplit word's morpheme, such as **Split: ruk=freg**, splits a word that no entry is spelled like into the only two entries that together spell it.
 * **Backspace** at the start of a morpheme merges it into the previous one. The merged-in morpheme's gloss, link and comments are not kept. **Delete** at the end of a morpheme merges the next one into it in the same way.
 * Click the `-` or `=` between two morphemes to put the cursor at the start of the second, where **Backspace** merges them.
+* **Make one morpheme** in a split word's popover replaces its morphemes with one spelled like the word, and deletes their links and values.
 * **Alt+0** types the zero morph ∅ (see <<_the_zero_morph>>).
 
 Then fill the gloss and any other word or morpheme fields your project defines.

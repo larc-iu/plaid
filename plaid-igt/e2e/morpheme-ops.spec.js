@@ -332,4 +332,43 @@ test.describe('the popover rows', () => {
     await expect.poll(storedForms).toEqual(expect.arrayContaining(['ruk', 'freg']));
     expect(diag.failures).toEqual([]);
   });
+
+  test('"Make one morpheme" puts a split word back together', async ({ page }) => {
+    const diag = collectClientErrors(page);
+    await seedAuth(page);
+    await openAnalyzeTab(page, scratch.projectId, scratch.documentId);
+    const col = column(page, 'aa');
+    const first = col.locator('.igt-morph-field').first();
+    await first.click();
+    await page.keyboard.press('Home');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('=');
+    await expect.poll(() => formsIn(col)).toEqual(['a', 'a']);
+    await page.keyboard.press('Escape');
+
+    await col.locator('[data-pop-opener^="vocab:"]').first().click();
+    await page.getByRole('button', { name: 'Make one morpheme' }).click();
+    await expect.poll(() => formsIn(col)).toEqual(['aa']);
+    await expect(gray(col)).toHaveText(['aa']);
+    await expect.poll(storedForms).toContain('aa');
+    expect(await storedForms()).not.toContain('a');
+
+    // One entry in History, and its Undo brings both morphemes back.
+    await page.getByRole('button', { name: 'History', exact: true }).click();
+    const entry = page
+      .getByRole('region', { name: 'History' })
+      .locator('[data-history-item^="u:"]')
+      .first();
+    await expect(entry).toContainText('Make one morpheme');
+    await entry.click();
+    await page
+      .getByRole('group', { name: 'View' })
+      .getByRole('button', { name: 'Changes' })
+      .click();
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(async () => (await storedForms()).filter((x) => x === 'a')).toHaveLength(2);
+    expect(diag.failures).toEqual([]);
+  });
 });

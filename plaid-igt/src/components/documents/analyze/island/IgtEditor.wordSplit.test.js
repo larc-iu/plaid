@@ -9,7 +9,8 @@ import {
 } from '@/domain/test-helpers.js';
 import { notifyWarning } from '@/utils/feedback';
 
-// The split of an unsplit word into two lexicon entries, from the link popover.
+// The two rows of the link popover that change a word's morphemes: the split
+// of an unsplit word into two lexicon entries, and "Make one morpheme".
 
 vi.mock('@/utils/feedback', () => ({
   notifyWarning: vi.fn(),
@@ -204,5 +205,86 @@ describe('the split into two entries', () => {
   it('is not offered where nothing can be written', () => {
     const { doc } = mount({ readOnly: true });
     expect(editor._splitRow(unsplit(doc))).toBeNull();
+  });
+});
+
+describe('Make one morpheme', () => {
+  const LABEL = 'Make one morpheme';
+
+  it('leaves one morpheme spelled as the word, with no link and no values', async () => {
+    const { doc, client } = mount();
+    await open('w-2');
+    client.calls.length = 0;
+    click(row(LABEL));
+    // At once, before the server has answered.
+    expect(cells('w-2')).toEqual(['aa']);
+    await settle(8);
+    const aa = word(doc, 1);
+    expect(aa.morphemes.map((m) => [m.id, m.metadata, m.vocabItem])).toEqual([
+      ['m-2', { form: 'aa' }, null],
+    ]);
+    expect(Object.values(aa.morphemes[0].annotations || {}).filter(Boolean)).toEqual([]);
+    // The word's own value stays.
+    expect(aa.annotations.POS.value).toBe('INTJ');
+    // The gray suggestion is the whole word's entry.
+    const gray = [...host.querySelectorAll('[data-word-col="w-2"] .igt-vocab__hint--guess')];
+    expect(gray.map((el) => el.igtSuggest.vocabItemId)).toEqual(['i-aa']);
+  });
+
+  it('keeps the word’s own link', async () => {
+    const { doc } = mount();
+    await doc.linkVocab('w-2', 'i-aa');
+    await settle(4);
+    await open('w-2');
+    click(row(LABEL));
+    await settle(8);
+    expect(word(doc, 1).vocabItem.id).toBe('i-aa');
+    expect(cells('w-2')).toEqual(['aa']);
+  });
+
+  it('is offered on a split word alone, and not where nothing can be written', async () => {
+    mount();
+    await open('w-1');
+    expect(row('Respell')).toBeTruthy();
+    expect(row(LABEL)).toBeUndefined();
+    await open('m-2');
+    expect(row(LABEL)).toBeUndefined();
+    editor.destroy();
+    host.remove();
+    mount({ readOnly: true });
+    expect(editor._oneMorphemeRow('w-2')).toBeNull();
+  });
+
+  it('is not offered where the morphemes are hidden', () => {
+    mount();
+    editor._morphemesShown = () => false;
+    expect(editor._oneMorphemeRow('w-2')).toBeNull();
+  });
+
+  it('is offered in a project with no lexicon', async () => {
+    mount({ vocab: false });
+    await open('w-2');
+    click(row(LABEL));
+    await settle(8);
+    expect(cells('w-2')).toEqual(['aa']);
+  });
+
+  it('goes to a cell that is not saved, and joins nothing', async () => {
+    mount();
+    const cell = host.querySelector('.igt-morph-field[data-word="w-2"]');
+    host.querySelector('[data-word-col="w-1"] .igt-field').focus();
+    const ticket = editor._cells.sending(cell.dataset.cellKey, { saved: 'a', typed: 'typed' });
+    editor._cells.settle(ticket, { landed: false, status: 500, readBack: true });
+    await settle(2);
+    expect(editor._cells.unsentOf(cell.dataset.cellKey)).toBeTruthy();
+    await open('w-2');
+    click(row(LABEL));
+    await settle(4);
+    expect(cells('w-2')).toHaveLength(2);
+    expect(document.activeElement).toBe(cell);
+    expect(notifyWarning).toHaveBeenCalledWith(
+      'A cell of this word is not saved',
+      'Nothing changed',
+    );
   });
 });

@@ -203,7 +203,9 @@ export const vocabPopover = {
   // from a morpheme.
   _spreadPopover(tokenId, formText, kind) {
     const like = kind === 'mwe' ? null : this._sameFormUnanalyzed(tokenId);
-    const wordRows = (kind === 'word' ? [this._joinRow(tokenId)] : []).filter(Boolean);
+    const wordRows = (
+      kind === 'word' ? [this._joinRow(tokenId), this._oneMorphemeRow(tokenId)] : []
+    ).filter(Boolean);
     const pos = this._popoverPos;
     const posStyle = pos
       ? `position:fixed;left:${pos.left}px;top:${pos.top}px;transform:none;margin-top:0;`
@@ -426,6 +428,8 @@ export const vocabPopover = {
     }
     const join = kind === 'word' ? this._joinRow(tokenId) : null;
     if (join) extraRows.push(join);
+    const one = kind === 'word' ? this._oneMorphemeRow(tokenId) : null;
+    if (one) extraRows.push(one);
     // Rows the keyboard can land on: every item, the create row, the extras.
     const total = limited.length + (canCreate ? 1 : 0) + extraRows.length;
     // The row the render picked, told apart from one the user moved to, so a
@@ -831,7 +835,7 @@ export const vocabPopover = {
               r.onSelect();
             }}
           >
-            ${r.kind === 'respell' || r.kind === 'join'
+            ${['respell', 'join', 'one'].includes(r.kind)
               ? nothing
               : html`<svg viewBox="0 0 16 12" aria-hidden="true">
                   <path d="M1.5 3v6h13V3" stroke-width="1.2" stroke-linecap="round"></path>

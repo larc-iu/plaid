@@ -341,6 +341,7 @@ const TABLE = {
   },
   mergeMorphemes: { run: (d) => d.mergeMorphemes('m-6'), contributor: C, verifier: PLAIN },
   deleteMorpheme: { run: (d) => d.deleteMorpheme('m-6'), contributor: NONE, verifier: NONE },
+  makeOneMorpheme: { run: (d) => d.makeOneMorpheme('w-4'), contributor: C, verifier: PLAIN },
   // m-4 and m-6 are one word's two morphemes.
   continueMorphemeAt: {
     run: (d) => d.continueMorphemeAt('m-4', 'm-6'),

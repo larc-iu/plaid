@@ -26,7 +26,7 @@ import { isVirtualMorphemeId } from '../virtualMorpheme.js';
 import { shownWordLink } from '../wordLink.js';
 import { EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY } from './equalsRule.js';
 import { PIECE_GAPS_KEY, pieceGapsOf } from '@ui/domain/pieces.js';
-import { gapChangesOf } from './morphemeRows.js';
+import { created, gapChangesOf } from './morphemeRows.js';
 import { entryMorphTypesOf } from '../vocabLookup.js';
 import { notSetUp } from '@ui/domain/setupGuard.js';
 import { t, msg } from '@ui/lib/i18n.js';
@@ -150,7 +150,8 @@ const storedPrecedences = (info) => {
   return (id) => byId.get(id) ?? null;
 };
 
-const stripOf = (token, stored) => {
+// `word` false leaves the word's own link and values.
+const stripOf = (token, stored, { word = true } = {}) => {
   const strip = { links: [], spans: [], morphs: [], patches: [], renumber: [], size: 0 };
   const collectAttached = (tok) => {
     if (tok.vocabItem?.linkId) strip.links.push(tok.vocabItem.linkId);
@@ -158,7 +159,7 @@ const stripOf = (token, stored) => {
       if (span?.id) strip.spans.push(span.id);
     }
   };
-  collectAttached(token);
+  if (word) collectAttached(token);
   const morphs = [...(token.morphemes || [])].sort(
     (a, b) => (a.precedence ?? 0) - (b.precedence ?? 0),
   );
@@ -648,9 +649,7 @@ export const analysisCopyMutations = {
     const links = gone('links');
     const spans = gone('spans');
     const morphs = gone('morphs');
-    const reset = gone('patches').size
-      ? new Set(strips.flatMap((w) => w.patches.map((p) => p.id)))
-      : new Set();
+    const patched = new Map(strips.flatMap((w) => w.patches.map((p) => [p.id, p.metadata])));
     const renumber = gone('renumber');
     this._applyRawPatch((next, info, vocabs) => {
       const hangsOff = (tokens) => (tokens || []).some((tok) => morphs.has(tok));
@@ -669,7 +668,7 @@ export const analysisCopyMutations = {
       if (!layer || !Array.isArray(layer.tokens)) return;
       layer.tokens = layer.tokens.filter((m) => !morphs.has(m.id));
       layer.tokens.forEach((m) => {
-        if (reset.has(m.id)) m.metadata = applyMetadataOps(m.metadata || {}, RESET_MORPHEME_OPS);
+        if (patched.has(m.id)) m.metadata = applyMetadataOps(m.metadata || {}, patched.get(m.id));
         if (renumber.has(m.id)) m.precedence = 1;
       });
     });
@@ -969,6 +968,33 @@ export const analysisCopyMutations = {
         );
       }),
     );
+  },
+
+  // "Make one morpheme" in a split word's popover: the word's morphemes go,
+  // whoever made them, with their links and values, and one spelled like the
+  // word is left. The word's own link and values stay. The first morpheme is
+  // the one kept, reset as a re-analyze resets it, and it stores the word's
+  // text as its form: the person's own segmentation, which no suggestion
+  // splits again (personsForm). Nothing to do (false) on a word in one
+  // morpheme.
+  async makeOneMorpheme(wordTokenId) {
+    const token = this.tokenLookup.get(wordTokenId);
+    if (!token) {
+      this.refuse(t('Word not found'));
+      return false;
+    }
+    if (!(token.morphemes?.length > 1)) return false;
+    const label = msg('Failed to make one morpheme');
+    if (!this._canWrite(label)) return false;
+    const strip = stripOf(token, storedPrecedences(this.layerInfo), { word: false });
+    const made = created(this, { form: token.content });
+    const reset = RESET_MORPHEME_OPS.filter(({ path: [key] }) => !(key in made));
+    strip.patches = strip.patches.map((p) => ({
+      ...p,
+      metadata: [...reset, ...metadataOps(made)],
+    }));
+    this._showStrip([strip]);
+    return this._queueWrite(label, () => this._client.batched(async (b) => queueStrip(b, [strip])));
   },
 
   // Accept everything proposed on one word at once — the deliberate "this whole
