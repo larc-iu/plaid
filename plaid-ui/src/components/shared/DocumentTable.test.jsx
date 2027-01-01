@@ -326,7 +326,10 @@ describe('DocumentTable', () => {
       expect(link.title).toBe(long);
       expect(link.className).toContain('truncate');
       expect(link.className).toContain('max-w-[16rem]');
-      expect(container.querySelector('thead [title="Notes"]').className).toContain('truncate');
+      const heading = container.querySelector('thead [title="Notes"]');
+      expect(heading.className).toContain('truncate');
+      // A right-to-left name is cut at its end too, not at its beginning.
+      expect(heading.dir).toBe('auto');
       await unmount();
     });
 

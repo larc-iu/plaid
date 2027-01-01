@@ -322,7 +322,8 @@ export const DocumentTable = ({
     ...fieldNames.map((name, i) => ({
       key: `field:${name}`,
       label: (
-        <span className="block max-w-[16rem] truncate" title={name}>
+        // Its own direction, or a right-to-left name is cut at its beginning.
+        <span dir="auto" className="block max-w-[16rem] truncate" title={name}>
           {name}
         </span>
       ),
