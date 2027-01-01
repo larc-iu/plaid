@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { buildRawDoc, makeFakeClient, resetIds, makeIgtDoc } from '../test-helpers.js';
+import { takesAnalysis } from '../analysisMemory.js';
 
 // One word's suggested analysis accepted, stamped as an adopted guess of
 // `source`. True when written.
@@ -415,5 +416,75 @@ describe('a copy onto a word with no stored morpheme', () => {
     const created = morphemeCreates(client);
     expect(created).toHaveLength(1);
     expect(created[0]).toMatchObject({ begin: 4, end: 7, precedence: 1 });
+  });
+});
+
+describe('makeOneMorpheme', () => {
+  beforeEach(() => resetIds());
+
+  // "the kat", "kat" in the morphemes given as [form, more metadata].
+  const splitDoc = (...pieces) => {
+    const raw = buildRawDoc({
+      body: 'the kat',
+      morphemes: pieces.map(([form, more = {}], i) => ({
+        id: `m-${i + 2}`,
+        text: 'text-1',
+        begin: 4,
+        end: 7,
+        precedence: i + 1,
+        metadata: { form, ...more },
+      })),
+    });
+    const client = clientFor({ raw });
+    return { doc: docFor(raw, client), client };
+  };
+  const kat = (doc) => doc.sentences[0].tokens[1];
+  const stored = (doc) =>
+    kat(doc).morphemes.map(({ id, precedence, metadata }) => ({ id, precedence, metadata }));
+  const ONE = [{ id: 'm-2', precedence: 1, metadata: { form: 'kat' } }];
+
+  it('deletes the links and values of the morphemes, in one batch, and keeps the word’s', async () => {
+    const client = clientFor({ raw: analyzedRaw() });
+    const doc = docFor(analyzedRaw(), client);
+    client.calls.length = 0;
+    expect(await doc.makeOneMorpheme('w-2')).toBe(true);
+    expect(stored(doc)).toEqual(ONE);
+    expect(kat(doc).morphemes[0].vocabItem).toBeNull();
+    expect(kat(doc).morphemes[0].annotations.Gloss ?? null).toBeNull();
+    expect(kat(doc).annotations.POS.value).toBe('N');
+    const sent = client.calls.filter((c) => c.kind !== 'documents.get').map((c) => c.kind);
+    expect(sent).toEqual([
+      'beginOperation',
+      'vocabLinks.bulkDelete',
+      'spans.bulkDelete',
+      'tokens.bulkDelete',
+      'tokens.bulkUpdate',
+      'batch.submit',
+    ]);
+  });
+
+  it.each([
+    ['three morphemes', [['k'], ['a'], ['t', { morphType: 'suffix' }]]],
+    ['a zero morph', [['kat'], ['∅']]],
+    ['a morpheme in two pieces', [['k_t', { pieceGaps: [1], morphType: 'circumfix' }], ['a']]],
+    ['forms that do not spell the word', [['ke'], ['de']]],
+  ])('makes one spelled as the word from %s', async (_, pieces) => {
+    const { doc } = splitDoc(...pieces);
+    await doc.makeOneMorpheme('w-2');
+    expect(stored(doc)).toEqual(ONE);
+  });
+
+  it('is not split again by what the word was given elsewhere', async () => {
+    const { doc } = splitDoc(['ka'], ['t']);
+    await doc.makeOneMorpheme('w-2');
+    expect(takesAnalysis(kat(doc), { morphemes: [{ form: 'ka' }, { form: 't' }] })).toBe(false);
+    expect(takesAnalysis(kat(doc), { morphemes: [{ form: 'kat' }] })).toBe(true);
+  });
+
+  it('writes nothing on a word in one morpheme', async () => {
+    const { doc, client } = splitDoc(['kat']);
+    client.calls.length = 0;
+    expect(await doc.makeOneMorpheme('w-2')).toBe(false);
+    expect(client.calls).toEqual([]);
   });
 });

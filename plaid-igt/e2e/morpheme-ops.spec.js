@@ -1,5 +1,5 @@
 import { test, expect, seedAuth, collectClientErrors, openAnalyzeTab } from './fixtures.js';
-import { getFixture, makeClient, roleOf } from './fixtureProject.js';
+import { createScratchProject, getFixture, makeClient, roleOf } from './fixtureProject.js';
 
 // Exercises the morpheme structural keyboard ops in the island as a clean
 // round-trip: split a morpheme with '-' (caret mid-string) then merge it back
@@ -272,4 +272,160 @@ test('"=" is read again over the word when it is split and merged (R47)', async 
     .not.toContain('"form":"abc"');
 
   expect.soft(diag.failures, 'no API failures during the "=" round trip').toEqual([]);
+});
+
+// The link popover's two rows that change a word's morphemes, in a project of
+// their own with the lexicon they are about: one entry `ruk`, several `freg`.
+test.describe('the popover rows', () => {
+  let scratch;
+  let entryA;
+
+  test.beforeAll(async () => {
+    const client = makeClient();
+    const stamp = Date.now();
+    scratch = await createScratchProject({
+      name: `split rows ${stamp}`,
+      docName: 'Split rows',
+      body: 'rukfreg aa',
+    });
+    const lexicon = await client.vocabLayers.create(scratch.projectId, `Split rows ${stamp}`);
+    for (const [form, morphType, gloss] of [
+      ['ruk', 'proclitic', 'the'],
+      ['freg', 'stem', 'wolf'],
+      ['freg', 'stem', 'dog'],
+      ['aa', 'stem', 'yes'],
+      ['a', 'proclitic', '3'],
+    ]) {
+      const { id } = await client.vocabItems.create(lexicon.id, form, { morphType, gloss });
+      if (form === 'a') entryA = id;
+    }
+  });
+
+  test.afterAll(async () => {
+    if (scratch) await makeClient().projects.delete(scratch.projectId);
+  });
+
+  const column = (page, form) =>
+    page.locator('[data-word-col]').filter({ has: page.locator(`text="${form}"`) });
+  const formsIn = (col) =>
+    col.locator('.igt-morph-field[data-prec]').evaluateAll((els) => els.map((el) => el.value));
+  const gray = (col) => col.locator('.igt-morphemes .igt-vocab__hint--guess');
+  const morphemeLayer = async () => {
+    const raw = await makeClient().documents.get(scratch.documentId, true);
+    return raw.textLayers[0].tokenLayers.find((l) => roleOf(l) === 'morpheme');
+  };
+  const storedForms = async () =>
+    (await morphemeLayer()).tokens.map((m) => m.metadata?.form ?? null).sort();
+  // The links and glosses of the morphemes: [entries, glosses].
+  const storedWork = async () => {
+    const layer = await morphemeLayer();
+    return [
+      (layer.vocabs || []).flatMap((v) => v.vocabLinks).map((l) => l.vocabItem.form),
+      layer.spanLayers
+        .flatMap((l) => l.spans)
+        .map((sp) => sp.value)
+        .sort(),
+    ];
+  };
+  // Undo the newest entry of History, which reads `label`.
+  const undoNewest = async (page, label) => {
+    await page.getByRole('button', { name: 'History', exact: true }).click();
+    const entry = page
+      .getByRole('region', { name: 'History' })
+      .locator('[data-history-item^="u:"]')
+      .first();
+    await expect(entry).toContainText(label);
+    await entry.click();
+    await page
+      .getByRole('group', { name: 'View' })
+      .getByRole('button', { name: 'Changes' })
+      .click();
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: 'Undo', exact: true }).click();
+  };
+
+  test('a word that is two entries put together is split from the list', async ({ page }) => {
+    const diag = collectClientErrors(page);
+    await seedAuth(page);
+    await openAnalyzeTab(page, scratch.projectId, scratch.documentId);
+    const col = column(page, 'rukfreg');
+    await expect(col).toHaveCount(1);
+    await col.locator('.igt-morphemes [data-vocab-opener]').click();
+    const row = page.locator('.igt-vocab-pop__item');
+    await expect(row).toHaveText('Split: ruk=freg');
+    await row.click();
+    await expect.poll(() => formsIn(col)).toEqual(['ruk', 'freg']);
+    // `ruk` is suggested its one entry, `freg` none of its two.
+    await expect(gray(col)).toHaveText(['ruk']);
+    await expect.poll(storedForms).toEqual(expect.arrayContaining(['ruk', 'freg']));
+    // One entry in History, and its Undo makes the word one morpheme again.
+    await undoNewest(page, 'Split');
+    await expect.poll(async () => (await storedForms()).includes('freg')).toBe(false);
+    await expect.poll(async () => (await morphemeLayer()).tokens).toHaveLength(2);
+    expect(diag.failures).toEqual([]);
+  });
+
+  test('"Make one morpheme" puts a split word back together', async ({ page }) => {
+    const diag = collectClientErrors(page);
+    await seedAuth(page);
+    await openAnalyzeTab(page, scratch.projectId, scratch.documentId);
+    const col = column(page, 'aa');
+    const first = col.locator('.igt-morph-field').first();
+    await first.click();
+    await page.keyboard.press('Home');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('=');
+    await expect.poll(() => formsIn(col)).toEqual(['a', 'a']);
+    await page.keyboard.press('Escape');
+
+    await col.locator('[data-pop-opener^="vocab:"]').first().click();
+    await page.getByRole('button', { name: 'Make one morpheme' }).click();
+    await expect.poll(() => formsIn(col)).toEqual(['aa']);
+    await expect(gray(col)).toHaveText(['aa']);
+    await expect.poll(storedForms).toContain('aa');
+    expect(await storedForms()).not.toContain('a');
+
+    // One entry in History, and its Undo brings both morphemes back.
+    await undoNewest(page, 'Make one morpheme');
+    await expect.poll(async () => (await storedForms()).filter((x) => x === 'a')).toHaveLength(2);
+    expect(diag.failures).toEqual([]);
+  });
+
+  test('"Make one morpheme" asks before it deletes a person’s work, and Undo brings it back', async ({
+    page,
+  }) => {
+    const diag = collectClientErrors(page);
+    const client = makeClient();
+    const layer = await morphemeLayer();
+    const pieces = layer.tokens
+      .filter((m) => m.metadata?.form === 'a')
+      .sort((x, y) => x.precedence - y.precedence);
+    expect(pieces).toHaveLength(2);
+    const gloss = layer.spanLayers.find((l) => l.name === 'Gloss');
+    await client.spans.create(gloss.id, [pieces[0].id], '3');
+    await client.spans.create(gloss.id, [pieces[1].id], 'go');
+    await client.vocabLinks.create(entryA, [pieces[0].id]);
+    const work = [['a'], ['3', 'go']];
+    expect(await storedWork()).toEqual(work);
+
+    await seedAuth(page);
+    await openAnalyzeTab(page, scratch.projectId, scratch.documentId);
+    const col = column(page, 'aa');
+    await col.locator('[data-pop-opener^="vocab:"]').first().click();
+    await page.getByRole('button', { name: 'Make one morpheme' }).click();
+    const question = page.locator('.igt-vocab-pop [role="alert"]');
+    await expect(question).toHaveText(
+      'Making one morpheme deletes the link to “a”, Gloss “3”, Gloss “go”.',
+    );
+    await expect.poll(() => formsIn(col)).toEqual(['a', 'a']);
+    await page.getByRole('button', { name: 'Make one', exact: true }).click();
+    await expect.poll(() => formsIn(col)).toEqual(['aa']);
+    await expect.poll(storedWork).toEqual([[], []]);
+
+    await undoNewest(page, 'Make one morpheme');
+    await expect.poll(storedWork).toEqual(work);
+    expect((await storedForms()).filter((x) => x === 'a')).toHaveLength(2);
+    expect(diag.failures).toEqual([]);
+  });
 });

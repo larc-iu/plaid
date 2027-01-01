@@ -198,12 +198,27 @@ export const vocabPopover = {
     return inlineNames.length ? vals.join(' · ') : (vals[0] ?? '');
   },
 
+  // What a row deletes, on a line over it.
+  _rowNote(row) {
+    return row.note
+      ? html`<div
+          class="igt-vocab-pop__pieces igt-vocab-pop__pieces--asked igt-vocab-pop__row-note"
+          role="alert"
+          dir="auto"
+        >
+          ${row.note}
+        </div>`
+      : nothing;
+  },
+
   // The popover a project with no lexicon gets: one row, the word's analysis
   // onto the words nobody has analyzed, and the morph type when it is opened
   // from a morpheme.
   _spreadPopover(tokenId, formText, kind) {
     const like = kind === 'mwe' ? null : this._sameFormUnanalyzed(tokenId);
-    const join = kind === 'word' ? this._joinRow(tokenId) : null;
+    const wordRows = (
+      kind === 'word' ? [this._joinRow(tokenId), ...this._oneMorphemeRows(tokenId)] : []
+    ).filter(Boolean);
     const pos = this._popoverPos;
     const posStyle = pos
       ? `position:fixed;left:${pos.left}px;top:${pos.top}px;transform:none;margin-top:0;`
@@ -265,19 +280,20 @@ export const vocabPopover = {
             ${t('Respell')}
           </button>`
         : nothing}
-      ${join
-        ? html`<button
-            type="button"
-            class="igt-vocab-pop__all"
-            title=${join.title}
-            @click=${(e) => {
-              e.stopPropagation();
-              join.onSelect();
-            }}
-          >
-            ${join.label}
-          </button>`
-        : nothing}
+      ${wordRows.map(
+        (r) =>
+          html`${this._rowNote(r)}<button
+              type="button"
+              class="igt-vocab-pop__all"
+              title=${r.title}
+              @click=${(e) => {
+                e.stopPropagation();
+                r.onSelect();
+              }}
+            >
+              ${r.label}
+            </button>`,
+      )}
       ${kind === 'morpheme'
         ? html`${this._piecesRow(tokenId)}${this._morphTypeRow(tokenId, null)}`
         : nothing}
@@ -318,9 +334,14 @@ export const vocabPopover = {
     this._popoverVocabId = activeVocab?.id ?? null;
     const isMwe = kind === 'mwe';
     const precForm = isMwe ? formText : this._precedentForm(formText, kind);
-    const { limited, truncated, best } = pairs
+    const list = pairs
       ? this._suggestedPairsFirst(pairs, suggested?.id, search)
       : this._entryList(activeVocab, formText, kind, search, currentItem, suggested?.id);
+    // The split into two entries stands over the rows of an unsplit word's
+    // morpheme (wordSplit.js), and the keyboard starts where it would without.
+    const splitRow = pairs && !search ? this._splitRow(tokenId) : null;
+    const { truncated } = list;
+    const limited = splitRow ? [splitRow, ...list.limited] : list.limited;
     // The form a new entry would get: the word/morpheme's surface with edge
     // punctuation trimmed by the project's own ignored-tokens rule
     // (`derechos.` → `derechos`; user decision 2026-08-26).
@@ -329,6 +350,12 @@ export const vocabPopover = {
     // a new entry may go there (canAddTo). Renaming and deleting are the
     // vocabulary's maintainers', and the popover offers neither.
     const canCreate = !!(createForm && canAddTo(activeVocab));
+    const best =
+      !splitRow || list.best < 0
+        ? list.best
+        : list.limited.length || canCreate
+          ? list.best + 1
+          : -1;
     // Where no "+ Create" row is offered only because the lexicon is
     // another project's, one line says so in its place: the lexicon shown,
     // or on a morpheme's chip every lexicon when none takes a new entry.
@@ -414,6 +441,7 @@ export const vocabPopover = {
     }
     const join = kind === 'word' ? this._joinRow(tokenId) : null;
     if (join) extraRows.push(join);
+    if (kind === 'word') extraRows.push(...this._oneMorphemeRows(tokenId));
     // Rows the keyboard can land on: every item, the create row, the extras.
     const total = limited.length + (canCreate ? 1 : 0) + extraRows.length;
     // The row the render picked, told apart from one the user moved to, so a
@@ -451,7 +479,9 @@ export const vocabPopover = {
     // multi-word expression's. `all` takes the others along.
     const act = {
       pick: (row, rf, all = false) =>
-        this._pickPair(tokenId, pairs.field, row, formText, canTakeAll ? others : [], rf, all),
+        row.split
+          ? this._pickSplit(tokenId, row, rf)
+          : this._pickPair(tokenId, pairs.field, row, formText, canTakeAll ? others : [], rf, all),
       confirm: (rf) =>
         isMwe ? this._confirmMwe(currentItem.linkId, rf) : this._confirmLink(tokenId, rf),
       toggle: (it, linked, rf, all = false) =>
@@ -652,6 +682,15 @@ export const vocabPopover = {
         <div class="igt-vocab-pop__list">
           ${limited.length
             ? limited.map((it, i) => {
+                if (it.split) {
+                  return this._popRow({
+                    i,
+                    activeIdx,
+                    cls: '',
+                    onClick: () => act.pick(it, false),
+                    main: this._splitRowCells(it),
+                  });
+                }
                 // A morpheme's pair row, or a word's or expression's entry row,
                 // in the same shell.
                 if (pairs) {
@@ -792,34 +831,34 @@ export const vocabPopover = {
             : nothing}
         ${extraRows.map((r, j) => {
           const idx = limited.length + (canCreate ? 1 : 0) + j;
-          return html`<button
-            type="button"
-            class="igt-vocab-pop__mwe ${idx === activeIdx ? 'is-active' : ''}"
-            title=${r.title}
-            @mousemove=${(e) => {
-              if (!this._pointerMoved(e)) return;
-              if (this._popoverActiveIndex !== idx) {
-                this._popoverActiveIndex = idx;
-                this._renderPopover();
-              }
-            }}
-            @click=${(e) => {
-              e.stopPropagation();
-              r.onSelect();
-            }}
-          >
-            ${r.kind === 'respell' || r.kind === 'join'
-              ? nothing
-              : html`<svg viewBox="0 0 16 12" aria-hidden="true">
-                  <path d="M1.5 3v6h13V3" stroke-width="1.2" stroke-linecap="round"></path>
-                </svg>`}
-            ${r.kind === 'in'
-              ? html`<span class="igt-vocab-pop__mwe-in">${t('In:')}</span> ${r.label}${numHtml(
-                    r.sub,
-                    'igt-vocab-pop',
-                  )}`
-              : r.label}
-          </button>`;
+          return html`${this._rowNote(r)}<button
+              type="button"
+              class="igt-vocab-pop__mwe ${idx === activeIdx ? 'is-active' : ''}"
+              title=${r.title}
+              @mousemove=${(e) => {
+                if (!this._pointerMoved(e)) return;
+                if (this._popoverActiveIndex !== idx) {
+                  this._popoverActiveIndex = idx;
+                  this._renderPopover();
+                }
+              }}
+              @click=${(e) => {
+                e.stopPropagation();
+                r.onSelect();
+              }}
+            >
+              ${['respell', 'join', 'one'].includes(r.kind)
+                ? nothing
+                : html`<svg viewBox="0 0 16 12" aria-hidden="true">
+                    <path d="M1.5 3v6h13V3" stroke-width="1.2" stroke-linecap="round"></path>
+                  </svg>`}
+              ${r.kind === 'in'
+                ? html`<span class="igt-vocab-pop__mwe-in">${t('In:')}</span> ${r.label}${numHtml(
+                      r.sub,
+                      'igt-vocab-pop',
+                    )}`
+                : r.label}
+            </button>`;
         })}
         ${(() => {
           // Offered once the token is linked and there is anything to link.

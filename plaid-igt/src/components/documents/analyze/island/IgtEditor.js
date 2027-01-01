@@ -53,6 +53,7 @@ import { pairPicker } from './editor/pairPicker.js';
 import { conflicts } from './editor/conflicts.js';
 import { respell } from './editor/respell.js';
 import { wordJoin } from './editor/wordJoin.js';
+import { wordSplit } from './editor/wordSplit.js';
 import { redraw } from './editor/redraw.js';
 import { suggestions } from './editor/suggestions.js';
 import { analysisSuggestions } from './editor/analysisSuggestions.js';
@@ -1265,6 +1266,7 @@ Object.assign(
   conflicts,
   respell,
   wordJoin,
+  wordSplit,
   redraw,
   sentenceLinks,
   suggestions,
