@@ -1,5 +1,5 @@
 import { test, expect, seedAuth, collectClientErrors, openAnalyzeTab } from './fixtures.js';
-import { getFixture, makeClient, roleOf } from './fixtureProject.js';
+import { createScratchProject, getFixture, makeClient, roleOf } from './fixtureProject.js';
 
 // Exercises the morpheme structural keyboard ops in the island as a clean
 // round-trip: split a morpheme with '-' (caret mid-string) then merge it back
@@ -272,4 +272,64 @@ test('"=" is read again over the word when it is split and merged (R47)', async 
     .not.toContain('"form":"abc"');
 
   expect.soft(diag.failures, 'no API failures during the "=" round trip').toEqual([]);
+});
+
+// The link popover's two rows that change a word's morphemes, in a project of
+// their own with the lexicon they are about: one entry `ruk`, several `freg`.
+test.describe('the popover rows', () => {
+  let scratch;
+
+  test.beforeAll(async () => {
+    const client = makeClient();
+    const stamp = Date.now();
+    scratch = await createScratchProject({
+      name: `split rows ${stamp}`,
+      docName: 'Split rows',
+      body: 'rukfreg aa',
+    });
+    const lexicon = await client.vocabLayers.create(scratch.projectId, `Split rows ${stamp}`);
+    for (const [form, morphType, gloss] of [
+      ['ruk', 'proclitic', 'the'],
+      ['freg', 'stem', 'wolf'],
+      ['freg', 'stem', 'dog'],
+      ['aa', 'stem', 'yes'],
+      ['a', 'proclitic', '3'],
+    ]) {
+      await client.vocabItems.create(lexicon.id, form, { morphType, gloss });
+    }
+  });
+
+  test.afterAll(async () => {
+    if (scratch) await makeClient().projects.delete(scratch.projectId);
+  });
+
+  const column = (page, form) =>
+    page.locator('[data-word-col]').filter({ has: page.locator(`text="${form}"`) });
+  const formsIn = (col) =>
+    col.locator('.igt-morph-field[data-prec]').evaluateAll((els) => els.map((el) => el.value));
+  const gray = (col) => col.locator('.igt-morphemes .igt-vocab__hint--guess');
+  const storedForms = async () => {
+    const raw = await makeClient().documents.get(scratch.documentId, true);
+    return raw.textLayers[0].tokenLayers
+      .find((l) => roleOf(l) === 'morpheme')
+      .tokens.map((m) => m.metadata?.form ?? null)
+      .sort();
+  };
+
+  test('a word that is two entries put together is split from the list', async ({ page }) => {
+    const diag = collectClientErrors(page);
+    await seedAuth(page);
+    await openAnalyzeTab(page, scratch.projectId, scratch.documentId);
+    const col = column(page, 'rukfreg');
+    await expect(col).toHaveCount(1);
+    await col.locator('.igt-morphemes [data-vocab-opener]').click();
+    const row = page.locator('.igt-vocab-pop__item');
+    await expect(row).toHaveText('Split: ruk=freg');
+    await row.click();
+    await expect.poll(() => formsIn(col)).toEqual(['ruk', 'freg']);
+    // `ruk` is suggested its one entry, `freg` none of its two.
+    await expect(gray(col)).toHaveText(['ruk']);
+    await expect.poll(storedForms).toEqual(expect.arrayContaining(['ruk', 'freg']));
+    expect(diag.failures).toEqual([]);
+  });
 });

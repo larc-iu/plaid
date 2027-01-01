@@ -203,7 +203,7 @@ export const vocabPopover = {
   // from a morpheme.
   _spreadPopover(tokenId, formText, kind) {
     const like = kind === 'mwe' ? null : this._sameFormUnanalyzed(tokenId);
-    const join = kind === 'word' ? this._joinRow(tokenId) : null;
+    const wordRows = (kind === 'word' ? [this._joinRow(tokenId)] : []).filter(Boolean);
     const pos = this._popoverPos;
     const posStyle = pos
       ? `position:fixed;left:${pos.left}px;top:${pos.top}px;transform:none;margin-top:0;`
@@ -265,19 +265,20 @@ export const vocabPopover = {
             ${t('Respell')}
           </button>`
         : nothing}
-      ${join
-        ? html`<button
+      ${wordRows.map(
+        (r) =>
+          html`<button
             type="button"
             class="igt-vocab-pop__all"
-            title=${join.title}
+            title=${r.title}
             @click=${(e) => {
               e.stopPropagation();
-              join.onSelect();
+              r.onSelect();
             }}
           >
-            ${join.label}
-          </button>`
-        : nothing}
+            ${r.label}
+          </button>`,
+      )}
       ${kind === 'morpheme'
         ? html`${this._piecesRow(tokenId)}${this._morphTypeRow(tokenId, null)}`
         : nothing}
@@ -318,9 +319,14 @@ export const vocabPopover = {
     this._popoverVocabId = activeVocab?.id ?? null;
     const isMwe = kind === 'mwe';
     const precForm = isMwe ? formText : this._precedentForm(formText, kind);
-    const { limited, truncated, best } = pairs
+    const list = pairs
       ? this._suggestedPairsFirst(pairs, suggested?.id, search)
       : this._entryList(activeVocab, formText, kind, search, currentItem, suggested?.id);
+    // The split into two entries stands over the rows of an unsplit word's
+    // morpheme (wordSplit.js), and the keyboard starts where it would without.
+    const splitRow = pairs && !search ? this._splitRow(tokenId) : null;
+    const { truncated } = list;
+    const limited = splitRow ? [splitRow, ...list.limited] : list.limited;
     // The form a new entry would get: the word/morpheme's surface with edge
     // punctuation trimmed by the project's own ignored-tokens rule
     // (`derechos.` → `derechos`; user decision 2026-08-26).
@@ -329,6 +335,12 @@ export const vocabPopover = {
     // a new entry may go there (canAddTo). Renaming and deleting are the
     // vocabulary's maintainers', and the popover offers neither.
     const canCreate = !!(createForm && canAddTo(activeVocab));
+    const best =
+      !splitRow || list.best < 0
+        ? list.best
+        : list.limited.length || canCreate
+          ? list.best + 1
+          : -1;
     // Where no "+ Create" row is offered only because the lexicon is
     // another project's, one line says so in its place: the lexicon shown,
     // or on a morpheme's chip every lexicon when none takes a new entry.
@@ -451,7 +463,9 @@ export const vocabPopover = {
     // multi-word expression's. `all` takes the others along.
     const act = {
       pick: (row, rf, all = false) =>
-        this._pickPair(tokenId, pairs.field, row, formText, canTakeAll ? others : [], rf, all),
+        row.split
+          ? this._pickSplit(tokenId, row, rf)
+          : this._pickPair(tokenId, pairs.field, row, formText, canTakeAll ? others : [], rf, all),
       confirm: (rf) =>
         isMwe ? this._confirmMwe(currentItem.linkId, rf) : this._confirmLink(tokenId, rf),
       toggle: (it, linked, rf, all = false) =>
@@ -652,6 +666,15 @@ export const vocabPopover = {
         <div class="igt-vocab-pop__list">
           ${limited.length
             ? limited.map((it, i) => {
+                if (it.split) {
+                  return this._popRow({
+                    i,
+                    activeIdx,
+                    cls: '',
+                    onClick: () => act.pick(it, false),
+                    main: this._splitRowCells(it),
+                  });
+                }
                 // A morpheme's pair row, or a word's or expression's entry row,
                 // in the same shell.
                 if (pairs) {
