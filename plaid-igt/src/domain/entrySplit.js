@@ -14,6 +14,9 @@
 // A cut that step 3 refuses is a cut all the same: it counts at step 2, so the
 // other cut of such a word is not offered either.
 //
+// A cut falls between two characters as a reader sees them, where the cursor
+// can stand: never between a letter and its combining mark.
+//
 // Spelled like is the popover's own match: the entries of every vocabulary by
 // collationKey (pickerLexicon's byForm), with the word's edge punctuation and
 // without it.
@@ -21,6 +24,8 @@
 import { collationKey } from '@ui/domain/collation.js';
 import { PIECE_SEPARATOR } from '@ui/domain/pieces.js';
 import { morphemeJoiner } from './affixMarkers.js';
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 // The types of no whole side of a word cut in two: inside another morpheme,
 // around it or between two, and an expression of several words.
@@ -60,7 +65,7 @@ export function entrySplit({ form, lexiconForm = form, lexicons }) {
   const at = form.indexOf(lexiconForm);
   const before = form.slice(0, at);
   const after = form.slice(at + lexiconForm.length);
-  const chars = [...lexiconForm];
+  const chars = [...graphemes.segment(lexiconForm)].map((g) => g.segment);
   let found = null;
   for (let i = 1; i < chars.length; i++) {
     const left = chars.slice(0, i).join('');

@@ -93,6 +93,12 @@ describe('entrySplit', () => {
 
   it('cuts between characters, never inside one', () => {
     expect(split('𐐨𐐩', ['𐐨', '𐐩'])).toBe('𐐨-𐐩');
+    // A letter with its own mark, which no composed letter stands for, and an
+    // entry that is the tone mark alone.
+    const open = '\u0254';
+    const high = '\u0301';
+    expect(split(`k${open}${high}`, [`k${open}`, high])).toBeNull();
+    expect(split(`k${open}${high}`, ['k', `${open}${high}`])).toBe(`k-${open}${high}`);
   });
 
   it.each([
