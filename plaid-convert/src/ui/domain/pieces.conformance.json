@@ -1,10 +1,10 @@
 {
   "note": [
-    "Cases for morphemes in several pieces (pieces.js). Every port of its functions is held to this file. The JavaScript test is pieces.test.js, and equalsRule.test.js and igtExport.test.js run the last two sections.",
+    "Cases for morphemes in several pieces (pieces.js). Every port of its functions is held to this file. The JavaScript test is pieces.test.js, and equalsRule.test.js and igtExport.test.js run the last three sections.",
     "A morpheme is {form, gaps}, gaps null when it is in one piece. A piece is [morpheme, piece, text, gapBefore, gapAfter].",
     "gapLists: pieceGapsOf(metadata). layouts and generated.layouts and generated.unruly: layoutPieces(morphemes). In layouts and generated.layouts with \"display\" absent or true, gapsOfDisplay of the pieces gives the morphemes' gaps back.",
     "inserts: gapsAfterInsert(morphemes, at) is {index, gaps}. removes: gapsAfterRemove(morphemes, index) is gaps. typed: joinTypedPieces(forms, typed) is morphemes, or null.",
-    "equals: rereadEquals(pieces) is changes, the \"=\" rule by the order pieces are said in. joined: a word's forms and glosses as written output joins them.",
+    "equals: rereadEquals(pieces) is changes, the \"=\" rule by the order pieces are said in. encliticAfter: encliticAfter(pieces, k) for each k in turn is after. joined: a word's forms and glosses as written output joins them.",
     "generated comes from piecesFixture.js, which does not use pieces.js."
   ],
   "gapLists": [
@@ -86,6 +86,17 @@
     {"about":"ni=ge-t of two morphemes: the pieces are last, and are no clitic","pieces":[{"metadata":{"form":"ni"}},{"metadata":{"form":"ge_t","pieceGaps":[0],"equalsBefore":true}}],"changes":[{"morphType":"proclitic","morphTypeFromEquals":"proclitic"},null]},
     {"about":"a type \"=\" set is taken back once the morpheme is inside a gap","pieces":[{"metadata":{"form":"ge_t","pieceGaps":[1]}},{"metadata":{"form":"ni","equalsBefore":true,"morphType":"enclitic","morphTypeFromEquals":"enclitic"}}],"changes":[null,{"morphType":null,"morphTypeFromEquals":null}]},
     {"about":"\"_\" and no list","pieces":[{"metadata":{"form":"ge_t"}},{"metadata":{"form":"sag","equalsBefore":true}}],"changes":[null,{"morphType":"enclitic","morphTypeFromEquals":"enclitic"}]}
+  ],
+  "encliticAfter": [
+    {"about":"ruk=freg","pieces":[{"metadata":{"form":"ruk"}},{"metadata":{"form":"freg","equalsBefore":true,"morphType":"enclitic","morphTypeFromEquals":"enclitic"}}],"after":[1,-1]},
+    {"about":"an enclitic a person chose has no record","pieces":[{"metadata":{"form":"ruk"}},{"metadata":{"form":"freg","equalsBefore":true,"morphType":"enclitic"}}],"after":[-1,-1]},
+    {"about":"a type a person chose over the record","pieces":[{"metadata":{"form":"ruk"}},{"metadata":{"form":"freg","equalsBefore":true,"morphType":"stem","morphTypeFromEquals":"enclitic"}}],"after":[-1,-1]},
+    {"about":"the type of its own entry","pieces":[{"metadata":{"form":"ruk"}},{"metadata":{"form":"freg","equalsBefore":true,"morphType":"enclitic","morphTypeFromEquals":"enclitic"},"entryType":"enclitic"}],"after":[-1,-1]},
+    {"about":"a \"-\" before it","pieces":[{"metadata":{"form":"ruk"}},{"metadata":{"form":"freg","equalsBefore":false,"morphType":"enclitic","morphTypeFromEquals":"enclitic"}}],"after":[-1,-1]},
+    {"about":"a=b=c: only the piece before the last \"=\"","pieces":[{"metadata":{"form":"a","morphType":"proclitic","morphTypeFromEquals":"proclitic"}},{"metadata":{"form":"b","equalsBefore":true}},{"metadata":{"form":"c","equalsBefore":true,"morphType":"enclitic","morphTypeFromEquals":"enclitic"}}],"after":[-1,2,-1]},
+    {"about":"a=b-c: the \"=\" types the first piece, and no later one","pieces":[{"metadata":{"form":"a"}},{"metadata":{"form":"b","equalsBefore":true,"morphType":"enclitic","morphTypeFromEquals":"enclitic"}},{"metadata":{"form":"c"}}],"after":[-1,-1,-1]},
+    {"about":"ge-sag-t=ni: the piece said before \"=\" is one of several","pieces":[{"metadata":{"form":"ge_t","pieceGaps":[1]}},{"metadata":{"form":"sag"}},{"metadata":{"form":"ni","equalsBefore":true,"morphType":"enclitic","morphTypeFromEquals":"enclitic"}}],"after":[-1,-1,-1]},
+    {"about":"one piece","pieces":[{"metadata":{"form":"ruk"}}],"after":[-1]}
   ],
   "joined": [
     {"about":"gesagt","morphemes":[{"form":"ge_t","gaps":[1],"morphType":"circumfix","gloss":"PTCP"},{"form":"sag","gloss":"say"}],"forms":"ge-sag-t","glosses":"PTCP-say-PTCP"},

@@ -13,7 +13,7 @@ import pytest
 from plaid_client.workflows.igt import (gaps_after_insert, gaps_after_remove, gaps_of_display, join_typed_pieces,
                                         joined_pieces, layout_pieces, piece_gaps_of, pieces_of_form, separators_in,
                                         spelled_piece)
-from plaid_client.workflows.igt.interlinear import EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY, reread_equals
+from plaid_client.workflows.igt.interlinear import EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY, enclitic_after, reread_equals
 
 FILE = Path(__file__).resolve().parents[2] / 'plaid-convert' / 'src' / 'ui' / 'domain' / 'pieces.conformance.json'
 if not FILE.exists():
@@ -42,8 +42,8 @@ def stored(morphemes):
 def test_every_section_of_the_file_is_read_here():
     """A section added to the file is one this port must answer too. The
     exports have no Python twin."""
-    assert set(CASES) == {'note', 'gapLists', 'layouts', 'inserts', 'removes', 'typed', 'equals', 'joined',
-                          'generated'}
+    assert set(CASES) == {'note', 'gapLists', 'layouts', 'inserts', 'removes', 'typed', 'equals',
+                          'encliticAfter', 'joined', 'generated'}
     assert set(GENERATED) == {'layouts', 'unruly', 'inserts', 'removes'}
 
 
@@ -107,14 +107,23 @@ def test_the_typed_spelling(case):
     assert join_typed_pieces(case['forms'], case['typed']) == case['morphemes']
 
 
+def chain(case):
+    return [{'form': p['metadata'].get('form'), 'gaps': piece_gaps_of(p['metadata']),
+             'morph_type': p['metadata'].get('morphType'),
+             'type_from_equals': p['metadata'].get(EQUALS_TYPE_KEY),
+             'equals_before': p['metadata'].get(EQUALS_BEFORE_KEY) is True, 'entry_type': p.get('entryType')}
+            for p in case['pieces']]
+
+
 @about('equals')
 def test_the_equals_rule_goes_by_where_a_piece_is_said(case):
-    pieces = [{'form': p['metadata'].get('form'), 'gaps': piece_gaps_of(p['metadata']),
-               'morph_type': p['metadata'].get('morphType'),
-               'type_from_equals': p['metadata'].get(EQUALS_TYPE_KEY),
-               'equals_before': p['metadata'].get(EQUALS_BEFORE_KEY) is True, 'entry_type': p.get('entryType')}
-              for p in case['pieces']]
-    assert [c and {'morphType': c[0], EQUALS_TYPE_KEY: c[1]} for c in reread_equals(pieces)] == case['changes']
+    assert [c and {'morphType': c[0], EQUALS_TYPE_KEY: c[1]} for c in reread_equals(chain(case))] == case['changes']
+
+
+@about('encliticAfter')
+def test_the_enclitic_a_proclitics_link_frees(case):
+    pieces = chain(case)
+    assert [enclitic_after(pieces, k) for k in range(len(pieces))] == case['after']
 
 
 def test_a_form_is_cut_at_as_many_marks_as_it_has_gaps():
