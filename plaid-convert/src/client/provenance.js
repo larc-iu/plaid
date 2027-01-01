@@ -214,6 +214,12 @@ export const stampContributed = (userId) => ({
 });
 
 /**
+ * The keys provState reads, for a count split by them
+ * (`spanLayers.countFilled`), whose groups provState can then classify.
+ */
+export const PROV_STATE_KEYS = Object.freeze([PROV.key, PROV.confirmedKey]);
+
+/**
  * Classify an entity's metadata into one of PROV_STATES.
  * @param {object|null|undefined} metadata
  * @returns {'human'|'machine'|'contributed'|'verified'}

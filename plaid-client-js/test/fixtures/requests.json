@@ -572,6 +572,22 @@
                "body": {"layers": ["L1", "L2"], "value": {"regex": "[^\\p{P}]", "flags": "i"}}}]
   },
   {
+    "name": "tokenLayers.countMatching sends distinct extents when asked",
+    "js": ["tokenLayers.countMatching", ["L1"], {"regex": "a"}, {"distinctExtents": true}],
+    "py": ["token_layers.count_matching", ["L1"], {"regex": "a"}],
+    "py_kw": {"distinct_extents": true},
+    "sends": [{"method": "POST", "path": "/api/v1/query/token-counts",
+               "body": {"layers": ["L1"], "value": {"regex": "a"}, "distinct-extents": true}}]
+  },
+  {
+    "name": "spanLayers.countFilled sends the layers, the metadata keys and the regex spec",
+    "js": ["spanLayers.countFilled", ["S1"], {"metadataKeys": ["provConfirmed"], "value": {"regex": "a"}}],
+    "py": ["span_layers.count_filled", ["S1"]],
+    "py_kw": {"metadata_keys": ["provConfirmed"], "value": {"regex": "a"}},
+    "sends": [{"method": "POST", "path": "/api/v1/query/annotation-counts",
+               "body": {"layers": ["S1"], "metadata-keys": ["provConfirmed"], "value": {"regex": "a"}}}]
+  },
+  {
     "name": "tokenLayers.profiles sends the values and what a profile holds, kebab-cased",
     "js": ["tokenLayers.profiles", "L1", ["Perros", "perros"],
            {"spanLayers": ["S1"], "childLayers": ["M1"], "metadataKeys": ["provConfirmed"], "vocabLinks": true, "excludeDocuments": ["D1"]}],

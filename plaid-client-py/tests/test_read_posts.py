@@ -44,6 +44,7 @@ def test_errors_js_services_js_and_services_py_keep_one_list():
 @pytest.mark.parametrize('path', [
     '/api/v1/query',
     '/api/v1/query/token-counts',
+    '/api/v1/query/annotation-counts',
     '/api/v1/login',
     '/api/v1/invites/lookup',
     '/api/v1/token-layers/L1/constraints/check',

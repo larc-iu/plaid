@@ -55,7 +55,7 @@ export const UNREACHABLE = 'The Plaid server could not be reached.';
 // nothing either way. The Python twin and plaid-ui's errors.js keep the same
 // list (readPosts.test.js holds the three equal).
 const READ_POSTS =
-  /\/api\/v1\/(?:query|query\/token-counts|login|invites\/lookup|(?:token|span|relation)-layers\/[^/?#]+\/constraints\/(?:check|refused-values)|token-layers\/[^/?#]+\/profiles)(?:[?#]|$)/;
+  /\/api\/v1\/(?:query|query\/(?:token|annotation)-counts|login|invites\/lookup|(?:token|span|relation)-layers\/[^/?#]+\/constraints\/(?:check|refused-values)|token-layers\/[^/?#]+\/profiles)(?:[?#]|$)/;
 
 // Node's fetch (undici) names a connection that never opened by its code: a
 // refused port, a name that did not resolve, a connect timeout. Nothing was

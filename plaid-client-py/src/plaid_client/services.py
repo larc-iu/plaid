@@ -77,7 +77,7 @@ UNREACHABLE = 'The Plaid server could not be reached.'
 # values a rule would refuse, signing in, looking an invite up), and saved
 # nothing either way. The JS twin and plaid-ui's errors.js keep the same list
 # (tests/test_read_posts.py holds the three equal).
-_READ_POSTS = re.compile(r'/api/v1/(?:query|query/token-counts|login|invites/lookup|(?:token|span|relation)-layers/[^/?#]+/constraints/(?:check|refused-values)|token-layers/[^/?#]+/profiles)(?:[?#]|$)')
+_READ_POSTS = re.compile(r'/api/v1/(?:query|query/(?:token|annotation)-counts|login|invites/lookup|(?:token|span|relation)-layers/[^/?#]+/constraints/(?:check|refused-values)|token-layers/[^/?#]+/profiles)(?:[?#]|$)')
 
 
 def _never_connected(error) -> bool:

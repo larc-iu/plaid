@@ -29,6 +29,7 @@ test("a read sent as a POST whose answer was lost saved nothing", () => {
   for (const path of [
     "/api/v1/query",
     "/api/v1/query/token-counts",
+    "/api/v1/query/annotation-counts",
     "/api/v1/login",
     "/api/v1/invites/lookup",
     "/api/v1/token-layers/L1/constraints/check",

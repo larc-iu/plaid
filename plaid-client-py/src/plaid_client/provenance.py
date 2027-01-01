@@ -189,6 +189,11 @@ def stamp_contributed(user_id):
     return {PROV_KEY: CONTRIBUTED, PROV_SOURCE_KEY: user_source(user_id)}
 
 
+#: The keys :func:`prov_state` reads, for a count split by them
+#: (``span_layers.count_filled``), whose groups it can then classify.
+PROV_STATE_KEYS = (PROV_KEY, PROV_CONFIRMED_KEY)
+
+
 def prov_state(metadata):
     """Classify an entity's metadata: ``'human'``, ``'machine'``,
     ``'contributed'`` or ``'verified'``."""

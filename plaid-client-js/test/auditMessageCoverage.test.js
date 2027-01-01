@@ -37,7 +37,7 @@ const READ_POSTS = new Set([
   'tokenLayers.checkConstraints', 'spanLayers.checkConstraints', 'relationLayers.checkConstraints',
   'spanLayers.refusedValues', 'relationLayers.refusedValues',
   'documents.mediaLink', 'users.avatarToken', 'users.avatarUrl', 'tokenLayers.countMatching',
-  'tokenLayers.profiles',
+  'tokenLayers.profiles', 'spanLayers.countFilled',
 ]);
 // Writes core does not audit in a bundle whose other writes it does.
 const UNAUDITED_WRITES = new Set(['projects.notify']);

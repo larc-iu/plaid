@@ -793,6 +793,34 @@ class SpanLayersResource(_ConfigMethods, _LayerMethods, _ConstraintMethods, _Val
         return self._request('POST', '/api/v1/span-layers',
                              body=_body_of(id=_UNSET if id is None else id, token_layer_id=token_layer_id, name=name), audit_message=audit_message)
 
+    def count_filled(self, layer_ids: list, *, metadata_keys: list | None = None,
+                     value: dict | None = None) -> Any:
+        """Count, per document, the tokens with a value on each layer: covered
+        by a span of it whose value is not null, empty or only white space. A
+        token under two spans of one layer counts once for each. Layers you
+        cannot read are left out.
+
+        Args:
+            layer_ids: The span layer ids.
+            metadata_keys: Split each count by the spans' values under these
+                metadata keys, at most five.
+            value: Count only the tokens whose surface matches this regex spec,
+                ``{'regex': ..., 'flags'?: 'i'}``, as
+                ``token_layers.count_matching`` does.
+
+        Returns:
+            ``{'results': [[layer_id, document_id, *values, count], ...]}``, one
+            row per combination of values, ``None`` for a span without the key.
+            A document with no such token has no row.
+        """
+        # A read that travels as a POST, timed as a query is (see query).
+        return self._request('POST', '/api/v1/query/annotation-counts',
+                             body=_body_of(layers=layer_ids,
+                                           metadata_keys=_UNSET if metadata_keys is None else metadata_keys,
+                                           value=_UNSET if value is None else value),
+                             out_of_band=True,
+                             timeout=query_timeout(self._client), no_busy_retry=True)
+
 
 class SpansResource(_MetadataMethods, _Resource):
     _kind = 'spans'
@@ -2098,7 +2126,8 @@ class TokenLayersResource(_ConfigMethods, _LayerMethods, _ConstraintMethods, _Re
                                            overlap_mode=overlap_mode,
                                            parent_token_layer_id=parent_token_layer_id), audit_message=audit_message)
 
-    def count_matching(self, layer_ids: list, value: dict) -> Any:
+    def count_matching(self, layer_ids: list, value: dict, *,
+                       distinct_extents: bool | None = None) -> Any:
         """Count, per document, the tokens of each layer whose surface matches
         a regex, as a query's ``value: {'regex': ...}`` on a token decides. Each
         text is read once, so it stays fast on a long document. Layers you
@@ -2107,6 +2136,8 @@ class TokenLayersResource(_ConfigMethods, _LayerMethods, _ConstraintMethods, _Re
         Args:
             layer_ids: The token layer ids.
             value: The regex spec, ``{'regex': ..., 'flags'?: 'i'}``.
+            distinct_extents: Count tokens of a document with the same begin
+                and end once together.
 
         Returns:
             ``{'results': [[layer_id, document_id, count], ...]}``, a document
@@ -2114,7 +2145,10 @@ class TokenLayersResource(_ConfigMethods, _LayerMethods, _ConstraintMethods, _Re
         """
         # A read that travels as a POST, timed as a query is (see query).
         return self._request('POST', '/api/v1/query/token-counts',
-                             body={'layers': layer_ids, 'value': value}, out_of_band=True,
+                             body=_body_of(layers=layer_ids, value=value,
+                                           distinct_extents=(_UNSET if distinct_extents is None
+                                                             else distinct_extents)),
+                             out_of_band=True,
                              timeout=query_timeout(self._client), no_busy_retry=True)
 
     def profiles(self, token_layer_id: str, values: list, *, span_layers: list | None = None,

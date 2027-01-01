@@ -29,7 +29,7 @@ UNAUDITED_WRITES = {'projects.notify'}
 READ_POSTS = {
     'token_layers.check_constraints', 'span_layers.check_constraints',
     'relation_layers.check_constraints', 'token_layers.count_matching', 'token_layers.profiles',
-    'users.avatar_token',
+    'users.avatar_token', 'span_layers.count_filled',
 }
 
 

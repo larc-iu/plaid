@@ -181,6 +181,7 @@ export {
   PROV,
   PROV_STATES,
   PROVENANCE_KEYS,
+  PROV_STATE_KEYS,
   stampInferred,
   confirmedInferred,
   stampContributed,

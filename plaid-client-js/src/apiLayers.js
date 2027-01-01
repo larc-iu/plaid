@@ -157,13 +157,16 @@ export function tokenLayersApi(client) {
      * are left out.
      * @param {string[]} layerIds - The token layer ids
      * @param {{regex: string, flags?: string}} value - The regex spec
+     * @param {object} [opts]
+     * @param {boolean} [opts.distinctExtents] - Count tokens of a document
+     *   with the same begin and end once together
      * @returns {Promise<{results: Array<[string, string, number]>}>} [layerId,
      *   documentId, count] rows, a document with tokens of the layer and no
      *   match counting 0.
      */
-    countMatching: (layerIds, value) =>
+    countMatching: (layerIds, value, { distinctExtents } = {}) =>
       client._request("POST", "/api/v1/query/token-counts", {
-        body: { layers: layerIds, value },
+        body: bodyOf({ layers: layerIds, value, "distinct-extents": distinctExtents }),
         outOfBand: true,
         timeout: queryTimeout(client),
         noBusyRetry: true,
@@ -232,6 +235,32 @@ export function spanLayersApi(client) {
       client._request("POST", "/api/v1/span-layers", {
         auditMessage,
         body: bodyOf({ id, "token-layer-id": tokenLayerId, name }),
+      }),
+    /**
+     * Count, per document, the tokens with a value on each layer: covered by
+     * a span of it whose value is not null, empty or only white space. A
+     * token under two spans of one layer counts once for each. Layers you
+     * cannot read are left out.
+     * @param {string[]} layerIds - The span layer ids
+     * @param {object} [opts]
+     * @param {string[]} [opts.metadataKeys] - Split each count by the spans'
+     *   values under these metadata keys, at most five
+     * @param {{regex: string, flags?: string}} [opts.value] - Count only the
+     *   tokens whose surface matches, as `tokenLayers.countMatching` does
+     * @returns {Promise<{results: Array<Array<any>>}>} [layerId, documentId,
+     *   ...values, count] rows, one per combination of values, null for a
+     *   span without the key. A document with no such token has no row.
+     */
+    countFilled: (layerIds, { metadataKeys, value } = {}) =>
+      client._request("POST", "/api/v1/query/annotation-counts", {
+        body: bodyOf({
+          layers: layerIds,
+          "metadata-keys": metadataKeys,
+          value,
+        }),
+        outOfBand: true,
+        timeout: queryTimeout(client),
+        noBusyRetry: true,
       }),
     ...configMethods(client, "span-layers"),
     ...constraintMethods(client, "span-layers"),

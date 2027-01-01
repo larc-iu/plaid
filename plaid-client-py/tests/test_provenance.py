@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 from plaid_client.provenance import (
     HUMAN, MACHINE, CONTRIBUTED_STATE, VERIFIED, INFERRED, CONTRIBUTED,
     stamp_inferred, confirmed_inferred, stamp_contributed, prov_state, prov_origin,
-    is_protected, needs_review, verify_on_edit, contribute_on_edit,
+    PROV_STATE_KEYS, is_protected, needs_review, verify_on_edit, contribute_on_edit,
     service_source, user_source,
     REVIEW_KEY, read_review, reviews_anyone, project_role, is_reviewed, with_reviewed_user, WriterPolicy,
     VALUE_PROBS_KEY, FORM_PROBS_KEY, read_value_probs, same_stored_value,
@@ -330,3 +330,10 @@ def test_retyped_segment_stamps_give_every_row_of_the_shared_table(case):
     from plaid_client import retyped_segment_stamps
     policy = WriterPolicy(case['contributor'])
     assert retyped_segment_stamps(case['segments'], case['ranges'], policy.value_edit_stamp) == case['out']
+
+
+def test_prov_state_keys_are_all_prov_state_reads():
+    for md in [None, CONTRIB, {**CONTRIB, 'provConfirmed': True}, stamp_inferred('service:p', prob=0.5),
+               confirmed_inferred('service:p'), {'provConfirmed': True}]:
+        kept = {k: (md or {}).get(k) for k in PROV_STATE_KEYS}
+        assert prov_state(kept) == prov_state(md), md

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   PROV, PROV_STATES, PROV_CONFIRMED, stampInferred, confirmedInferred, stampContributed,
-  provState, provOrigin, isMachine, isProtected, needsReview, verifyOnEdit, contributeOnEdit,
+  PROV_STATE_KEYS, provState, provOrigin, isMachine, isProtected, needsReview, verifyOnEdit, contributeOnEdit,
   serviceSource, userSource,
   REVIEW_KEY, readReview, reviewsAnyone, projectRole, isReviewed, withReviewedUser, writerPolicy,
   DEFAULT_CONFIDENCE_THRESHOLD, readConfidenceThreshold, machineProb, isDoubtful,
@@ -425,4 +425,14 @@ test('retypedSegmentStamps gives every row of the shared table', () => {
 test('provenanceOf keeps only the provenance keys', () => {
   assert.deepEqual(provenanceOf({ prov: 'inferred', form: 'ka', provProb: 0.5 }), { prov: 'inferred', provProb: 0.5 });
   assert.deepEqual(provenanceOf(null), {});
+});
+
+test('PROV_STATE_KEYS are all provState reads', () => {
+  for (const md of [
+    null, CONTRIBUTED, { ...CONTRIBUTED, provConfirmed: true }, stampInferred('service:p', { prob: 0.5 }),
+    confirmedInferred('service:p'), { provConfirmed: true },
+  ]) {
+    const kept = Object.fromEntries(PROV_STATE_KEYS.map((k) => [k, md?.[k] ?? null]));
+    assert.equal(provState(kept), provState(md), JSON.stringify(md));
+  }
 });
