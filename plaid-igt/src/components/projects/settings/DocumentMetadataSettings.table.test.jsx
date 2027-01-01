@@ -92,6 +92,37 @@ describe('Settings > Document metadata', () => {
     expect(page.stored()).toEqual([{ name: 'B' }, { name: 'A' }]);
     await page.unmount();
   });
+
+  it('stores a field’s place in the document list with the field, and only when chosen', async () => {
+    const page = await mount([{ name: 'Status', tagset: 'Genres' }, { name: 'Date' }]);
+    const box = (name) => page.control(`Show ${name} in document list`);
+    expect(box('Status').checked).toBe(false);
+    expect(box('Genre').disabled).toBe(true);
+    await page.press('Show Status in document list');
+    expect(page.stored()).toEqual([
+      { name: 'Status', tagset: 'Genres', inList: true },
+      { name: 'Date' },
+    ]);
+    expect(box('Status').checked).toBe(true);
+    // Another change of the table keeps it.
+    await page.press('Move Status down');
+    expect(page.stored()[1]).toEqual({ name: 'Status', tagset: 'Genres', inList: true });
+    await page.press('Show Status in document list');
+    expect(page.stored()).toEqual([{ name: 'Date' }, { name: 'Status', tagset: 'Genres' }]);
+    await page.unmount();
+    // Read back on a page opened later.
+    const later = await mount([{ name: 'Status', inList: true }]);
+    expect(later.control('Show Status in document list').checked).toBe(true);
+    await later.unmount();
+  });
+
+  it('gives a built-in field switched off and on again its place in the list back', async () => {
+    const page = await mount([{ name: 'Genre', inList: true }]);
+    await page.press('Disable Genre');
+    await page.press('Enable Genre');
+    expect(page.stored()).toEqual([{ name: 'Genre', inList: true }]);
+    await page.unmount();
+  });
 });
 
 describe('the values of a metadata field with a period in its name', () => {
