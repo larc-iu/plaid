@@ -49,6 +49,9 @@ test('a field with fixed choices is chosen for the document list, set on a docum
   await name.fill('Status');
   await name.press('Enter');
   const metadata = page.locator('tr').filter({ has: page.getByLabel('Remove Status') });
+  // The saved row moves above the fields that are off, and a menu opened before
+  // it does closes again.
+  await expect(metadata.locator('+ tr')).toContainText('Speakers');
   await metadata.getByRole('combobox').click();
   await page.getByRole('option', { name: 'States' }).click();
   const chosen = page.getByLabel('Show Status in document list');
@@ -126,4 +129,49 @@ test('a field with fixed choices is chosen for the document list, set on a docum
   await other.goto(`/#/projects/${projectId}`);
   await shown(other);
   await context.close();
+});
+
+test('many columns leave a document’s name readable, and every settings control in reach', async ({
+  page,
+}) => {
+  const name = 'Beta, the frog story told by Maria in the old village in 1987';
+  const { projectId: wide } = await createScratchProject({
+    name: `wide list ${Date.now()}`,
+    docName: name,
+    body: 'uno',
+  });
+  try {
+    const fields = Array.from({ length: 8 }, (_, i) => `A field with quite a long name ${i}`);
+    await client.projects.setConfig(
+      wide,
+      'igt',
+      'documentMetadata',
+      fields.map((field) => ({ name: field, inList: true })),
+    );
+    await client.projects.setConfig(wide, 'igt', 'tagsets', {
+      States: { mode: 'suggest', delimiters: '', values: [{ value: 'draft' }] },
+    });
+    await seedAuth(page);
+    for (const width of [1400, 700]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(`/#/projects/${wide}`);
+      await expect(headings(page)).toHaveCount(12);
+      const box = await row(page, 'Beta').boundingBox();
+      expect(box.height, `a row at ${width}`).toBeLessThan(100);
+      // The table scrolls in its card, never the page.
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    }
+    await page.goto(`/#/projects/${wide}/annotation`);
+    const remove = page.getByLabel(`Remove ${fields[0]}`);
+    await remove.waitFor();
+    const reach = await remove.evaluate((el) => {
+      const scroller = el.closest('table').parentElement;
+      // What a person can scroll, where a script can scroll a clipped box too.
+      if (getComputedStyle(scroller).overflowX === 'auto') scroller.scrollLeft = 9999;
+      return scroller.getBoundingClientRect().right - el.getBoundingClientRect().right;
+    });
+    expect(reach).toBeGreaterThanOrEqual(0);
+  } finally {
+    await client.projects.delete(wide).catch(() => {});
+  }
 });

@@ -176,7 +176,9 @@ export const DocumentMetadataManager = ({
       <div>
         {showTitle && <p className="mb-4 text-sm font-medium">{t('Metadata fields')}</p>}
 
-        <div className="overflow-hidden rounded-md border">
+        {/* It scrolls where a narrow window or long names make it wider than
+            its card, so the buttons at the end of a row can be reached. */}
+        <div className="overflow-x-auto rounded-md border">
           <table className="w-full text-sm">
             <thead>
               <tr>
