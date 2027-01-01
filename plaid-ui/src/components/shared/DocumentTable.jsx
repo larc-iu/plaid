@@ -1,11 +1,12 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { DataTable } from './data-table';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../ui/tooltip';
 import { formatNumber } from '../../lib/formatNumber.js';
 import { timeAgo, fullTimestamp } from '../../lib/formatTime.js';
 import { notifyWarning } from '../../lib/notify.js';
-import { compareNames, textIncludes } from '../../domain/collation.js';
+import { compareNames, compareText, textIncludes } from '../../domain/collation.js';
+import { documentFieldValues } from '../../domain/documentFieldValues.js';
 import { wordCountsByDocument } from '../../domain/layerCounts.js';
 import { PendingCell } from './PendingCell.jsx';
 import { EmptyState } from './EmptyState.jsx';
@@ -38,7 +39,11 @@ import { t } from '../../lib/i18n.js';
  * `actions`, optional, are drawn at the end of the row that holds the search
  * box and the count.
  *
- * Both columns are read again when `documents` is (a new array), and the cells
+ * `fields`, optional, are names of metadata keys, each shown as a column after
+ * the others, in the order given: the document's value, or an empty cell. The
+ * search box matches what they show too. Which ones is the app's choice.
+ *
+ * These columns are read again when `documents` is (a new array), and the cells
  * keep what they show meanwhile, so a caller passes the same array until then.
  *
  * `nameMark(document)`, optional, is the app's: a small mark drawn after a
@@ -56,6 +61,7 @@ export const DocumentTable = ({
   defaultSort,
   actions = null,
   nameMark,
+  fields,
 }) => {
   // documentId -> word count. A document with a word layer but no tokens is
   // absent (rendered 0); `hasWordLayer` false means there is no layer to count.
@@ -67,13 +73,20 @@ export const DocumentTable = ({
   // rather than a spinner once the read has landed.
   const [myLastEdits, setMyLastEdits] = useState({});
   const [mineLoading, setMineLoading] = useState(true);
+  // documentId -> its value in each of `fields`, in order. Null when the read
+  // failed: a dash then, since an empty cell says the document has no value.
+  const [fieldValues, setFieldValues] = useState({});
+  const [fieldsLoading, setFieldsLoading] = useState(true);
 
   // What the shown counts and edits were read for. The same again is a reread.
   const wordsFor = useRef(null);
   const mineFor = useRef(null);
+  const fieldsFor = useRef(null);
 
   // By value: the app may build the spec anew each render.
   const wordValueKey = JSON.stringify(wordValue ?? null);
+  const fieldsKey = JSON.stringify(fields ?? []);
+  const fieldNames = useMemo(() => JSON.parse(fieldsKey), [fieldsKey]);
 
   // Per-document word counts (wordCountsByDocument): the layer's tokens
   // grouped by document, and the seed layer's for a document with no words.
@@ -154,6 +167,38 @@ export const DocumentTable = ({
     };
   }, [projectId, client, documents]);
 
+  // The documents' values in the app's fields, in one request for them all. A
+  // failure costs these columns, as it does the two above.
+  useEffect(() => {
+    if (!client || !projectId || !fieldNames.length) return;
+    let cancelled = false;
+    (async () => {
+      const key = `${projectId} ${fieldsKey}`;
+      if (fieldsFor.current !== key) setFieldsLoading(true);
+      fieldsFor.current = key;
+      try {
+        const values = await documentFieldValues(client, projectId, fieldNames);
+        if (!cancelled) setFieldValues(values);
+      } catch (err) {
+        console.error('Document-field query failed:', err);
+        if (!cancelled) {
+          setFieldValues(null);
+          notifyWarning(
+            t('Failed to load the document fields for the document list.'),
+            t('Columns unavailable'),
+          );
+        }
+      } finally {
+        if (!cancelled) setFieldsLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, client, documents, fieldNames, fieldsKey]);
+
+  const fieldValue = (documentId, i) => fieldValues?.[documentId]?.[i] ?? '';
+
   const renderWords = (documentId) => {
     if (wordsLoading) return <PendingCell />;
     if (!hasWordLayer) return '—';
@@ -177,10 +222,11 @@ export const DocumentTable = ({
   // Each cell holds a real anchor rather than the row holding an onClick, so
   // middle-click and cmd-click open the document the way they do on any link.
   // The cell keeps no padding of its own, so the link fills it.
-  const linked = (d, className, children) => (
+  const linked = (d, className, children, props) => (
     <Link
       to={href(d.id, { wordCount: wordCounts[d.id], hasWordLayer, wordsLoading })}
       className={className}
+      {...props}
     >
       {children}
     </Link>
@@ -265,6 +311,28 @@ export const DocumentTable = ({
           renderMine(d.id),
         ),
     },
+    ...fieldNames.map((name, i) => ({
+      key: `field:${name}`,
+      label: (
+        <span className="block max-w-[16rem] truncate" title={name}>
+          {name}
+        </span>
+      ),
+      sort: (d) => fieldValue(d.id, i) || null,
+      compare: compareText,
+      className: 'p-0',
+      render: (d) => {
+        const value = fieldValue(d.id, i);
+        // One line, the whole of a long value in its tooltip. A cell with no
+        // value is still the link the rest of its row is, so it is named.
+        return linked(
+          d,
+          'block max-w-[16rem] truncate px-4 py-3 text-muted-foreground',
+          fieldsLoading ? <PendingCell /> : fieldValues === null ? '—' : value || '\u00a0',
+          value ? { title: value } : { 'aria-label': d.name },
+        );
+      },
+    })),
   ];
 
   return (
@@ -280,7 +348,9 @@ export const DocumentTable = ({
         defaultSort={defaultSort}
         search={{
           placeholder: t('Search documents…'),
-          match: (d, q) => textIncludes(d.name || '', q),
+          match: (d, q) =>
+            textIncludes(d.name || '', q) ||
+            fieldNames.some((_, i) => textIncludes(fieldValue(d.id, i), q)),
         }}
         countLabel={(v) => t('{total} {n, plural, one {document} other {documents}}', v)}
         actions={actions}

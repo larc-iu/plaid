@@ -245,4 +245,128 @@ describe('DocumentTable', () => {
     ]);
     await unmount();
   });
+
+  describe('the app’s document fields', () => {
+    // The word counts and the fields are both queries: told apart by the clause.
+    const withFields = (rows, over = {}) =>
+      client({
+        query: vi.fn(async ({ where }) => {
+          if (where[0][0] !== 'document') return { results: [['d1', 42]] };
+          if (rows instanceof Error) throw rows;
+          return { results: rows };
+        }),
+        ...over,
+      });
+    const fieldQueries = (c) => c.query.mock.calls.filter(([q]) => q.where[0][0] === 'document');
+    const heads = (container) => texts(container, 'thead th');
+    // The cells after the four every list has.
+    const cells = (container) =>
+      all(container, 'tbody tr').map((tr) =>
+        [...tr.children].slice(4).map((td) => td.textContent.trim()),
+      );
+
+    beforeEach(() => localStorage.clear());
+
+    it('asks for nothing and adds no column when none is chosen', async () => {
+      const c = withFields([]);
+      const { container, unmount } = await mount({ client: c, fields: [] });
+      expect(heads(container)).toEqual(['Document', 'Words', 'Updated', 'Your last edit']);
+      expect(fieldQueries(c)).toHaveLength(0);
+      await unmount();
+    });
+
+    it('shows one after the others, empty where a document has no value', async () => {
+      const c = withFields([
+        ['d1', 'Draft', 1],
+        ['d2', null, 1],
+      ]);
+      const { container, unmount } = await mount({ client: c, fields: ['Status'] });
+      expect(heads(container).slice(4)).toEqual(['Status']);
+      expect(cells(container)).toEqual([['Draft'], ['']]);
+      // The empty cell opens the document as the rest of its row does.
+      const link = all(container, 'tbody tr')[1].children[4].querySelector('a');
+      expect(link.getAttribute('href')).toBe('/projects/p1/documents/d2');
+      expect(link.getAttribute('aria-label')).toBe('Beta');
+      await unmount();
+    });
+
+    it('shows several in the order given, from one request', async () => {
+      const c = withFields([
+        ['d1', 'Draft', 3, 'x', 1],
+        ['d2', 'Done', null, '', 1],
+      ]);
+      const { container, unmount } = await mount({
+        client: c,
+        fields: ['Status', 'Batch', 'dc.type'],
+      });
+      expect(heads(container).slice(4)).toEqual(['Status', 'Batch', 'dc.type']);
+      expect(cells(container)).toEqual([
+        ['Draft', '3', 'x'],
+        ['Done', '', ''],
+      ]);
+      expect(fieldQueries(c)).toHaveLength(1);
+      expect(fieldQueries(c)[0][0]).toEqual({
+        scope: { projectIds: ['p1'] },
+        where: [['document', '?d', {}]],
+        return: {
+          group: ['?d', '?d.metadata.Status', '?d.metadata.Batch', '?d.metadata.dc\\.type'],
+          aggregates: [['count']],
+        },
+      });
+      await unmount();
+    });
+
+    it('cuts a long value to one line, whole in its tooltip', async () => {
+      const long = 'Needs a second look at the tones '.repeat(20).trim();
+      const { container, unmount } = await mount({
+        client: withFields([['d1', long, 1]]),
+        fields: ['Notes'],
+      });
+      const link = container.querySelector('tbody tr').children[4].querySelector('a');
+      expect(link.title).toBe(long);
+      expect(link.className).toContain('truncate');
+      expect(link.className).toContain('max-w-[16rem]');
+      expect(container.querySelector('thead [title="Notes"]').className).toContain('truncate');
+      await unmount();
+    });
+
+    // 101 documents are two pages, and the one the sort brings first is on the second.
+    it('sorts and searches every document by a column, not the page shown', async () => {
+      const documents = Array.from({ length: 101 }, (_, i) => ({
+        id: `d${i}`,
+        name: `Text ${i}`,
+        timeModified: '2026-09-01T00:00:00Z',
+      }));
+      const { container, step, unmount } = await mount({
+        documents,
+        client: withFields(documents.map((d, i) => [d.id, i === 100 ? 'Álvar' : 'Draft', 1])),
+        fields: ['Status'],
+      });
+      const names = () => texts(container, 'tbody tr td:first-child');
+      expect(names()).toHaveLength(100);
+      expect(names()).not.toContain('Text 100');
+      await step(() => all(container, 'thead button')[4].click());
+      expect(names()[0]).toBe('Text 100');
+      const box = container.querySelector('input');
+      await step(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, 'álvar');
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      expect(names()).toEqual(['Text 100']);
+      await unmount();
+    });
+
+    it('warns and shows dashes, not empty cells, when the read fails', async () => {
+      const { container, unmount } = await mount({
+        client: withFields(new Error('nope')),
+        fields: ['Status'],
+      });
+      expect(toast.warning).toHaveBeenCalledWith('Columns unavailable', {
+        description: 'Failed to load the document fields for the document list.',
+      });
+      expect(cells(container)).toEqual([['—'], ['—']]);
+      expect(wordCells(container)).toEqual(['42', '0']);
+      await unmount();
+    });
+  });
 });

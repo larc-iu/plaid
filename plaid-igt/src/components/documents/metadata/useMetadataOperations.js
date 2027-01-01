@@ -1,8 +1,7 @@
 import { useState } from 'react';
-import { isReservedMetadataKey } from '@larc-iu/plaid-client';
 import { useUnsavedDraft } from '@ui/hooks/useUnsavedDraft.js';
 import { useDocumentModel } from '@ui/domain/useDocumentModel.js';
-import { readDocumentMetadata } from '@/domain/igtConfig';
+import { documentFields } from '@/domain/documentFields.js';
 import { readTagsets, changedValuesAllowed } from '@/domain/tagsets';
 import { t } from '@ui/lib/i18n.js';
 
@@ -13,10 +12,7 @@ import { t } from '@ui/lib/i18n.js';
 // changed, so a value someone else saved to another field meanwhile stays.
 // A project's document fields, and the tagset each names.
 const fieldsOf = (config) => {
-  // `plaid` and the provenance keys are Plaid's own, never a field's value.
-  const metadataFields = (readDocumentMetadata(config) || []).filter(
-    (field) => !isReservedMetadataKey(field.name),
-  );
+  const metadataFields = documentFields(config);
   // A metadata field names its tagset the same way an annotation field does.
   const tagsets = readTagsets(config);
   const tagsetFor = (field) => (field?.tagset ? (tagsets[field.tagset] ?? null) : null);

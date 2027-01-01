@@ -16,6 +16,7 @@ import { t } from '../../lib/i18n.js';
  * - `wordLayerId`, `seedLayerId`, `wordValue`: what `DocumentTable` counts.
  * - `href(documentId, counts)`: where a row opens.
  * - `nameMark(document)`: a small mark after a document's name, or nothing.
+ * - `fields`: names of document metadata keys, each shown as a column.
  * - `error` and `onRetry`: a listing that failed, said above the table.
  */
 export const ProjectDocumentsList = ({
@@ -31,6 +32,7 @@ export const ProjectDocumentsList = ({
   wordValue,
   href,
   nameMark,
+  fields,
   error = '',
   onRetry,
 }) => (
@@ -53,6 +55,7 @@ export const ProjectDocumentsList = ({
       wordValue={wordValue}
       href={href}
       nameMark={nameMark}
+      fields={fields}
       defaultSort={{ key: 'updated', dir: 'desc' }}
       actions={
         canEdit && (NewDocument || actions) ? (
