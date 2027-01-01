@@ -121,6 +121,12 @@ The search box finds a document by its name or by a value in one of those column
 The values are filled in on each document's Details tab.
 A document marked **Test** is one the project's trained models are scored on and do not learn from (see <<_test_documents>>).
 
+A maintainer can also show how much of an annotation field is filled in, for any field (see <<_annotation>>).
+The column reads `412 / 530`: 412 of the document's 530 words, morphemes or sentences, whichever the field belongs to, have a value.
+A value made by a machine counts once a person has confirmed it.
+Ignored tokens are left out, and a word not yet divided counts as one morpheme.
+Sorting by the column puts the documents in order of the share filled in, and a document with nothing to fill in shows a dash.
+
 **New document** offers two ways to start:
 
 * **Blank document** asks for a name and opens the new, empty document on its Baseline tab.
@@ -3003,6 +3009,8 @@ An import fills all three in, and a new field is given what its name suggests:
 * A field named with a tag in parentheses, such as `Gloss (nl)`, is given that tag.
 * A field named like an entry field, such as `Gloss` or `POS`, is given that entry field.
 * A sentence field named `Translation`, `Literal Translation` or `Note` is given that role.
+
+The **In document list** checkbox beside a field shows how much of it is filled in for each document, as a column of the project's document list, for every member (see <<_document_list>>).
 
 **Enable morphemes**, on by default, draws the morpheme rows in the Analyze grid.
 A project that annotates whole words can turn it off, and the grid then shows words and their fields only, for everyone in the project.
