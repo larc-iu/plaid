@@ -105,6 +105,16 @@ export const readTranslationLanguage = (config) => {
 };
 
 /**
+ * Where a field keeps whether the project's document list shows how much of
+ * it is filled in, as a document metadata field keeps the same choice. Stored
+ * only when true.
+ */
+export const IN_LIST_KEY = 'inList';
+
+/** Whether the project's document list shows a field's progress. */
+export const readInList = (config) => readIgt(config, IN_LIST_KEY) === true;
+
+/**
  * Project config a model trainer outside the app reads (plaid-igt's
  * domain/trainedModels.js): the switches, `{fields: {<span layer id>: true}}`,
  * and a maintainer's split overrides, `{<document id>: side}`.
@@ -117,8 +127,9 @@ export const TRAINED_MODELS_SIDES = ['train', 'held-out'];
  * A field's record as the `[key, value]` cells of its span layer's `igt`
  * config, in the order they are written: its scope, its language when
  * `field.lang` says one, its Lexicon field when `field.lexiconField` names
- * one, its role when a sentence field's `sentenceRole` names one, and its
- * translation language when a sentence field's `language` names one. Every
+ * one, its role when a sentence field's `sentenceRole` names one, its
+ * translation language when a sentence field's `language` names one, and its
+ * place in the document list when `field.inList` is true. Every
  * path that makes a field writes these, so a key added to the record is added
  * here once.
  */
@@ -132,6 +143,7 @@ export const fieldConfigCells = (field) => {
   if (field.scope === 'Sentence' && field.language) {
     cells.push([TRANSLATION_LANGUAGE_KEY, field.language]);
   }
+  if (field.inList) cells.push([IN_LIST_KEY, true]);
   return cells;
 };
 

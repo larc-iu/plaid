@@ -40,6 +40,7 @@ import {
   readLexiconField,
   readSentenceRole,
   readTranslationLanguage,
+  readInList,
   readInitialized,
   orthographyKey,
   TRAINED_MODELS_KEY,
@@ -170,6 +171,10 @@ export function buildProjectFile({
       readTranslationLanguage(sl.config),
     ]),
   );
+  // And whether the document list shows its progress.
+  const inListOf = new Map(
+    allSpanLayers.map((sl) => [`${readScope(sl.config)}:${sl.name}`, readInList(sl.config)]),
+  );
   // And whether a model trainer outside the app may train for the field, a
   // switch kept by layer id in project config and carried here by field.
   const switches = project?.config?.[IGT_NAMESPACE]?.[TRAINED_MODELS_KEY]?.fields;
@@ -196,7 +201,8 @@ export function buildProjectFile({
         : {}),
       // Written only when one is confirmed: a record without it has none.
       ...(language ? { language } : {}),
-      // Written only when switched on.
+      // Both written only when switched on.
+      ...(inListOf.get(`${scope}:${name}`) ? { inList: true } : {}),
       ...(trainedFields.has(`${scope}:${name}`) ? { trainModel: true } : {}),
     };
   };

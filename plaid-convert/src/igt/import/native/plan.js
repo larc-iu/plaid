@@ -93,6 +93,8 @@ const manifestFields = (manifest) => {
       ...(scope === 'Sentence' ? { sentenceRole: f.sentenceRole } : {}),
       // And its confirmed translation language, when the record has one.
       ...(scope === 'Sentence' && f.language ? { language: f.language } : {}),
+      // And whether the document list shows its progress.
+      ...(f.inList === true ? { inList: true } : {}),
     })),
   );
 };

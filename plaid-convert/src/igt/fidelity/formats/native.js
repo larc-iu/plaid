@@ -96,6 +96,7 @@ export default {
     'layers.fieldLexiconField': carried,
     'layers.fieldSentenceRole': carried,
     'layers.fieldTranslationLanguage': carried,
+    'layers.fieldInList': carried,
     'layers.fieldTagset': carried,
     // Other apps' layers, their config verbatim (otherLayers in project.json).
     'layers.splitOnSpace': carried,

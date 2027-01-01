@@ -273,6 +273,13 @@ export default {
       wart: true,
       why: 'EAF 2.8 could name a tier’s language through LANG_REF, and the export declares none (layers.fieldLang). The import confirms no language on any field.',
     },
+    'layers.fieldInList': {
+      carried: false,
+      kind: 'ruled',
+      ruling: PARITY_RULING,
+      wart: true,
+      why: 'An .eaf holds one text, not how an app lists texts. The import puts no field in the document list.',
+    },
     'layers.fieldTagset': {
       carried: false,
       kind: 'ruled',

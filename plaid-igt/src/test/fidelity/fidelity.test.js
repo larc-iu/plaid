@@ -573,6 +573,7 @@ const CONFIG_KEYS = {
   'spanLayers igt.lexiconField': covers('layers.fieldLexiconField'),
   'spanLayers igt.sentenceRole': covers('layers.fieldSentenceRole'),
   'spanLayers igt.language': covers('layers.fieldTranslationLanguage'),
+  'spanLayers igt.inList': covers('layers.fieldInList'),
   'spanLayers igt.sentenceLinks': notData('structure, how the app finds its sentence-link layers'),
   'relationLayers igt.sentenceLinks': notData(
     'structure, how the app finds its sentence-link layers',
@@ -612,6 +613,7 @@ const IDENTIFIERS = {
   LEXICON_FIELD_KEY: 'lexiconField',
   SENTENCE_ROLE_KEY: 'sentenceRole',
   TRANSLATION_LANGUAGE_KEY: 'language',
+  IN_LIST_KEY: 'inList',
   SENTENCE_LINKS_KEY: 'sentenceLinks',
   LINK_LABELS_KEY: 'labels',
   TRAINED_MODELS_KEY: 'trainedModels',

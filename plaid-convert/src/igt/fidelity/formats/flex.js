@@ -210,6 +210,13 @@ export default {
       wart: true,
       why: 'The lang attribute of a phrase <item type="gls"> is the field’s writing system (layers.fieldLang), and nothing else in a .flextext records a language confirmed for a translation. The import confirms no language on any field.',
     },
+    'layers.fieldInList': {
+      carried: false,
+      kind: 'ruled',
+      ruling: PARITY_RULING,
+      wart: true,
+      why: 'A .flextext holds texts, not how an app lists them. The import puts no field in the document list.',
+    },
     'layers.fieldTagset': {
       carried: 'changed',
       how: "FLEx itself ties a word field mapped to pos, or a morpheme field mapped to msa, to its part-of-speech list, and the field's tagset fills that list (project.tagset). A tagset on any other annotation field is not written, since a .flextext item names no list.",

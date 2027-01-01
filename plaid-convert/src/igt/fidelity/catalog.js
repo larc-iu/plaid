@@ -439,6 +439,11 @@ export const FEATURES = [
     detect: (s) => count(spanLayers(s), (l) => !!l.config?.igt?.language),
   },
   {
+    key: 'layers.fieldInList',
+    what: 'an annotation field whose progress is a column of the document list',
+    detect: (s) => count(spanLayers(s), (l) => l.config?.igt?.inList === true),
+  },
+  {
     key: 'layers.fieldTagset',
     what: 'an annotation field governed by a tagset',
     detect: (s) => count(spanLayers(s), (l) => !!l.config?.igt?.tagset),

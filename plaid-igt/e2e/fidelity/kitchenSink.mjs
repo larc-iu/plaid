@@ -157,7 +157,7 @@ async function setupMain(client, name) {
           { name: 'Notes', scope: 'Sentence' },
           { name: 'Literal translation', scope: 'Sentence' },
           { name: 'Gloss', scope: 'Word', lexiconField: 'gloss' },
-          { name: 'POS', scope: 'Word', lexiconField: 'pos' },
+          { name: 'POS', scope: 'Word', lexiconField: 'pos', inList: true },
           { name: 'Gloss', scope: 'Morpheme', lexiconField: 'gloss' },
         ],
         ignoredTokens: {

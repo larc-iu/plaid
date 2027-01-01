@@ -221,6 +221,13 @@ export default {
       wart: true,
       why: 'Meta_Language_ID names the project’s meta language, not a language confirmed on the translation field, and no column records one. The import confirms no language on any field.',
     },
+    'layers.fieldInList': {
+      carried: false,
+      kind: 'ruled',
+      ruling: PARITY_RULING,
+      wart: true,
+      why: 'A CLDF dataset holds data, not how an app lists its documents. The import puts no field in the document list.',
+    },
     'layers.fieldTagset': {
       carried: false,
       kind: 'inherent',

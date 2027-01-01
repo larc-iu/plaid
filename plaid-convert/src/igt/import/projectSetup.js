@@ -75,6 +75,7 @@ export function setupDataFor({
         lexiconField: f.lexiconField,
         ...(f.scope === 'Sentence' ? { sentenceRole: f.sentenceRole } : {}),
         ...(f.scope === 'Sentence' && f.language ? { language: f.language } : {}),
+        ...(f.inList ? { inList: true } : {}),
         isCustom: true,
       })),
       ignoredTokens: ignoredTokens ?? undefined,

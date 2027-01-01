@@ -94,6 +94,7 @@ export default {
     'layers.fieldLexiconField': PROJECT_CONFIG,
     'layers.fieldSentenceRole': PROJECT_CONFIG,
     'layers.fieldTranslationLanguage': PROJECT_CONFIG,
+    'layers.fieldInList': PROJECT_CONFIG,
     'layers.fieldTagset': PROJECT_CONFIG,
     'layers.splitOnSpace': PROJECT_CONFIG,
     'layers.foreignTokenLayer': foreign(

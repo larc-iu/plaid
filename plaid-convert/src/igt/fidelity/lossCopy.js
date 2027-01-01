@@ -558,6 +558,13 @@ export const FEATURE_COPY = {
       'This format has no place for the confirmed language of {n, plural, one {# translation field} other {# translation fields}}.',
     ),
   },
+  'layers.fieldInList': {
+    group: 'fields',
+    unit: 'field',
+    lost: msg(
+      'This format does not record that the progress of {n, plural, one {# annotation field} other {# annotation fields}} is shown in the document list.',
+    ),
+  },
   'layers.fieldEmpty': {
     group: 'fields',
     unit: 'field',
