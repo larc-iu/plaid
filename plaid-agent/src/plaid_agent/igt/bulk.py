@@ -1639,7 +1639,8 @@ def t_set_analysis_for_form(ws: Workspace, form: str, morphemes: list, document:
                 'equals_before': md.get('equalsBefore') is True} for m, md in zip(chain, stored)]
         had_values = sum(len(spans.get(m['id']) or []) for m in chain)
         # The word's typed "=" as set_analysis keeps them (stage_equals).
-        staged_out = stage_equals([(md.get('form'), md.get('equalsBefore') is True) for md in stored], given)
+        staged_out = stage_equals([(md.get('form'), md.get('equalsBefore') is True) for md in stored], given,
+                                  types.get(entries.get(chain[0]['id'])) if chain else None)
         # THE rule of set_analysis (tools.in_place): a word that keeps its
         # morphemes gets only the values that differ, none when it holds the
         # analysis (REV-L2-1).

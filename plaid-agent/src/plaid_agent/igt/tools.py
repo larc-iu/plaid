@@ -18,7 +18,7 @@ from plaid_client.workflows.igt.config import orthography_key
 from plaid_client.workflows.igt.glossing import is_zero_morph
 from plaid_client.workflows.igt.ignored import is_ignorable_char
 from plaid_client.workflows.igt.derive import persons_form
-from plaid_client.workflows.igt.interlinear import EQUALS_TYPE_KEY, choose_type, clitic_types, enclitic_after
+from plaid_client.workflows.igt.interlinear import EQUALS_TYPE_KEY, choose_type, enclitic_after, reread_equals
 from plaid_client.workflows.igt.pieces import gaps_of_display, join_typed_pieces, layout_pieces, pieces_of_form, separators_in
 
 from ..core import history, keep, opkind
@@ -596,7 +596,8 @@ def word_analysis_op(ws: Workspace, doc: IgtDoc, ref: str, parsed: List[Dict[str
     own = Kept() if wrong else made
     held = held_chain(w)
     out, note = keep_typed(own, held, stage_equals(
-        [(x.form, x.equals_before) for x in w.morphemes if not x.virtual], parsed))
+        [(x.form, x.equals_before) for x in w.morphemes if not x.virtual], parsed,
+        next((x.entry_type for x in w.morphemes if not x.virtual), None)))
     changes = None if not own and plan_retypes(ws, {h['id'] for h in held}) else in_place(
         held, out, [m.get('equals') for m in parsed])
     if changes is None and own:
@@ -847,14 +848,17 @@ def in_own_spelling(surface: str, out: List[Dict[str, Any]]) -> List[Dict[str, A
     return out
 
 
-def stage_equals(chain, out: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def stage_equals(chain, out: List[Dict[str, Any]], first_type: Optional[str] = None) -> List[Dict[str, Any]]:
     """The typed "=" of one word's new analysis (REV-CLITIC CL-12), as the
     grid keeps them, for set_analysis and set_analysis_for_form alike.
     ``chain`` is the word's stored morphemes as ``(form, equals before)``
     pairs, ``out`` what parse_analysis read. A morpheme's ``equals`` states a
     "=" before it, and without it the morpheme keeps the "=" the chain had at
     the same place (the forms before it the same). The pieces nobody typed are
-    then typed by the grid's rule (``clitic_types``), with its record. Returns
+    then typed by the grid's rule (``reread_equals``), with its record.
+    ``first_type`` is the type of the entry the word's first stored morpheme
+    is linked to, which the analysis keeps with its link, so after a
+    proclitic's "=" nothing is an enclitic, as in the grid. Returns
     a copy: one ``out`` serves every word of a bulk call."""
     kept, prefix = set(), ''
     for i, (form, before) in enumerate(chain):
@@ -868,13 +872,14 @@ def stage_equals(chain, out: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         befores.append(j > 0 and (stated if stated is not None else prefix in kept))
         prefix += m['form']
         staged.append(m)
-    types = clitic_types(['=' if b else '-' for b in befores[1:]], [m['form'] for m in staged],
-                         [m.get('gaps') for m in staged])
-    for m, before, rule in zip(staged, befores, types):
+    changes = reread_equals([{'form': m['form'], 'gaps': m.get('gaps'), 'equals_before': before,
+                              'entry_type': first_type if j == 0 else None}
+                             for j, (m, before) in enumerate(zip(staged, befores))])
+    for m, before, change in zip(staged, befores, changes):
         if before:
             m['equals_before'] = True
-        if rule and not m.get('morph_type'):
-            m['morph_type'] = m['type_from_equals'] = rule
+        if change and not m.get('morph_type'):
+            m['morph_type'] = m['type_from_equals'] = change[0]
     return staged
 
 

@@ -211,6 +211,44 @@ def test_a_planned_morpheme_after_a_linked_proclitic_is_no_enclitic():
         assert [ops for _id, ops in _apply(w)] == ([] if stated else [FREED])
 
 
+def _stored_types(w, *calls):
+    """The morphemes the plan of ``calls`` writes, as (form, type, record),
+    the later writes of the plan over the earlier."""
+    for name, args in calls:
+        out = call_tool(w, name, {'document': 'd1', **args} if name != 'set_analysis_for_form' else args)
+        assert 'Planned' in out, out
+    _apply(w)
+    held = {}
+    for kind, payload in w.client.calls:
+        if kind == 'tokens.create':
+            held[payload['kwargs']['id']] = dict(payload['kwargs']['metadata'])
+        elif kind == 'tokens.patch_metadata':
+            md = held.setdefault(payload[0], {})
+            for op in payload[1]:
+                if op['op'] == 'set':
+                    md[op['path'][0]] = op['value']
+                else:
+                    md.pop(op['path'][0], None)
+    return [(md.get('form'), md.get('morphType'), md.get('morphTypeFromEquals')) for md in held.values()]
+
+
+def test_an_analysis_that_keeps_a_proclitics_link_types_no_enclitic_after_it():
+    """As in the grid, where a "=" typed after a morpheme linked to a
+    proclitic entry makes no enclitic of the next one. The word's first
+    morpheme keeps its link through a new analysis."""
+    from fixtures import document_raw
+    for tool, at in (('set_analysis', {'ref': 's1.w1'}), ('set_analysis_for_form', {'form': 'Ali-di'})):
+        for linked, want in ((True, None), (False, 'enclitic')):
+            raw = document_raw()
+            layer = next(tl for x in raw['text_layers'] for tl in x['token_layers']
+                         if any(t['id'] == 'm-1a' for t in tl['tokens']))
+            layer['vocabs'][0]['vocab_links'] = [
+                {'id': 'l-9', 'vocab_item': {'id': 'vi-ali', 'form': 'Ali'}, 'tokens': ['m-1a']}] if linked else []
+            got = _stored_types(_proclitic_ws(raw), (tool, {**at, 'morphemes': [
+                {'form': 'Al'}, {'form': 'idi', 'equals': True}]}))
+            assert got == [('Al', None, None), ('idi', want, want)], (tool, linked)
+
+
 # REV-FX-AGENT-IGT-1: the kept types of a delete were one write per morpheme,
 # and the batcher cut a change past 1,000 writes, so a delete core refused
 # (an entry linked in a project the assistant cannot open) left the first
