@@ -16,8 +16,9 @@ import { t, tm } from '@ui/lib/i18n.js';
 // tagsets it points them at.
 const isStale = (error) => isConfigConflict(error) || !!error?.tagsetsChanged;
 
-// The tagset of each built-in field switched off in this browser tab, by name,
-// put back when it is switched on again. Only fields that are on are stored.
+// What each built-in field switched off in this browser tab was set to, by name
+// (`{tagset, inList}`), put back when it is switched on again. Only fields that
+// are on are stored.
 const offKey = (projectId) => `igt:metadata-switched-off:${projectId}`;
 const readSwitchedOff = (projectId) => {
   try {
@@ -42,23 +43,30 @@ const extractMetadata = (project, switchedOff) => {
   const enabled = current.map((field) => ({
     name: field.name,
     tagset: field.tagset ?? null,
+    inList: field.inList === true,
     enabled: true, // only enabled fields are stored
     isCustom: !(field.name in PREDEFINED_FIELDS),
   }));
   // A predefined field absent from the config is switched off, not gone: keep
   // it in the table so it can be switched back on. (Only enabled fields are
   // stored, so these used to vanish from the table on reload.)
-  // With the tagset it had when it was switched off, which is stored again if it
-  // is switched back on.
+  // With the tagset and the list choice it had when it was switched off, which
+  // are stored again if it is switched back on.
   const tagsets = readTagsets(project?.config);
   const tagsetOf = (name) => {
-    const tagset = switchedOff.get(name);
+    const tagset = switchedOff.get(name)?.tagset;
     return tagset && tagsets[tagset] ? tagset : null;
   };
   const have = new Set(enabled.map((f) => f.name));
   const disabled = Object.keys(PREDEFINED_FIELDS)
     .filter((name) => !have.has(name))
-    .map((name) => ({ name, tagset: tagsetOf(name), enabled: false, isCustom: false }));
+    .map((name) => ({
+      name,
+      tagset: tagsetOf(name),
+      inList: switchedOff.get(name)?.inList === true,
+      enabled: false,
+      isCustom: false,
+    }));
   return { enabledFields: [...enabled, ...disabled] };
 };
 
@@ -91,16 +99,20 @@ export const DocumentMetadataSettings = ({
     try {
       setHasError(false);
 
-      // Convert to API format (only store enabled fields with just name)
+      // Convert to API format (only store enabled fields)
       const enabledFields = data.enabledFields.filter((field) => field.enabled);
       for (const field of data.enabledFields) {
-        if (!field.enabled) switchedOff.set(field.name, field.tagset ?? null);
+        if (!field.enabled) {
+          switchedOff.set(field.name, { tagset: field.tagset ?? null, inList: !!field.inList });
+        }
       }
       keepSwitchedOff(projectId, switchedOff);
       const apiConfig = enabledFields.map((field) => ({
         name: field.name,
         // Only stored when set, so a field with no tagset stays a bare {name}.
         ...(field.tagset ? { tagset: field.tagset } : {}),
+        // A column of the project's document list (listedDocumentFields).
+        ...(field.inList ? { inList: true } : {}),
       }));
 
       // A closed list over values documents hold that are not in it is not
@@ -204,6 +216,7 @@ export const DocumentMetadataSettings = ({
         violations={violations}
         projectId={projectId}
         showTitle={false}
+        listChoice
       />
     </div>
   );

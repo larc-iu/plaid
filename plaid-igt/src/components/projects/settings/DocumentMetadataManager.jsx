@@ -38,6 +38,8 @@ export const DocumentMetadataManager = ({
   projectId,
   onError,
   showTitle = true,
+  // Whether a field can be chosen as a column of the project's document list.
+  listChoice = false,
   autoSaveDefaults = false, // Only auto-save defaults in setup mode
 }) => {
   // The setup wizard saves the predefined fields at once: they are created
@@ -151,6 +153,9 @@ export const DocumentMetadataManager = ({
     return saveChanges(enabledFields.map((f) => (f.name === name ? { ...f, tagset } : f)));
   };
 
+  const handleSetInList = (name, inList) =>
+    saveChanges(enabledFields.map((f) => (f.name === name ? { ...f, inList } : f)));
+
   // Only switched-on fields are stored, so the arrows order those: a field
   // moves past the next one that is on, over any that is off between them.
   const neighbour = (index, step) => {
@@ -171,7 +176,9 @@ export const DocumentMetadataManager = ({
       <div>
         {showTitle && <p className="mb-4 text-sm font-medium">{t('Metadata fields')}</p>}
 
-        <div className="overflow-hidden rounded-md border">
+        {/* It scrolls where a narrow window or long names make it wider than
+            its card, so the buttons at the end of a row can be reached. */}
+        <div className="overflow-x-auto rounded-md border">
           <table className="w-full text-sm">
             <thead>
               <tr>
@@ -179,6 +186,11 @@ export const DocumentMetadataManager = ({
                 <th className="px-3 py-2 text-left font-medium">{t('Field name')}</th>
                 {tagsetNames.length > 0 && (
                   <th className="w-[22%] px-3 py-2 text-left font-medium">{t('Tagset')}</th>
+                )}
+                {listChoice && (
+                  <th className="w-[18%] px-3 py-2 text-left font-medium">
+                    {t('In document list')}
+                  </th>
                 )}
                 <th className="w-px px-3 py-2" />
               </tr>
@@ -265,6 +277,18 @@ export const DocumentMetadataManager = ({
                           )}
                         </SelectContent>
                       </Select>
+                    </td>
+                  )}
+                  {listChoice && (
+                    <td className="px-3 py-2" onClick={(event) => event.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 cursor-pointer accent-primary disabled:cursor-default"
+                        checked={!!record.inList}
+                        disabled={!record.enabled}
+                        aria-label={t('Show {name} in document list', { name: record.name })}
+                        onChange={(event) => handleSetInList(record.name, event.target.checked)}
+                      />
                     </td>
                   )}
                   <td className="w-px whitespace-nowrap px-3 py-2">

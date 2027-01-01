@@ -209,7 +209,7 @@ async function configureMain(client, projectId, contributorId) {
   await set('documentMetadata', [
     { name: 'Date' },
     { name: 'Speakers' },
-    { name: 'Genre', tagset: 'Genre' },
+    { name: 'Genre', tagset: 'Genre', inList: true },
   ]);
   await set('languages', {
     object: {

@@ -18,7 +18,9 @@ const projectWith = (tagsets = { Leipzig: LEIPZIG }) => {
   for (const tk of p.textLayers[0].tokenLayers) {
     for (const sl of tk.spanLayers) sl.constraints ??= { igt: [{ type: 'single-span' }] };
   }
-  p.config = { igt: { tagsets, documentMetadata: [{ name: 'Kind', tagset: 'Leipzig' }] } };
+  p.config = {
+    igt: { tagsets, documentMetadata: [{ name: 'Kind', tagset: 'Leipzig', inList: true }] },
+  };
   return p;
 };
 
@@ -157,7 +159,8 @@ describe('a plan of tagset changes, written with the approver’s session', () =
       { expected: 'Leipzig' },
     ]);
     const meta = c.calls.find(([, m, , , key]) => m === 'setConfig' && key === 'documentMetadata');
-    expect(meta[5]).toEqual([{ name: 'Kind', tagset: 'Glosses' }]);
+    // The rest of the field's record stays.
+    expect(meta[5]).toEqual([{ name: 'Kind', tagset: 'Glosses', inList: true }]);
   });
 
   // REV6-WIRE-4: the tagset a plan points a field at was renamed or deleted

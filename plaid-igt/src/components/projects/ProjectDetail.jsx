@@ -18,6 +18,7 @@ import {
   readImportState,
   wordValueSpec,
 } from '@/domain/igtConfig';
+import { listedDocumentFields } from '@/domain/documentFields.js';
 import { getIgtLayerInfo } from '@/domain/layerInfo';
 import { isReviewed } from '@larc-iu/plaid-client';
 import { canEditProject, canManageProject, canStartJob } from '@ui/domain/permissions.js';
@@ -345,6 +346,8 @@ const ProjectBody = ({ project, projectId, client, documents, reload }) => {
         )}
         href={(documentId) => `/projects/${projectId}/documents/${documentId}`}
         nameMark={heldOut.size ? (d) => heldOut.has(d.id) && <HeldOutMark /> : undefined}
+        // The document fields a maintainer chose under Settings.
+        fields={listedDocumentFields(project.config)}
         // Beside New document: the Assistant button, the header chip's twin.
         actions={<AssistantButton projectId={projectId} client={client} />}
       />
