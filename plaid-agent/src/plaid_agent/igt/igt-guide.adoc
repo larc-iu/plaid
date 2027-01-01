@@ -567,7 +567,8 @@ Break it into morphemes in the morpheme row, and edit their forms:
 
 * Type `-` in a morpheme to split it at the cursor.
 * Type `=` to split at a clitic boundary (see <<_morpheme_types>>).
-* **Backspace** at the start of a morpheme merges it into the previous one. The merged-in morpheme's gloss, link and comments are not kept.
+* **Backspace** at the start of a morpheme merges it into the previous one. The merged-in morpheme's gloss, link and comments are not kept. **Delete** at the end of a morpheme merges the next one into it in the same way.
+* Click the `-` or `=` between two morphemes to put the cursor at the start of the second, where **Backspace** merges them.
 * **Alt+0** types the zero morph ∅ (see <<_the_zero_morph>>).
 
 Then fill the gloss and any other word or morpheme fields your project defines.
@@ -3263,6 +3264,8 @@ In a morpheme form:
 | **=** | Split at the cursor as a clitic boundary. The clitic is typed by its place in the word (see <<_morpheme_types>>).
 
 | **Backspace** (start of the form) | Merge the morpheme into the previous one. The merged-in morpheme's gloss and other values, its lexicon link and its comments are not kept.
+
+| **Delete** (end of the form) | Merge the next morpheme into this one, as **Backspace** at the start of the next one does.
 
 | **Backspace** (emptied form) | In a morpheme other than a word's first, delete the morpheme with its gloss and other values.
 

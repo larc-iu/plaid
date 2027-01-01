@@ -1133,6 +1133,16 @@
   color: #6ba39c;
   font-size: 13px;
   user-select: none;
+  cursor: text;
+}
+/* What a press takes: the gap and a little of each side, since the glyph alone
+   is a few px wide. */
+.igt-morph-joiner::before {
+  content: '';
+  position: absolute;
+  inset: 0 -4px;
+}
+.igt-island--readonly .igt-morph-joiner {
   pointer-events: none;
 }
 /* A clitic's "=" (R49) sits on the clitic's side of the gap, its hair space

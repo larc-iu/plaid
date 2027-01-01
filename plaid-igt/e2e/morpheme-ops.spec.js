@@ -80,6 +80,72 @@ test('split a morpheme with "-" then merge it back', async ({ page }) => {
   expect.soft(diag.failures, 'no API failures during structural ops').toEqual([]);
 });
 
+// The mark between two morphemes: a click on it puts the caret where Backspace
+// merges, and Delete at the end of the first merges as well. The same holds
+// where the text reads right to left.
+for (const [name, typed, left] of [
+  ['left to right', 'ab', 'a'],
+  ['right to left', 'قر', 'ق'],
+]) {
+  test(`a click on the mark and Backspace, or Delete before it, make one morpheme: ${name}`, async ({
+    page,
+  }) => {
+    const { projectId, documentId } = await getFixture();
+    const diag = collectClientErrors(page);
+    await seedAuth(page);
+    await openAnalyzeTab(page, projectId, documentId);
+
+    const first = page.locator('.igt-morph-field[data-prec="1"]').first();
+    const word = await first.getAttribute('data-word');
+    const cells = page.locator(`.igt-morph-field[data-word="${word}"][data-prec]`);
+    const origForm = await first.inputValue();
+    await expect(cells).toHaveCount(1);
+    const mark = first
+      .locator('xpath=ancestor::div[contains(@class,"igt-morphemes")]')
+      .locator('.igt-morph-joiner');
+    const caretAt = (i) => cells.nth(i).evaluate((el) => [el.selectionStart, el.selectionEnd]);
+
+    await first.click();
+    await page.keyboard.press('Control+a');
+    for (const joiner of ['=', '-']) {
+      await page.keyboard.type(typed[0]);
+      await page.keyboard.press(joiner);
+      await expect(cells).toHaveCount(2);
+      await page.keyboard.type(typed[1]);
+      await expect(cells.nth(0)).toHaveValue(left);
+
+      // The mark has no width of its own: press where it is drawn.
+      await first.click();
+      const box = await mark.boundingBox();
+      await page.mouse.click(box.x, box.y + box.height / 2);
+      await expect(cells.nth(1)).toBeFocused();
+      expect(await caretAt(1)).toEqual([0, 0]);
+      if (joiner === '=') {
+        await page.keyboard.press('Backspace');
+      } else {
+        await first.click();
+        await page.keyboard.press('End');
+        await page.keyboard.press('Delete');
+      }
+      await expect(cells).toHaveCount(1);
+      await expect(first).toHaveValue(typed);
+      await expect(first).toBeFocused();
+      expect(await caretAt(0)).toEqual([1, 1]);
+      await page.keyboard.press('Control+a');
+    }
+
+    await page.keyboard.type(origForm);
+    await first.press('Enter');
+    await page.waitForLoadState('networkidle');
+    await expect
+      .poll(async () => JSON.stringify(await makeClient().documents.get(documentId, true)), {
+        timeout: 8000,
+      })
+      .not.toContain(`"form":"${typed}"`);
+    expect.soft(diag.failures, 'no API failures while merging').toEqual([]);
+  });
+}
+
 // "=" splits at a clitic boundary and types the outer piece: splitting a
 // single-morpheme word at the right edge makes the new piece an enclitic, so
 // the joint between the two renders as "=". Merged back afterwards (net-neutral).

@@ -21,8 +21,8 @@ const unheld = (text) => text.replaceAll(HELD['-'], '-').replaceAll(HELD['='], '
 export const morphForm = {
   // `spot` is the piece the cell shows (grid.js _morphemes): `at` its place
   // among the word's pieces as said, `piece` which one of its morpheme it is,
-  // `several` whether the morpheme has more, and `before` the text of the
-  // piece before it (null for none).
+  // `several` whether the morpheme has more, `before` the text of the piece
+  // before it and `after` the piece after it (null for none).
   _morphFormKeydown(morph, word, spot) {
     return async (e) => {
       // While a split is in flight the destination cell doesn't exist yet, but
@@ -223,11 +223,7 @@ export const morphForm = {
         // A later piece is part of its morpheme, and goes into no other.
         if (spot.piece > 0 && (atStart || el.value.trim() === '')) {
           e.preventDefault();
-          this.doc.refuse(
-            t('A piece of “{form}” cannot be merged with the piece before it', {
-              form: morphFormOf(morph),
-            }),
-          );
+          this._refusePieceMerge(morph);
           return;
         }
         // Delete an emptied non-first morpheme, with every piece it has. The
@@ -259,7 +255,61 @@ export const morphForm = {
           return;
         }
       }
+
+      // Plain Delete at the very end merges the next one into this, as
+      // Backspace at the start of the next does. Shift+Delete is a cut.
+      if (
+        e.key === 'Delete' &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.shiftKey &&
+        spot.after &&
+        el.selectionStart === el.value.length
+      ) {
+        e.preventDefault();
+        if (spot.after.piece > 0) {
+          this._refusePieceMerge(spot.after.m);
+          return;
+        }
+        const typed = el.value;
+        el.dataset.suppressCommit = '1';
+        this._pendingFocus = { from: el, wordId: word.id, at: spot.at, cursor: typed.length };
+        settleBaseline();
+        const shown = await this._showStructural(() =>
+          this.doc.mergeMorphemes(
+            spot.after.m.id,
+            this._morphCellAt(word.id, spot.at + 1)?.value,
+            typed,
+          ),
+        );
+        if (!shown) restore(null);
+      }
     };
+  },
+
+  _refusePieceMerge(morph) {
+    this.doc.refuse(
+      t('A piece of “{form}” cannot be merged with the piece before it', {
+        form: morphFormOf(morph),
+      }),
+    );
+  },
+
+  // The form cell of a word's piece, by its place among the pieces as said.
+  _morphCellAt(wordId, at) {
+    return this.container.querySelector(`.igt-morph-field[data-word="${wordId}"][data-at="${at}"]`);
+  },
+
+  // A press on the "-" or "=" drawn before the piece at `at` puts the caret at
+  // the start of that piece, where Backspace merges it into the one before.
+  _caretAfterJoint(e, wordId, at) {
+    if (this.readOnly || e.button !== 0) return;
+    // The browser would take focus off the cell again.
+    e.preventDefault();
+    const el = this._morphCellAt(wordId, at);
+    el?.focus();
+    el?.setSelectionRange(0, 0);
   },
 
   // The topmost value cell drawn for a morpheme, or null.
@@ -296,9 +346,7 @@ export const morphForm = {
   // 'enter' or 'tab', whichever was typed last.
   async _applyMorphSplitReplay(split) {
     if (!split) return;
-    const el = this.container.querySelector(
-      `.igt-morph-field[data-word="${split.wordId}"][data-at="${split.at}"]`,
-    );
+    const el = this._morphCellAt(split.wordId, split.at);
     if (!el) return; // new cell didn't render as expected — nothing to replay into
     el.focus(); // stamps dataset.orig with the stored form, for the commit
     const left = split.left || '';
@@ -479,9 +527,7 @@ export const morphForm = {
   _followJoined(wordId, at, field) {
     queueMicrotask(() => {
       if (this._destroyed || document.activeElement !== document.body) return;
-      const el = this.container.querySelector(
-        `.igt-morph-field[data-word="${wordId}"][data-at="${at}"]`,
-      );
+      const el = this._morphCellAt(wordId, at);
       const { row, field: piece } = cellKeyParts(el?.dataset?.cellKey);
       if (piece) cellByKey(this.container, `ma:${row}:${field}`)?.focus();
     });

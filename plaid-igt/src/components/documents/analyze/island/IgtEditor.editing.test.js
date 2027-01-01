@@ -1258,6 +1258,100 @@ describe('Backspace at the start of a morpheme just typed in', () => {
   });
 });
 
+describe('Delete at the end of a morpheme form', () => {
+  const DOGS = () => [
+    { id: 'm-1', text: 'text-1', begin: 0, end: 3, precedence: 1, metadata: { form: 'dog' } },
+    { id: 'm-2', text: 'text-1', begin: 0, end: 3, precedence: 2, metadata: { form: 's' } },
+  ];
+  const shown = (doc) =>
+    doc.sentences[0].tokens[0].morphemes.map((m) => ({ id: m.id, metadata: m.metadata }));
+
+  it('leaves what Backspace at the start of the next one leaves, with the caret at the joint', async () => {
+    const results = [];
+    for (const [id, at, k] of [
+      ['m-2', 0, 'Backspace'],
+      ['m-1', 3, 'Delete'],
+    ]) {
+      const { doc } = mount({ morphemes: DOGS() });
+      const c = cell(`mf:${id}`);
+      focus(c);
+      c.setSelectionRange(at, at);
+      const e = key(c, k);
+      await settle(6);
+      expect(e.defaultPrevented).toBe(true);
+      const now = cell('mf:m-1');
+      expect(document.activeElement).toBe(now);
+      expect([now.value, now.selectionStart, now.selectionEnd]).toEqual(['dogs', 3, 3]);
+      results.push(shown(doc));
+      editor.destroy();
+      host.remove();
+    }
+    expect(results[1]).toEqual(results[0]);
+    expect(results[1].map((m) => m.metadata.form)).toEqual(['dogs']);
+  });
+
+  it('merges the text in the cell, not the form stored before it', async () => {
+    const { doc } = mount({ morphemes: DOGS() });
+    const c = cell('mf:m-1');
+    focus(c);
+    type(c, 'cat');
+    c.setSelectionRange(3, 3);
+    key(c, 'Delete');
+    await settle(6);
+    expect(formsOf(doc)).toEqual(['cats']);
+    c.blur();
+    await settle(6);
+    expect(formsOf(doc)).toEqual(['cats']);
+    expect(formCells()).toEqual(['cats']);
+  });
+
+  it('is left to the browser before the end, over a selection, with a modifier and in the last one', async () => {
+    const { doc } = mount({ morphemes: DOGS() });
+    const spy = vi.spyOn(doc, 'mergeMorphemes').mockResolvedValue(true);
+    const press = async (id, from, to, init) => {
+      const c = cell(`mf:${id}`);
+      focus(c);
+      c.setSelectionRange(from, to);
+      const e = key(c, 'Delete', init);
+      await settle(6);
+      expect(e.defaultPrevented).toBe(false);
+    };
+    await press('m-1', 2, 2);
+    await press('m-1', 0, 3);
+    await press('m-1', 3, 3, { shiftKey: true });
+    await press('m-1', 3, 3, { altKey: true });
+    await press('m-2', 1, 1);
+    expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe('a press on the mark between two morphemes', () => {
+  const press = (init = {}) => {
+    const e = new MouseEvent('mousedown', { bubbles: true, cancelable: true, ...init });
+    host.querySelector('.igt-morph-joiner').dispatchEvent(e);
+    return e;
+  };
+
+  it('puts the caret at the start of the one after it, where Backspace merges', async () => {
+    const { doc } = mount({
+      morphemes: [
+        { id: 'm-1', text: 'text-1', begin: 0, end: 3, precedence: 1, metadata: { form: 'dog' } },
+        { id: 'm-2', text: 'text-1', begin: 0, end: 3, precedence: 2, metadata: { form: 's' } },
+      ],
+    });
+    press({ button: 2 });
+    expect(document.activeElement).not.toBe(cell('mf:m-2'));
+    expect(press().defaultPrevented).toBe(true);
+    const c = cell('mf:m-2');
+    expect(document.activeElement).toBe(c);
+    expect([c.selectionStart, c.selectionEnd]).toEqual([0, 0]);
+    expect(host.querySelector('.igt-morph-joiner').hasAttribute('tabindex')).toBe(false);
+    key(c, 'Backspace');
+    await settle(6);
+    expect(formsOf(doc)).toEqual(['dogs']);
+  });
+});
+
 // H-ANALYZE-3: the discard drew first and took the cell away, so the hop had
 // no place to start from and focus fell to the page.
 describe('Ctrl+Backspace from the second morpheme of a proposal', () => {

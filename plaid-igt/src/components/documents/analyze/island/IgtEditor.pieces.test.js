@@ -246,6 +246,30 @@ describe('keys in a piece', () => {
     expect(at(2)).not.toBe(null);
   });
 
+  it('Delete at the end of a piece joins the stem after it, and refuses a later piece', async () => {
+    const { doc } = mount(GESAGT());
+    caret(at(1), 3);
+    key(at(1), 'Delete');
+    await settle(6);
+    expect(doc.onError).toHaveBeenCalledTimes(1);
+    expect(stored(doc)).toEqual(['ge_t[1]', 'sag']);
+    caret(at(0), 2);
+    key(at(0), 'Delete');
+    await settle(6);
+    expect(stored(doc)).toEqual(['gesag_t[0]']);
+    expect(columns()).toEqual(['gesag', 't']);
+    expect(document.activeElement).toBe(at(0));
+    expect(at(0).selectionStart).toBe(2);
+  });
+
+  it('Delete at the end of a piece just typed in joins the text in the cell', async () => {
+    const { doc } = mount(GESAGT());
+    type(at(0), 'be');
+    key(at(0), 'Delete');
+    await settle(6);
+    expect(stored(doc)).toEqual(['besag_t[0]']);
+  });
+
   it('Backspace in the emptied stem takes it away and goes to the piece before the gap', async () => {
     const { doc } = mount(GESAGT());
     type(at(1), '');

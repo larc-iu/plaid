@@ -340,6 +340,7 @@ export const grid = {
               piece: p.piece,
               text: p.text,
               before: said[at - 1]?.text ?? null,
+              after: said[at + 1] ?? null,
               several: p.gapBefore || p.gapAfter,
               ties: ties.at[at].map((x) => this._tieRule(x, morphemes[x.morpheme])),
             };
@@ -350,6 +351,7 @@ export const grid = {
                       ? `igt-morph-joiner igt-morph-joiner--${joint.side}`
                       : 'igt-morph-joiner'}
                     aria-hidden="true"
+                    @mousedown=${(e) => this._caretAfterJoint(e, token.id, at)}
                     >${joint.glyph}</span
                   >`
                 : nothing}

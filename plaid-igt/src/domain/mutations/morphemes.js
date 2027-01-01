@@ -356,8 +356,9 @@ export const morphemeMutations = {
   // false silently when there's no previous (the caller's Backspace-at-start
   // shortcut is a no-op there, not an error). `typed` is the text in the
   // morpheme's cell, which a commit may not have stored yet: it is what is
-  // merged, else the stored form.
-  async mergeMorphemes(morphemeId, typed = null) {
+  // merged, else the stored form. `typedBefore` is the same for the one
+  // before it.
+  async mergeMorphemes(morphemeId, typed = null, typedBefore = null) {
     const info = this.layerInfo;
     const morphemeLayer = info.morphemeTokenLayer;
     // A virtual morpheme is its word's only one, so there is nothing before it
@@ -374,10 +375,10 @@ export const morphemeMutations = {
     const previous = siblings[idx - 1];
     const label = msg('Failed to merge morphemes');
     if (!this._canWrite(label)) return false;
-    if (this._inPieces(morphemeId)) return this._mergePieces(label, morphemeId, typed);
+    if (this._inPieces(morphemeId)) return this._mergePieces(label, morphemeId, typed, typedBefore);
 
     const body = this.body;
-    const previousForm = formOf(previous, body);
+    const previousForm = typedBefore ?? formOf(previous, body);
     const currentForm = typed ?? formOf(target, body);
     // A zero morph contributes no surface material, so merging across one
     // drops it rather than gluing the character on: Backspace at the start of

@@ -294,12 +294,12 @@ export const pieceMutations = {
 
   // mergeMorphemes over the word's pieces: a morpheme's text joins the piece
   // said before it, and its later pieces, when it has any, go along.
-  _mergePieces(label, morphemeId, typed) {
+  _mergePieces(label, morphemeId, typed, typedBefore = null) {
     const word = this._wordPieces(morphemeId);
     if (!word || word.at < 0) return this.refuse(t('Morpheme not found'));
     const { row, at, pieces } = word;
     if (at === 0) return false;
-    const before = pieces[at - 1];
+    const before = { ...pieces[at - 1], text: typedBefore ?? pieces[at - 1].text };
     if (several(pieces, row)) {
       const enclosed = pieces
         .slice(0, at)
