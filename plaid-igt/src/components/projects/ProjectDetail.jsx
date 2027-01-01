@@ -19,6 +19,8 @@ import {
   wordValueSpec,
 } from '@/domain/igtConfig';
 import { listedDocumentFields } from '@/domain/documentFields.js';
+import { fieldProgress, listedFields } from '@/domain/fieldProgress.js';
+import { scopedFieldLabel } from '@/domain/scopedFieldLabel.js';
 import { getIgtLayerInfo } from '@/domain/layerInfo';
 import { isReviewed } from '@larc-iu/plaid-client';
 import { canEditProject, canManageProject, canStartJob } from '@ui/domain/permissions.js';
@@ -67,6 +69,19 @@ const recordingReason = ({ name, document }) =>
     name,
     document,
   });
+
+// What the numbers of a field's column count, by the field's scope.
+const PROGRESS_TITLES = {
+  Word: msg(
+    'Words with a value, out of all words. A value a machine made counts once it is confirmed.',
+  ),
+  Morpheme: msg(
+    'Morphemes with a value, out of all morphemes. A value a machine made counts once it is confirmed.',
+  ),
+  Sentence: msg(
+    'Sentences with a value, out of all sentences. A value a machine made counts once it is confirmed.',
+  ),
+};
 
 // The settings sections live behind these path suffixes; keeping them in the
 // URL means deep links and the back button still land on the right section.
@@ -242,6 +257,16 @@ const ProjectBody = ({ project, projectId, client, documents, reload }) => {
   const { active, section, canManage } = useProjectTab(projectId, project);
   // The documents some trained model is scored on, marked in the list.
   const heldOut = useMemo(() => heldOutDocumentIds(project), [project]);
+  // The fields whose progress the list shows, and the read of their numbers.
+  const shown = listedFields(project);
+  const progress = {
+    columns: shown.map(({ id, name, scope }) => ({
+      id,
+      label: scopedFieldLabel(scope, name),
+      title: t(PROGRESS_TITLES[scope]),
+    })),
+    read: () => fieldProgress(client, project, shown),
+  };
   // Creating/editing documents needs WRITE, which writers have but managing
   // (settings/access) does not. Gate document-create on this so a reader isn't
   // shown a button that 403s on submit.
@@ -348,6 +373,7 @@ const ProjectBody = ({ project, projectId, client, documents, reload }) => {
         nameMark={heldOut.size ? (d) => heldOut.has(d.id) && <HeldOutMark /> : undefined}
         // The document fields a maintainer chose under Settings.
         fields={listedDocumentFields(project.config)}
+        progress={progress}
         // Beside New document: the Assistant button, the header chip's twin.
         actions={<AssistantButton projectId={projectId} client={client} />}
       />

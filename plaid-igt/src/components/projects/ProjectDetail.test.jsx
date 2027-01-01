@@ -17,13 +17,18 @@ const listed = vi.hoisted(() => []);
 // The list counts words on the layer named after the project it was drawn
 // for, so the list says which project it was handed.
 vi.mock('../../../../plaid-convert/src/igt/domain/layerInfo.js', () => ({
-  getIgtLayerInfo: (project) => ({ primaryTokenLayer: { id: project?.id } }),
+  getIgtLayerInfo: (project) => ({
+    primaryTokenLayer: { id: project?.id },
+    sentenceTokenLayer: { id: 'sentences' },
+    spanLayers: { word: [], morpheme: [], sentence: [], ...project?.fields },
+  }),
 }));
 // The real list draws its rows under a TooltipProvider, as the stand-in does.
 const { TooltipProvider } = await import('@ui/components/ui/tooltip');
 vi.mock('@ui/components/shared/ProjectDocumentsList.jsx', () => ({
-  ProjectDocumentsList: ({ documents, projectId, wordLayerId, actions, nameMark }) => {
+  ProjectDocumentsList: ({ documents, projectId, wordLayerId, actions, nameMark, progress }) => {
     listed.push({ projectId, of: wordLayerId, ids: documents.map((d) => d.id).join(',') });
+    listed.progress = progress;
     return (
       <>
         <div data-testid="docs">{documents.map((d) => d.id).join(',')}</div>
@@ -146,6 +151,61 @@ const app = (
 
 const heading = (container) => container.querySelector('h1')?.textContent ?? '';
 const docs = (container) => container.querySelector('[data-testid="docs"]')?.textContent ?? '';
+
+// The list is given a column a field switched on in Settings, and the read of
+// its numbers, which asks only when the list does.
+describe('the fields whose progress the document list shows', () => {
+  const field = (id, name, scope, inList) => ({
+    id,
+    name,
+    config: { igt: { scope, ...(inList ? { inList } : {}) } },
+  });
+  const open = async (fields, client = {}) => {
+    const d = deferred();
+    auth.client = { ...d.client, ...client };
+    const view = await renderComponent(app);
+    await view.step(async () => d.settleWith('A', { ...PROJECTS.A, fields }));
+    return view;
+  };
+
+  it('are none until one is switched on', async () => {
+    const view = await open({ word: [field('w', 'Gloss', 'Word')] });
+    expect(listed.progress.columns).toEqual([]);
+    await view.unmount();
+  });
+
+  it('are headed by scope and name, and say what is counted', async () => {
+    const countMatching = vi.fn(async () => ({ results: [['sentences', 'A-doc', 3]] }));
+    const countFilled = vi.fn(async (ids) => ({
+      results: ids.includes('s') ? [['s', 'A-doc', null, null, 2]] : [],
+    }));
+    const view = await open(
+      {
+        word: [field('w', 'Gloss', 'Word', true), field('v', 'POS', 'Word')],
+        sentence: [field('s', 'Gloss', 'Sentence', true)],
+      },
+      { tokenLayers: { countMatching }, spanLayers: { countFilled } },
+    );
+    expect(listed.progress.columns).toEqual([
+      {
+        id: 'w',
+        label: 'Word Gloss',
+        title:
+          'Words with a value, out of all words. A value a machine made counts once it is confirmed.',
+      },
+      {
+        id: 's',
+        label: 'Sentence Gloss',
+        title:
+          'Sentences with a value, out of all sentences. A value a machine made counts once it is confirmed.',
+      },
+    ]);
+    expect(countFilled).not.toHaveBeenCalled();
+    const numbers = await listed.progress.read();
+    expect(numbers['A-doc'][1]).toEqual({ filled: 2, total: 3 });
+    await view.unmount();
+  });
+});
 
 describe('the project screen when the reader walks to another project', () => {
   it('keeps the project it was last asked for, however late the other answers', async () => {

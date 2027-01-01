@@ -22,6 +22,8 @@ import {
   LEXICON_FIELD_KEY,
   SENTENCE_ROLE_KEY,
   TRANSLATION_LANGUAGE_KEY,
+  IN_LIST_KEY,
+  readInList,
 } from './igtConfig.js';
 import { readTagsetName } from './tagsets.js';
 import { notSetUp } from '@ui/domain/setupGuard.js';
@@ -71,6 +73,7 @@ export const extractFields = (project) => {
     lexiconField: readLexiconField(spanLayer.config),
     sentenceRole: readSentenceRole(spanLayer.config),
     language: readTranslationLanguage(spanLayer.config),
+    inList: readInList(spanLayer.config),
   }));
   if (fields.length === 0 && !ignoredTokensConfig) return null;
 
@@ -218,6 +221,18 @@ const queueRest = (b, data, change, { primary, managed }, layerIds, projectConfi
             undefined,
             options,
           ),
+  );
+
+  // Whether the document list shows the field's progress, stored only when on.
+  sync(
+    change.inList,
+    IN_LIST_KEY,
+    readInList,
+    (f) => !!f.inList,
+    (id, next, options) =>
+      next
+        ? b.spanLayers.setConfig(id, IGT_NAMESPACE, IN_LIST_KEY, true, undefined, options)
+        : b.spanLayers.deleteConfig(id, IGT_NAMESPACE, IN_LIST_KEY, undefined, options),
   );
 
   // The rules of each field whose tagset this save sets, a new field's

@@ -406,7 +406,6 @@ export const chrome = {
       : pager;
   },
 
-  // Glossing progress: morphemes with at least one filled gloss field / total.
   // The save-status pill. It has a lit root of its own inside the static mount
   // above, so a save repaints it without re-rendering the grid (_paintStatus).
   _statusPill() {

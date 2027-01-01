@@ -45,10 +45,6 @@ test.beforeAll(async () => {
   });
   projectId = setup.projectId ?? projectId;
   if (setup.failures.length) throw new Error(setup.failures.join('; '));
-  // With a tagset the table has one more column.
-  await client.projects.setConfig(projectId, 'igt', 'tagsets', {
-    'Parts of speech': { mode: 'suggest', delimiters: '', values: [{ value: 'N' }] },
-  });
 });
 test.afterAll(async () => {
   if (projectId) await client.projects.delete(projectId).catch(() => {});
@@ -90,8 +86,17 @@ for (const lang of ['en', 'fr']) {
         expect.soft(missed, `${where} at ${width}`).toEqual([]);
       }
     };
-    await page.goto(`/#/projects/${projectId}/annotation`);
-    await check('settings');
+    const settings = async (where, tagsets) => {
+      await client.projects.setConfig(projectId, 'igt', 'tagsets', tagsets);
+      await page.goto(`/#/projects/${projectId}/annotation`);
+      await page.reload();
+      await check(where);
+    };
+    await settings('settings', {});
+    // With a tagset the table has one more column.
+    await settings('settings with a tagset', {
+      'Parts of speech': { mode: 'suggest', delimiters: '', values: [{ value: 'N' }] },
+    });
     await page.goto('/#/projects/new/blank');
     await page.locator('input').first().fill('Fields width');
     const next = page.getByRole('button', { name: lang === 'fr' ? 'Suivant' : 'Next' });

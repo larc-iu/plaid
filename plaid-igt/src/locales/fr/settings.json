@@ -103,6 +103,7 @@
   "Duplicate vocabulary": "Vocabulaire en double",
   "Enable {name}": "Activer {name}",
   "In document list": "Dans la liste des documents",
+  "Show how much of the field is filled in for each document of the project’s document list.": "Afficher la part du champ déjà remplie pour chaque document dans la liste des documents du projet.",
   "Show {name} in document list": "Afficher {name} dans la liste des documents",
   "Enabled": "Activé",
   "Enter a name for your project": "Saisissez un nom pour votre projet",

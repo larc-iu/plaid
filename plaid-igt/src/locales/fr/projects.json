@@ -1,4 +1,7 @@
 {
+  "Words with a value, out of all words. A value a machine made counts once it is confirmed.": "Mots avec une valeur, sur tous les mots. Une valeur produite par une machine compte une fois confirmée.",
+  "Morphemes with a value, out of all morphemes. A value a machine made counts once it is confirmed.": "Morphèmes avec une valeur, sur tous les morphèmes. Une valeur produite par une machine compte une fois confirmée.",
+  "Sentences with a value, out of all sentences. A value a machine made counts once it is confirmed.": "Phrases avec une valeur, sur toutes les phrases. Une valeur produite par une machine compte une fois confirmée.",
   "{name} is the recording of {document}. Delete it on the document's Media tab.": "{name} est l’enregistrement de {document}. Supprimez-le dans l’onglet Média du document.",
   "(none available)": "(aucun disponible)",
   "<strong>{name}</strong> is deleted. This cannot be undone.": "<strong>{name}</strong> est supprimé. Cette action est irréversible.",

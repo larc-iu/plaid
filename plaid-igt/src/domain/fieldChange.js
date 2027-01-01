@@ -40,6 +40,7 @@ export const fieldChange = ({ fields, ignoredTokens, previous }) => {
       (f) => !was(f) || (was(f).sentenceRole || null) !== (f.sentenceRole || null),
     ),
     language: fields.filter((f) => !was(f) || (was(f).language || null) !== (f.language || null)),
+    inList: fields.filter((f) => !!was(f)?.inList !== !!f.inList),
     ignoredTokens:
       JSON.stringify(storedIgnoredTokens(previous.ignoredTokens)) !==
       JSON.stringify(storedIgnoredTokens(ignoredTokens)),
