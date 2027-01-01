@@ -88,7 +88,7 @@ describe('a Tagsets save states what it leaves', () => {
   it("frees a deleted tagset's fields, so a new tagset of that name governs none (H6-3)", () => {
     const live = projectWith();
     live.config.igt.documentMetadata = [
-      { name: 'Genre', tagset: 'Leipzig' },
+      { name: 'Genre', tagset: 'Leipzig', inList: true },
       { name: 'Speaker', tagset: 'POS' },
     ];
     const next = { POS: live.config.igt.tagsets.POS };
@@ -102,7 +102,10 @@ describe('a Tagsets save states what it leaves', () => {
       'p',
       'igt',
       'documentMetadata',
-      [{ name: 'Genre' }, { name: 'Speaker', tagset: 'POS' }],
+      [
+        { name: 'Genre', inList: true },
+        { name: 'Speaker', tagset: 'POS' },
+      ],
       undefined,
       { expected: live.config.igt.documentMetadata },
     ]);
