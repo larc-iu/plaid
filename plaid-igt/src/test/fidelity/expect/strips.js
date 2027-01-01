@@ -107,6 +107,9 @@ export const STRIPS = {
   'project.documentMetadataTagset': (s) => {
     for (const f of s.config?.igt?.documentMetadata || []) delete f.tagset;
   },
+  'project.documentMetadataInList': (s) => {
+    for (const f of s.config?.igt?.documentMetadata || []) delete f.inList;
+  },
   'project.tagset': dropIgt('tagsets'),
   'project.tagsetModeSuggest': removeTagsets((t) => t.mode === 'suggest'),
   'project.tagsetModeClosed': removeTagsets((t) => t.mode === 'closed'),

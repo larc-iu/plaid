@@ -29,6 +29,11 @@
     "This format keeps the tag lists of 3 document metadata fields for only 2.",
     "This format may not keep the tag lists of 3 document metadata fields in every case."
   ],
+  "project.documentMetadataInList": [
+    "This format does not record that 3 document metadata fields are shown in the document list.",
+    null,
+    null
+  ],
   "project.tagset": [
     "This format has no place for 3 tag lists.",
     "This format keeps only 2 of 3 tag lists.",

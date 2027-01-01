@@ -520,6 +520,7 @@ const CONFIG_KEYS = {
   'projects igt.documentMetadata': covers(
     'project.documentMetadataFields',
     'project.documentMetadataTagset',
+    'project.documentMetadataInList',
   ),
   'projects igt.export': covers('project.exportPresets'),
   'projects igt.initialized': notData(

@@ -46,6 +46,7 @@ export default {
     // Project configuration
     'project.documentMetadataFields': carried,
     'project.documentMetadataTagset': carried,
+    'project.documentMetadataInList': carried,
     'project.tagset': carried,
     'project.tagsetModeSuggest': carried,
     'project.tagsetModeClosed': carried,

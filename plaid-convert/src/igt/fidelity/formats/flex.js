@@ -67,6 +67,13 @@ export default {
       kind: 'inherent',
       why: "FLEx keeps genres in a list, but a .flextext in FLEx 9.0 has no genre item and FLEx's LIFT range import skips the genres range, so no list for a text metadata field reaches FLEx.",
     },
+    'project.documentMetadataInList': {
+      carried: false,
+      kind: 'ruled',
+      ruling: PARITY_RULING,
+      wart: true,
+      why: 'A .flextext holds texts, not how an app lists them. The import shows no field in the document list.',
+    },
     'project.tagset': {
       carried: 'changed',
       how: "A tagset that governs a word field mapped to pos, or a morpheme field mapped to msa, and splits no value into tags goes into the grammatical-info range of .lift-ranges: one <range-element id> per value, with <label> and <abbrev> in the field's writing system. That range is FLEx's part-of-speech list, which FLEx matches pos and msa items against. It travels with the lexicon, since .lift-ranges sits beside the .lift. No other project tagset is written: a gloss tagset would need its composite values broken into FLEx inflection features, and FLEx reads no list for a sentence field or text metadata.",

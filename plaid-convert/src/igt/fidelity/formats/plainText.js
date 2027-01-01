@@ -33,6 +33,7 @@ export default {
       how: 'A switched-on field shows only as the label before its value in the document header ("Genre: story"), in a document that holds a non-empty value for it.',
     },
     'project.documentMetadataTagset': PROJECT_CONFIG,
+    'project.documentMetadataInList': PROJECT_CONFIG,
     'project.tagset': PROJECT_CONFIG,
     'project.tagsetModeSuggest': PROJECT_CONFIG,
     'project.tagsetModeClosed': PROJECT_CONFIG,

@@ -117,6 +117,13 @@ export default {
       kind: 'inherent',
       why: 'A HEADER PROPERTY is a bare name and value with no vocabulary behind it, and the import writes each field as {name} alone.',
     },
+    'project.documentMetadataInList': {
+      carried: false,
+      kind: 'ruled',
+      ruling: PARITY_RULING,
+      wart: true,
+      why: 'An .eaf holds one text, not how an app lists texts. The import shows no field in the document list.',
+    },
     'project.tagset': {
       carried: false,
       kind: 'ruled',

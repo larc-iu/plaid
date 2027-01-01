@@ -39,6 +39,7 @@ export default {
     // Project configuration
     'project.documentMetadataFields': NOT_A_VOCABULARY,
     'project.documentMetadataTagset': NOT_A_VOCABULARY,
+    'project.documentMetadataInList': NOT_A_VOCABULARY,
     'project.tagset': NOT_A_VOCABULARY,
     'project.tagsetModeSuggest': NOT_A_VOCABULARY,
     'project.tagsetModeClosed': NOT_A_VOCABULARY,

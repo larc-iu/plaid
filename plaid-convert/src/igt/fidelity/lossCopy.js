@@ -192,6 +192,13 @@ export const FEATURE_COPY = {
       'This format may not keep the tag lists of {n, plural, one {# document metadata field} other {# document metadata fields}} in every case.',
     ),
   },
+  'project.documentMetadataInList': {
+    group: 'fields',
+    unit: 'field',
+    lost: msg(
+      'This format does not record that {n, plural, one {# document metadata field is shown} other {# document metadata fields are shown}} in the document list.',
+    ),
+  },
   'project.tagset': {
     group: 'tagsets',
     unit: 'tagset',

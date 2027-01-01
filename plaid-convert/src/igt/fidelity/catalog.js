@@ -216,6 +216,11 @@ export const FEATURES = [
     detect: (s) => count(igt(s).documentMetadata, (f) => !!f?.tagset),
   },
   {
+    key: 'project.documentMetadataInList',
+    what: 'a document metadata field whose values are a column of the document list',
+    detect: (s) => count(igt(s).documentMetadata, (f) => f?.inList === true),
+  },
+  {
     key: 'project.tagset',
     what: 'a project tagset',
     detect: (s) => tagsets(s).length,

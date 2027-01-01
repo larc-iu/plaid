@@ -92,6 +92,13 @@ export default {
       kind: 'inherent',
       why: 'The ContributionTable holds values only. The import switches fields on without a tagset.',
     },
+    'project.documentMetadataInList': {
+      carried: false,
+      kind: 'ruled',
+      ruling: PARITY_RULING,
+      wart: true,
+      why: 'A CLDF dataset holds data, not how an app lists its documents. The import shows no field in the document list.',
+    },
     'project.tagset': TAGSET,
     'project.tagsetModeSuggest': TAGSET,
     'project.tagsetModeClosed': TAGSET,

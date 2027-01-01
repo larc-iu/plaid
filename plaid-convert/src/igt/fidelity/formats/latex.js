@@ -36,6 +36,7 @@ export default {
       how: 'A switched-on field shows only as the name before its value in the metadata list under the chapter heading, in a document that holds a non-empty value for it.',
     },
     'project.documentMetadataTagset': PROJECT_CONFIG,
+    'project.documentMetadataInList': PROJECT_CONFIG,
     'project.tagset': PROJECT_CONFIG,
     'project.tagsetModeSuggest': PROJECT_CONFIG,
     'project.tagsetModeClosed': PROJECT_CONFIG,
