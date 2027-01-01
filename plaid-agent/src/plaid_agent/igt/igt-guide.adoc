@@ -115,6 +115,10 @@ The recording has a chapter of its own (see <<_media>>), and so does the analysi
 A project's **Documents** tab lists its texts with their word counts, when each was last changed by anyone, and when you last changed it yourself.
 Click a column heading to sort by it, and again to reverse it.
 Sorting by **Your last edit** is the quickest way back to what you were working on.
+After these come the document fields a maintainer has chosen for the list, such as a status or a genre, each in a column of its own (see <<_annotation>>).
+A long value is cut to one line, and the whole of it shows when the pointer rests on it.
+The search box finds a document by its name or by a value in one of those columns.
+The values are filled in on each document's Details tab.
 A document marked **Test** is one the project's trained models are scored on and do not learn from (see <<_test_documents>>).
 
 **New document** offers two ways to start:
@@ -3005,6 +3009,9 @@ With morphemes off, a word whose only morpheme is linked shows that link on the 
 **Tokenize new text**, on by default, splits the text added on the Baseline and Media tabs, and by the assistant, into words.
 
 This section also holds the project's **tagsets** (see <<_tagsets>>) and the **document metadata** fields shown on every document's Details tab.
+The **In document list** checkbox beside a metadata field makes it a column of the project's document list, for every member.
+The columns follow the order of the fields.
+For example, a field named `Status`, held to a closed tagset of `draft`, `checked` and `done`, shows how far along each text is.
 
 **Sentence links** lists the labels a link between two sentences can take (see <<_sentence_links>>), with buttons to add a label, and to rename, move or remove each one.
 Renaming a label changes it on every link that uses it, in one History entry.
