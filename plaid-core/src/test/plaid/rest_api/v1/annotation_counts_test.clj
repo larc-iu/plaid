@@ -146,9 +146,23 @@
                       doc)))]
     (is (= (set (for [d docs] [spl d 1]))
            (set (rows (counts [spl] {:value not-punctuation})))))
+    (testing "a part is ten documents, so another query waits for no more than that"
+      (let [run exec/run-heavy
+            turns (atom 0)
+            cut-off (fn [db f deadline]
+                      (when (> (swap! turns inc) 3)
+                        (throw (ex-info "too long" {:code 422 :error-code exec/timed-out})))
+                      (run db f deadline))
+            ks {:metadata-keys ["other"] :value not-punctuation}]
+        (with-redefs [exec/run-heavy cut-off]
+          (fix/assert-status 422 (counts [spl] ks)))
+        (reset! turns -100)
+        (with-redefs [exec/run-heavy cut-off]
+          (is (= (set (for [d docs] [spl d nil 1])) (set (rows (counts [spl] ks))))))
+        (is (= -98 @turns) "the 30 documents counted before the time limit are kept, and 16 are left")))
     (testing "a failure in a part is the request's own answer"
       (binding [exec/*query-timeout-ms* 0]
-        (let [resp (counts [spl] {:metadata-keys ["other"]})]
+        (let [resp (counts [spl] {:metadata-keys ["another"]})]
           (fix/assert-status 422 resp)
           (is (= "query-timeout" (-> resp :body :code))))))))
 

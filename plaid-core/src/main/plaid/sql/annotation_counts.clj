@@ -24,9 +24,10 @@
   Few tokens fail the regex (punctuation), so the spans are counted in SQL
   whole, and the ones over a token that fails are counted again and taken off.
 
-  A first read of a large project is split by documents into as many parts as
-  the heavy-query queue lets run at once (`plaid.sql.query.exec`), each part
-  waiting for its own turn there."
+  A first read of a large project is split by documents into small parts, each
+  waiting for its own turn in the heavy-query queue (`plaid.sql.query.exec`).
+  The queue is fair, so another person's query waits for one part and not for
+  the whole read."
   (:require [clojure.string :as str]
             [next.jdbc :as jdbc]
             [next.jdbc.result-set :as rs]
@@ -104,34 +105,28 @@
                                   (partition-all 500 (dropped token-layer docs)))))]))))
 
 (def ^:private part-docs
-  "The fewest documents worth a part of their own."
-  20)
+  "How many documents are counted in one turn."
+  10)
 
-(defn- count-missing
-  "`count-docs` of `wanted` for any number of documents, in parts side by side.
-  On a transaction's connection one after the other."
-  [db ks matcher wanted]
-  (let [docs (vec (distinct (mapcat peek wanted)))
-        size (-> (quot (+ (count docs) (dec exec/heavy-query-permits)) exec/heavy-query-permits)
-                 (max part-docs) (min 500))
-        deadline (exec/deadline-from-now)
-        job (fn [part]
-              (let [part (set part)
-                    wanted (for [[layer token-layer docs] wanted
-                                 :let [docs (filterv part docs)]
-                                 :when (seq docs)]
-                             [layer token-layer docs])]
-                (exec/run-heavy db #(count-docs % ks matcher wanted) deadline)))
-        parts (partition-all size docs)
-        found (if (or (instance? java.sql.Connection db) (= 1 (count parts)))
-                (mapv job parts)
-                (let [running (mapv #(future (job %)) parts)]
-                  (try
-                    (mapv deref running)
-                    (catch java.util.concurrent.ExecutionException e
-                      (run! future-cancel running)
-                      (throw (ex-cause e))))))]
-    (reduce (partial merge-with merge) {} found)))
+(defn- in-parts
+  "Runs `(f conn docs)` over `docs` in parts of `part-docs`, each in a turn of
+  its own among the heavy queries, as many side by side as the queue lets run.
+  On a transaction's connection one after the other. The first failure ends
+  it: the parts under way finish, no other starts, and it is thrown."
+  [db f docs]
+  (let [deadline (exec/deadline-from-now)
+        parts (partition-all part-docs docs)
+        todo (atom parts)
+        failure (atom nil)
+        work (fn []
+               (when-let [part (when-not @failure (ffirst (swap-vals! todo rest)))]
+                 (try (exec/run-heavy db #(f % part) deadline)
+                      (catch Throwable t (compare-and-set! failure nil t)))
+                 (recur)))]
+    (if (or (instance? java.sql.Connection db) (= 1 (count parts)))
+      (work)
+      (run! deref (mapv (fn [_] (future (work))) (range (min exec/heavy-query-permits (count parts))))))
+    (some-> @failure throw)))
 
 (defn counts
   "For each span layer of `layer-ids` the user can read, each document's count
@@ -170,32 +165,37 @@
                                               (marks (count ps)) ")")]
                                         ps)))))
         k (fn [layer doc] [layer doc ks (:key matcher)])
-        kept (into {}
-                   (for [[layer project] layers]
-                     [layer (if cached?
-                              (into {}
-                                    (keep (fn [[doc sig]]
-                                            (let [[had n] (.get cache (k layer doc))]
-                                              (when (= had sig) [doc n]))))
-                                    (sigs project))
-                              {})]))
-        missing (into {} (for [[layer project] layers
-                               :let [docs (vec (remove (kept layer) (keys (sigs project))))]
-                               :when (seq docs)]
-                           [layer docs]))
-        fresh (if (seq missing)
-                (count-missing db ks matcher
-                               (for [[layer _ token-layer] layers
-                                     :let [docs (missing layer)]
-                                     :when docs]
-                                 [layer token-layer docs]))
-                {})]
-    (when cached?
-      (when (> (.size cache) cache-cap) (.clear cache))
-      (doseq [[layer project] layers
-              doc (missing layer)]
-        (.put cache (k layer doc) [(get-in sigs [project doc]) (get-in fresh [layer doc] {})])))
+        found (atom {}) ; [layer doc] -> {[value-json ..] n}
+        ;; The documents of `docs` still to count, `[[layer token-layer docs]]`.
+        ;; What the cache holds of the others is found.
+        missing (fn [docs]
+                  (vec (for [[layer project token-layer] layers
+                             :let [docs (filterv (fn [doc]
+                                                   (when-let [sig (get-in sigs [project doc])]
+                                                     (let [[had n] (when cached? (.get cache (k layer doc)))]
+                                                       (if (= had sig)
+                                                         (do (swap! found assoc [layer doc] n) false)
+                                                         true))))
+                                                 docs)]
+                             :when (seq docs)]
+                         [layer token-layer docs])))
+        project-of (into {} (map (juxt first second)) layers)
+        ;; Asked again at each part's turn: another read may have counted it
+        ;; during the wait. A part is kept as soon as it is counted, so a read
+        ;; past its time limit leaves less for the next one.
+        count-part (fn [conn docs]
+                     (let [wanted (missing docs)
+                           fresh (count-docs conn ks matcher wanted)]
+                       (doseq [[layer _ docs] wanted
+                               doc docs
+                               :let [n (get-in fresh [layer doc] {})]]
+                         (swap! found assoc [layer doc] n)
+                         (when cached?
+                           (.put cache (k layer doc) [(get-in sigs [(project-of layer) doc]) n])))))]
+    (when (and cached? (> (.size cache) cache-cap)) (.clear cache))
+    (when-let [docs (seq (into (sorted-set) (mapcat peek) (missing (mapcat keys (vals sigs)))))]
+      (in-parts db count-part docs))
     (vec (for [[layer project] layers
                doc (keys (sigs project))
-               [vs n] (or (get-in kept [layer doc]) (get-in fresh [layer doc]))]
+               [vs n] (get @found [layer doc])]
            (-> [layer doc] (into (map #(some-> % psc/read-metadata-value)) vs) (conj n))))))
