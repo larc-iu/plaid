@@ -27,7 +27,7 @@ export const wordSplit = {
   _splitRowCells({ split: { forms, joiner } }) {
     const chain = html`<span class="igt-vocab-pop__form" dir="auto">${forms.join(joiner)}</span>`;
     return html`<span class="igt-vocab-pop__main"
-      >${tlit({ split: chain }, (m) => t('Split: {split}', m))}</span
+      ><span>${tlit({ split: chain }, (m) => t('Split: {split}', m))}</span></span
     >`;
   },
 
