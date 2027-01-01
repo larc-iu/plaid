@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { applyMetadataOps } from '@larc-iu/plaid-client';
 import { buildFlextextDocument } from '../../export/flextext.js';
 import { FLEXTEXT_OPTIONS } from '../../export/testFixtures.js';
-import { extractAnalysis } from '../analysisMemory.js';
+import { analysisSignature, extractAnalysis } from '../analysisMemory.js';
 import { buildRawDoc, makeIgtDoc, resetIds } from '../test-helpers.js';
 
 const ITEMS = [
@@ -192,4 +192,26 @@ it('a copied analysis writes no enclitic after a slot it links to a proclitic', 
     expect(pieces(doc, 1)[1].metadata, copy).toEqual(PLAIN);
     expect(goBy(doc, 1), copy).toEqual(['proclitic', null]);
   }
+});
+
+it('a word linked while its "=" enclitic was stored counts as the same analysis as one linked since', async () => {
+  const doc = open();
+  for (const w of [0, 1]) {
+    await split(doc, ['ruk', 'freg'], w);
+    await doc.linkVocab(pieces(doc, w)[0].id, 'i-ruk');
+  }
+  // As an import leaves it: the pieces typed by the "=" alone, then linked.
+  const freg = pieces(doc)[1].id;
+  doc._applyRawPatch((next, info) => {
+    info.morphemeTokenLayer.tokens.find((m) => m.id === freg).metadata = ENCLITIC;
+  });
+  expect(goBy(doc)).toEqual(['proclitic', 'enclitic']);
+  const [before, since] = [0, 1].map((w) => extractAnalysis(doc.sentences[0].tokens[w]));
+  expect(analysisSignature(before)).toBe(analysisSignature(since));
+  expect(before.morphemes[1]).toMatchObject({ morphType: null, goesBy: null });
+  // One a person chose is their own, and another analysis.
+  await doc.setMorphemeType(freg, 'stem');
+  await doc.setMorphemeType(freg, 'enclitic');
+  const chosen = extractAnalysis(doc.sentences[0].tokens[0]);
+  expect(analysisSignature(chosen)).not.toBe(analysisSignature(since));
 });

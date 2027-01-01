@@ -25,7 +25,12 @@
 import { cpLength, provState, PROV, PROV_STATES } from '@larc-iu/plaid-client';
 import { isTokenIgnored } from './igtConfig.js';
 import { pickMajority } from './precedent.js';
-import { equalsRecords, EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY } from './mutations/equalsRule.js';
+import {
+  encliticAfter,
+  equalsRecords,
+  EQUALS_BEFORE_KEY,
+  EQUALS_TYPE_KEY,
+} from './mutations/equalsRule.js';
 import { entryMorphTypesOf, itemsById } from './vocabLookup.js';
 import { morphemeMorphType } from '@ui/domain/morphemes.js';
 import { PIECE_GAPS_KEY, pieceGapsOf } from '@ui/domain/pieces.js';
@@ -36,6 +41,24 @@ import { morphFormOf } from '../../../plaid-convert/src/igt/domain/morphForm.js'
 const recordsOf = (metadata) => {
   const r = equalsRecords(metadata);
   return Object.keys(r).length ? r : undefined;
+};
+
+// The morphemes read without the enclitic type a "=" gave them: each right after
+// one linked to a proclitic entry (encliticAfter). A link made in the app
+// takes that type off, and an import leaves it, so without this the two would
+// count as two analyses and tie. A linked morpheme that stores a type goes by
+// its own, its entry having none (R2).
+const freedMorphemes = (ms) => {
+  const pieces = ms.map((m) => ({
+    metadata: m.metadata,
+    entryType: m.vocabItem && m.metadata?.morphType == null ? m.morphType : null,
+  }));
+  return new Set(
+    pieces.flatMap((p, k) => {
+      const j = p.entryType === 'proclitic' ? encliticAfter(pieces, k) : -1;
+      return j < 0 ? [] : [ms[j]];
+    }),
+  );
 };
 
 export const ANALYSIS_COPY_SOURCE = 'rule:analysis-precedent';
@@ -126,7 +149,9 @@ export function extractAnalysis(token, { machine = false } = {}) {
     votes.push(provState(span.metadata));
   }
 
+  const freed = freedMorphemes(ms);
   const morphemes = ms.map((m) => {
+    const metadata = freed.has(m) ? { ...m.metadata, morphType: null } : m.metadata;
     const entry = {
       // A word's only morpheme with its form emptied stands for the word, as
       // isUnanalyzedWord reads it: a copy never blanks a form.
@@ -134,12 +159,12 @@ export function extractAnalysis(token, { machine = false } = {}) {
       // The type the morpheme holds of its own, which a copy writes and the
       // signature hashes, and the one it goes by (derive's, its entry's
       // else its own), which the cards and the tagset check read.
-      morphType: m.metadata?.morphType ?? null,
-      goesBy: m.morphType,
+      morphType: metadata?.morphType ?? null,
+      goesBy: freed.has(m) ? null : m.morphType,
       // The "=" rule's records (R47): a copy carries them with the type, so
       // it changes under a later split as its source does. Absent when there
       // are none.
-      equals: recordsOf(m.metadata),
+      equals: recordsOf(metadata),
       // The gap list of a morpheme in several pieces, which its form is
       // nothing without. Absent for one in one piece.
       gaps: pieceGapsOf(m.metadata) ?? undefined,
