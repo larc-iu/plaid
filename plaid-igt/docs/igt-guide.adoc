@@ -699,6 +699,7 @@ Typing `=` in a morpheme form splits it and types the clitic by its place in the
 |===
 
 A type chosen by hand, given by an import, or carried by a linked entry is never changed this way.
+Linking a morpheme to a proclitic entry clears the enclitic type a typed `=` gave the morpheme right after it.
 
 The **Type** list in a morpheme's link popover sets the type, and **—** clears it.
 On an unlinked morpheme it sets the morpheme's own type.
