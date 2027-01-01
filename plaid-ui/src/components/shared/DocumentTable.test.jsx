@@ -476,6 +476,21 @@ describe('DocumentTable', () => {
       await unmount();
     });
 
+    it('keeps the room of the numbers while they load, so nothing moves when they arrive', async () => {
+      let answer;
+      const progress = progressOf({});
+      progress.read.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+      const { container, step, unmount } = await mount({ progress });
+      const cell = () => container.querySelector('tbody tr td:nth-child(5) a');
+      expect(cell().querySelector('[data-loading]')).toBeTruthy();
+      expect(cell().className).toContain('min-w-[calc(15ch+2rem)]');
+      const before = cell().className;
+      await step(() => answer({ d1: [counts(11412, 12530)] }));
+      expect(cell().textContent).toBe('11,412 / 12,530');
+      expect(cell().className).toBe(before);
+      await unmount();
+    });
+
     it('warns and shows dashes when the read fails, the list kept', async () => {
       const { container, unmount } = await mount({ progress: progressOf(new Error('nope')) });
       expect(toast.warning).toHaveBeenCalledWith('Columns unavailable', {

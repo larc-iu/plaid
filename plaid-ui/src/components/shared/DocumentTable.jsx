@@ -370,7 +370,9 @@ export const DocumentTable = ({
         const counts = progressValues?.[d.id]?.[i];
         return linked(
           d,
-          'block whitespace-nowrap px-4 py-3 text-right tabular-nums text-muted-foreground',
+          // As wide as "12,345 / 12,345" from the start, so that the columns
+          // stay put when the numbers arrive.
+          'block min-w-[calc(15ch+2rem)] whitespace-nowrap px-4 py-3 text-right tabular-nums text-muted-foreground',
           progressLoading ? (
             <PendingCell />
           ) : counts?.total > 0 ? (
