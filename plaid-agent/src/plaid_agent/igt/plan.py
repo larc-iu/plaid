@@ -37,7 +37,7 @@ wire's key recasing):
                    existing: [{id, span_ids: [..]}], morphemes: [{form, morph_type, fields: [{layer_id, value}]}]}
   set_orthography {word_id, key, value}
   respell         {text_id, begin, end, value}
-  link            {token_id, item_id|null, new_entry_key|null, existing_link_id|null, entry_form, untype?, untype_record?, entry_typed?}   (untype: the link takes off the type the morpheme stores, R2, tools.link_untypes, untype_record: and the "=" rule's record, entry_typed: of a link to a planned morpheme)
+  link            {token_id, item_id|null, new_entry_key|null, existing_link_id|null, entry_form, untype?, untype_record?, untype_after?, entry_typed?, proclitic?}   (untype: the link takes off the type the morpheme stores, R2, tools.link_untypes, untype_record: and the "=" rule's record, untype_after: the morpheme after it that only "=" made an enclitic, whose type a link to a proclitic entry takes off, tools.enclitic_right_after, entry_typed and proclitic: of a link to a planned morpheme)
                   or, for a morpheme of an analysis a set_analysis in the same plan writes, token_id null and
                   {analysis_word_id, morpheme_index (from 1), morpheme_form, reuses_morpheme_id|null}: written
                   when the plan is applied, once that analysis has minted its morphemes (see `planned_morpheme`).
@@ -135,7 +135,7 @@ from plaid_client import PlaidAPIError, metadata_ops
 from plaid_client.provenance import (FORM_PROBS_KEY, is_machine, project_role, retyped_segment_stamps,
                                      same_stored_value, surviving_provenance)
 from plaid_client.workflows.igt.derive import persons_form
-from plaid_client.workflows.igt.interlinear import EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY
+from plaid_client.workflows.igt.interlinear import EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY, enclitic_after
 from plaid_client.workflows.igt.pieces import PIECE_GAPS_KEY
 
 from plaid_client.service import requester_message
@@ -275,6 +275,12 @@ class Context:
         # By id, (the type is the one the "=" rule gave, the rule's record
         # is written).
         self.analysis_typed: Dict[str, tuple] = {}
+        # Of each morpheme of the plan's analyses, the one after it that only
+        # "=" made an enclitic (`enclitic_after`).
+        self.analysis_enclitic: Dict[str, str] = {}
+        # Morphemes the plan rewrites in an analysis or types itself, whose
+        # type a link to the proclitic before them leaves.
+        self.types_named: set = set()
         self.text_edits: List[Dict[str, Any]] = []
         # The values planned on words of a retyped sentence, by its id
         # (`retyped`), written in the follow-up of its text edit.
@@ -489,6 +495,10 @@ def _apply_set_analysis(ctx: Context, op) -> int:
                 b.add(lambda batch, i=made, fv=fv: batch.spans.create(
                     fv['layer_id'], [i], fv['value'], ctx.stamp(), id=b.new_id()))
     ctx.chains[op['word_id']] = slots
+    for k, slot in enumerate(slots):
+        j = enclitic_after(morphemes, k)
+        if j >= 0:
+            ctx.analysis_enclitic[slot] = slots[j]
     return 1
 
 
@@ -545,6 +555,9 @@ def _link_planned_morpheme(ctx: Context, op) -> None:
     typed = ctx.analysis_typed.get(slots[k - 1])
     if typed is not None and (op.get('entry_typed') or not typed[0]):
         _untype(ctx, [(slots[k - 1], typed[1])])
+    after = ctx.analysis_enclitic.get(slots[k - 1]) if op.get('proclitic') else None
+    if after:
+        _untype(ctx, [(after, True)])
 
 
 def _apply_link(ctx: Context, op) -> int:
@@ -565,7 +578,11 @@ def _apply_link(ctx: Context, op) -> int:
     # editor's _planLinkMany makes it.
     token = _token(ctx, op, op['token_id'])
     ctx.valued.add(written_before_merge(op))
-    return _link(ctx, op, [token], untype=[(token, bool(op.get('untype_record')))] if op.get('untype') else [])
+    untype = [(token, bool(op.get('untype_record')))] if op.get('untype') else []
+    after = op.get('untype_after')
+    if after and after not in ctx.dead_tokens and after not in ctx.types_named:
+        untype.append((after, True))
+    return _link(ctx, op, [token], untype=untype)
 
 
 def _note_typed(ctx: Context, morpheme_id: str, m: Dict[str, Any]) -> None:
@@ -2372,9 +2389,9 @@ def _execute(client, ops, *, label, project, counts, notes, stamps: Stamps, trac
         # an unlink of that link is written (R1-6).
         ctx.dead_tokens = ok.removed_tokens(KIND, ops, only_certain=True) - {
             t for op in ops if KIND[op['kind']].extra.get('merge') for t in op.get('other_ids') or []}
-        ctx.typed_later = analysed_morphemes(ops) | {
-            op.get('token_id') if op['kind'] == 'link' else op.get('morpheme_id')
-            for op in ops if op['kind'] in ('link', 'set_morph_type')} - {None}
+        ctx.types_named = analysed_morphemes(ops) | {
+            op.get('morpheme_id') for op in ops if op['kind'] == 'set_morph_type'} - {None}
+        ctx.typed_later = ctx.types_named | {op.get('token_id') for op in ops if op['kind'] == 'link'} - {None}
 
         for op in ops:
             spec = KIND[op['kind']]

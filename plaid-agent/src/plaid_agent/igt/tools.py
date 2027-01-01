@@ -18,7 +18,7 @@ from plaid_client.workflows.igt.config import orthography_key
 from plaid_client.workflows.igt.glossing import is_zero_morph
 from plaid_client.workflows.igt.ignored import is_ignorable_char
 from plaid_client.workflows.igt.derive import persons_form
-from plaid_client.workflows.igt.interlinear import EQUALS_TYPE_KEY, choose_type, clitic_types
+from plaid_client.workflows.igt.interlinear import EQUALS_TYPE_KEY, choose_type, clitic_types, enclitic_after
 from plaid_client.workflows.igt.pieces import gaps_of_display, join_typed_pieces, layout_pieces, pieces_of_form, separators_in
 
 from ..core import history, keep, opkind
@@ -1253,7 +1253,8 @@ def t_link_entry(ws: Workspace, document: str, refs, entry_form: Optional[str] =
         # a link deleted again (VERIFY-LAST-1).
         raise ToolError(f'{qv(shown)} is deleted in this plan, so nothing can be linked to it. Link another '
                         'entry, or take the delete out of the plan first.', kind='conflict')
-    entry_typed = _entry_goes_by(ws, kind, target) is not None
+    entry_type = _entry_goes_by(ws, kind, target)
+    entry_typed = entry_type is not None
     staged: List[Dict[str, Any]] = []
     inside: List[str] = []
     # Links back to the entry a thing is already linked to: whatever the plan
@@ -1271,7 +1272,8 @@ def t_link_entry(ws: Workspace, document: str, refs, entry_form: Optional[str] =
     for ref in _refs(refs):
         place = _planned_place(ws, doc, ref)
         if place is not None:
-            op = {**_planned_link_op(ws, doc, ref, place, kind, target, form, shown), 'entry_typed': entry_typed}
+            op = {**_planned_link_op(ws, doc, ref, place, kind, target, form, shown), 'entry_typed': entry_typed,
+                  **({'proclitic': True} if entry_type == 'proclitic' else {})}
             if op.get('existing_link_id') and kind == 'existing' and place.kept.link.item_id == target['id']:
                 back.append((ref, ws.op_target(op)))
             else:
@@ -1302,6 +1304,9 @@ def t_link_entry(ws: Workspace, document: str, refs, entry_form: Optional[str] =
         if isinstance(holder, Morpheme) and link_untypes(holder, entry_typed):
             untype = {'untype': True, **({'untype_record': True}
                                          if (holder.metadata or {}).get(EQUALS_TYPE_KEY) is not None else {})}
+        if isinstance(holder, Morpheme) and entry_type == 'proclitic':
+            after = enclitic_right_after(doc, holder)
+            untype.update({'untype_after': after.id} if after is not None else {})
         staged.append({'kind': 'link', 'token_id': holder.id, **untype,
                        'item_id': target['id'] if kind == 'existing' else None, **_borrowed_lexicon(ws, kind, target),
                        'new_entry_key': target if kind == 'new' else None,
@@ -1452,6 +1457,20 @@ def link_untypes(m: Morpheme, entry_typed: bool) -> bool:
     if m.morph_type is None:
         return False
     return entry_typed or (m.metadata or {}).get(EQUALS_TYPE_KEY) != m.morph_type
+
+
+def enclitic_right_after(doc: IgtDoc, m: Morpheme) -> Optional[Morpheme]:
+    """The morpheme right after ``m`` that only the typed "=" made an
+    enclitic, whose type a link of ``m`` to a proclitic entry takes off, as
+    the app's links do (plaid-igt's encliticAfter), or None."""
+    word = next((w for s in doc.sentences for w in s.words if any(x.id == m.id for x in w.morphemes)), None)
+    if word is None:
+        return None
+    k = next(i for i, x in enumerate(word.morphemes) if x.id == m.id)
+    j = enclitic_after([{'form': x.form, 'gaps': x.gaps, 'morph_type': x.morph_type, 'entry_type': x.entry_type,
+                         'type_from_equals': (x.metadata or {}).get(EQUALS_TYPE_KEY),
+                         'equals_before': x.equals_before} for x in word.morphemes], k)
+    return word.morphemes[j] if j >= 0 else None
 
 
 def _planned_link_op(ws: Workspace, doc: IgtDoc, ref: str, place: _Place, kind: str, target, form: str,

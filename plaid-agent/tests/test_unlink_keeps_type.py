@@ -160,6 +160,57 @@ def test_a_link_to_a_planned_morpheme_keeps_the_equals_rules_type_under_an_untyp
                                                  if untyped else []), (entry, patches)
 
 
+# Luke 2027-01-01: a link to a proclitic entry takes the enclitic type off the
+# morpheme right after the linked one, where only the typed "=" put it there,
+# as the app's links do (plaid-igt procliticLink.test.js).
+
+FREED = UNTYPE + [{'op': 'delete', 'path': ['morphTypeFromEquals']}]
+
+
+def _proclitic_ws(raw=None):
+    """The fixture with its entry Ali a proclitic."""
+    from fixtures import FakeClient, fake_ws, lexicon_raw
+    lexicon = lexicon_raw()
+    next(i for i in lexicon['items'] if i['id'] == 'vi-ali')['metadata']['morphType'] = 'proclitic'
+    return fake_ws(FakeClient(lexicon=lexicon, documents={'d1': raw} if raw else None))
+
+
+def _apply(w):
+    from plaid_agent.igt.plan import execute_plan
+    w.client.calls.clear()
+    execute_plan(w.client, w.plan_payload()['ops'], source='s', label='l', project=w.project)
+    return w.client.patches('tokens')
+
+
+def _linked_first(raw, *calls):
+    w = _proclitic_ws(raw)
+    for name, args in (*calls, ('link_entry', {'refs': ['s2.w1.m1'], 'entry_id': 'vi-ali'})):
+        out = call_tool(w, name, {'document': 'd1', **args})
+        assert 'Planned' in out, out
+    return _apply(w)
+
+
+def test_a_link_to_a_proclitic_entry_clears_the_enclitic_the_equals_rule_gave():
+    from fixtures import document_raw
+    assert _linked_first(_equals_typed_doc()) == [('m-4b', FREED)]
+    # The fixture's own enclitic has no record: a person chose it.
+    assert _linked_first(document_raw()) == []
+
+
+def test_a_type_the_plan_names_on_the_morpheme_after_a_proclitic_stays():
+    patches = _linked_first(_equals_typed_doc(), ('set_morpheme', {'ref': 's2.w1.m2', 'type': 'suffix'}))
+    assert not any(ops == FREED for _id, ops in patches), patches
+
+
+def test_a_planned_morpheme_after_a_linked_proclitic_is_no_enclitic():
+    for stated in (False, True):
+        w = _proclitic_ws()
+        call_tool(w, 'set_analysis', {'document': 'd1', 'ref': 's1.w3', 'morphemes': [
+            {'form': 'aku'}, {'form': 'na', 'equals': True, **({'type': 'enclitic'} if stated else {})}]})
+        call_tool(w, 'link_entry', {'document': 'd1', 'refs': ['s1.w3.m1'], 'entry_id': 'vi-ali'})
+        assert [ops for _id, ops in _apply(w)] == ([] if stated else [FREED])
+
+
 # REV-FX-AGENT-IGT-1: the kept types of a delete were one write per morpheme,
 # and the batcher cut a change past 1,000 writes, so a delete core refused
 # (an entry linked in a project the assistant cannot open) left the first
