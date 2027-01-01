@@ -3,6 +3,7 @@ from a job's page is given the job's short summary, read from core as the turn
 starts, and ``read_job`` reads the project's jobs and a section of a job's
 report by page, through the user's own access."""
 
+import re
 import pytest
 from fixtures import FakeClient, fake_ws
 from plaid_client import PlaidAPIError
@@ -72,7 +73,7 @@ def test_a_turn_from_a_job_page_is_given_its_summary():
     assert f'"Job of 13 Nov" (job {job})' in note
     assert 'Call it "Job of 13 Nov" to the user: its id is for read_job only.' in note
     assert 'State: done.' in note
-    assert 'Started by user, 2026-' in note and 'Ended 2026-' in note
+    assert re.search(r'Started by user, \d{4}-', note) and re.search(r'Ended \d{4}-', note)
     assert 'Documents: 1.' in note and 'Tasks' not in note
     assert 'Instructions as sent: "Gloss ka as "go"."' in note
     assert 'Totals: documents done 1, sentences 4, words 9, links 7, entries 1, skipped too long 1.' in note
@@ -174,7 +175,8 @@ def test_with_no_job_it_lists_the_project_s_jobs():
     first = _ended(ws.client)
     out = call_tool(ws, 'read_job', {})
     assert out.startswith('Jobs of this project, newest first: 1 to 1 of 1.')
-    assert f'{first} | done | "Gloss ka as "go"." | started by user, 2026-' in out and '| 1 document' in out
+    assert re.search(re.escape(f'{first} | done | "Gloss ka as "go"." | started by user, ') + r'\d{4}-', out)
+    assert '| 1 document' in out
     assert ws.reads[-1] == {'n': 1, 'unit': 'row', 'of': 1}
 
 
