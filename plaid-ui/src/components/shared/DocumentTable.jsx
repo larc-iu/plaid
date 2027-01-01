@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { DataTable } from './data-table';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../ui/tooltip';
+import { cn } from '../../lib/utils.js';
 import { formatNumber } from '../../lib/formatNumber.js';
 import { timeAgo, fullTimestamp } from '../../lib/formatTime.js';
 import { notifyWarning } from '../../lib/notify.js';
@@ -250,8 +251,15 @@ export const DocumentTable = ({
                 only past a capped width: break-word leaves a table cell's
                 min-content at the whole word, and the cap bounds it, so one
                 long unbroken name cannot force the column wider (H16-2,
-                REV-HFT-8). */}
-            <div className="max-w-[min(32rem,60vw)] break-words font-text font-medium">
+                REV-HFT-8). Beside the app's columns it also has a least
+                width: they do not wrap, so they would squeeze the name to a
+                word a line before the table scrolled. */}
+            <div
+              className={cn(
+                'max-w-[min(32rem,60vw)] break-words font-text font-medium',
+                fieldNames.length > 0 && 'min-w-[min(16rem,50vw)]',
+              )}
+            >
               {d.name}
               {nameMark?.(d)}
             </div>
