@@ -198,13 +198,26 @@ export const vocabPopover = {
     return inlineNames.length ? vals.join(' · ') : (vals[0] ?? '');
   },
 
+  // What a row deletes, on a line over it.
+  _rowNote(row) {
+    return row.note
+      ? html`<div
+          class="igt-vocab-pop__pieces igt-vocab-pop__pieces--asked igt-vocab-pop__row-note"
+          role="alert"
+          dir="auto"
+        >
+          ${row.note}
+        </div>`
+      : nothing;
+  },
+
   // The popover a project with no lexicon gets: one row, the word's analysis
   // onto the words nobody has analyzed, and the morph type when it is opened
   // from a morpheme.
   _spreadPopover(tokenId, formText, kind) {
     const like = kind === 'mwe' ? null : this._sameFormUnanalyzed(tokenId);
     const wordRows = (
-      kind === 'word' ? [this._joinRow(tokenId), this._oneMorphemeRow(tokenId)] : []
+      kind === 'word' ? [this._joinRow(tokenId), ...this._oneMorphemeRows(tokenId)] : []
     ).filter(Boolean);
     const pos = this._popoverPos;
     const posStyle = pos
@@ -269,17 +282,17 @@ export const vocabPopover = {
         : nothing}
       ${wordRows.map(
         (r) =>
-          html`<button
-            type="button"
-            class="igt-vocab-pop__all"
-            title=${r.title}
-            @click=${(e) => {
-              e.stopPropagation();
-              r.onSelect();
-            }}
-          >
-            ${r.label}
-          </button>`,
+          html`${this._rowNote(r)}<button
+              type="button"
+              class="igt-vocab-pop__all"
+              title=${r.title}
+              @click=${(e) => {
+                e.stopPropagation();
+                r.onSelect();
+              }}
+            >
+              ${r.label}
+            </button>`,
       )}
       ${kind === 'morpheme'
         ? html`${this._piecesRow(tokenId)}${this._morphTypeRow(tokenId, null)}`
@@ -428,8 +441,7 @@ export const vocabPopover = {
     }
     const join = kind === 'word' ? this._joinRow(tokenId) : null;
     if (join) extraRows.push(join);
-    const one = kind === 'word' ? this._oneMorphemeRow(tokenId) : null;
-    if (one) extraRows.push(one);
+    if (kind === 'word') extraRows.push(...this._oneMorphemeRows(tokenId));
     // Rows the keyboard can land on: every item, the create row, the extras.
     const total = limited.length + (canCreate ? 1 : 0) + extraRows.length;
     // The row the render picked, told apart from one the user moved to, so a
@@ -819,34 +831,34 @@ export const vocabPopover = {
             : nothing}
         ${extraRows.map((r, j) => {
           const idx = limited.length + (canCreate ? 1 : 0) + j;
-          return html`<button
-            type="button"
-            class="igt-vocab-pop__mwe ${idx === activeIdx ? 'is-active' : ''}"
-            title=${r.title}
-            @mousemove=${(e) => {
-              if (!this._pointerMoved(e)) return;
-              if (this._popoverActiveIndex !== idx) {
-                this._popoverActiveIndex = idx;
-                this._renderPopover();
-              }
-            }}
-            @click=${(e) => {
-              e.stopPropagation();
-              r.onSelect();
-            }}
-          >
-            ${['respell', 'join', 'one'].includes(r.kind)
-              ? nothing
-              : html`<svg viewBox="0 0 16 12" aria-hidden="true">
-                  <path d="M1.5 3v6h13V3" stroke-width="1.2" stroke-linecap="round"></path>
-                </svg>`}
-            ${r.kind === 'in'
-              ? html`<span class="igt-vocab-pop__mwe-in">${t('In:')}</span> ${r.label}${numHtml(
-                    r.sub,
-                    'igt-vocab-pop',
-                  )}`
-              : r.label}
-          </button>`;
+          return html`${this._rowNote(r)}<button
+              type="button"
+              class="igt-vocab-pop__mwe ${idx === activeIdx ? 'is-active' : ''}"
+              title=${r.title}
+              @mousemove=${(e) => {
+                if (!this._pointerMoved(e)) return;
+                if (this._popoverActiveIndex !== idx) {
+                  this._popoverActiveIndex = idx;
+                  this._renderPopover();
+                }
+              }}
+              @click=${(e) => {
+                e.stopPropagation();
+                r.onSelect();
+              }}
+            >
+              ${['respell', 'join', 'one'].includes(r.kind)
+                ? nothing
+                : html`<svg viewBox="0 0 16 12" aria-hidden="true">
+                    <path d="M1.5 3v6h13V3" stroke-width="1.2" stroke-linecap="round"></path>
+                  </svg>`}
+              ${r.kind === 'in'
+                ? html`<span class="igt-vocab-pop__mwe-in">${t('In:')}</span> ${r.label}${numHtml(
+                      r.sub,
+                      'igt-vocab-pop',
+                    )}`
+                : r.label}
+            </button>`;
         })}
         ${(() => {
           // Offered once the token is linked and there is anything to link.

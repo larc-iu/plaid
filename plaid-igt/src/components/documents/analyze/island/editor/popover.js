@@ -72,6 +72,8 @@ export const popover = {
     // The morpheme "Continues at" is about to join, while the popover says
     // what that deletes (vocabPopover.js _piecesRow).
     this._popoverJoin = null;
+    // "Make one morpheme" was pressed and says what it deletes (wordSplit.js).
+    this._popoverOneAsked = false;
     clearTimeout(this._createClickTimer);
     this._createClickTimer = null;
     this._popoverReturnId = null;

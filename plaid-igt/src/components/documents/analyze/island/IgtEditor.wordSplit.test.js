@@ -210,12 +210,73 @@ describe('the split into two entries', () => {
 
 describe('Make one morpheme', () => {
   const LABEL = 'Make one morpheme';
+  const button = (text) =>
+    [...(pop()?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim() === text);
+  const question = () => pop()?.querySelector('[role="alert"]')?.textContent.trim() ?? null;
+  // Pressed, and the question answered: a person glossed the second `a`.
+  const make = () => {
+    click(row(LABEL));
+    click(button('Make one'));
+  };
+
+  it('asks first where a person glossed or linked a morpheme, and names what goes', async () => {
+    const { doc, client } = mount();
+    await open('w-2');
+    expect(question()).toBeNull();
+    client.calls.length = 0;
+    click(row(LABEL));
+    expect(question()).toBe('Making one morpheme deletes the link to “a”, Gloss “3”, Gloss “x”.');
+    expect(client.calls).toEqual([]);
+    expect(word(doc, 1).morphemes).toHaveLength(2);
+    // Closed unanswered, it asks anew.
+    key('Escape');
+    await open('w-2');
+    expect(question()).toBeNull();
+    make();
+    expect(cells('w-2')).toEqual(['aa']);
+  });
+
+  it('asks from the keyboard: Enter twice on the row deletes nothing', async () => {
+    mount();
+    await open('w-2');
+    for (let i = 0; i < 20; i++) key('ArrowDown');
+    expect(row(LABEL).className).toContain('is-active');
+    key('Enter');
+    key('Enter');
+    expect(question()).toContain('Making one morpheme deletes');
+    expect(row(LABEL).className).toContain('is-active');
+    key('ArrowDown');
+    expect(button('Make one').className).toContain('is-active');
+    key('Enter');
+    await settle(8);
+    expect(cells('w-2')).toEqual(['aa']);
+  });
+
+  const MACHINE = { prov: 'inferred', provSource: 'service:x' };
+  it.each([
+    ['a machine’s link and values', MACHINE, MACHINE, false],
+    ['a machine’s value somebody confirmed', { ...MACHINE, provConfirmed: true }, MACHINE, true],
+    ['a contributor’s value', { prov: 'contributed', provSource: 'user:u' }, MACHINE, true],
+    ['a person’s link', MACHINE, {}, true],
+  ])('on %s', async (_, value, link, asks) => {
+    const { doc } = mount();
+    doc._applyRawPatch((next, info, vocabs) => {
+      info.spanLayers.morpheme[0].spans.forEach((s) => (s.metadata = value));
+      vocabs.v1.vocabLinks.forEach((l) => (l.metadata = link));
+    });
+    await settle(4);
+    await open('w-2');
+    click(row(LABEL));
+    await settle(8);
+    expect(question() !== null).toBe(asks);
+    expect(cells('w-2')).toEqual(asks ? ['a', 'a'] : ['aa']);
+  });
 
   it('leaves one morpheme spelled as the word, with no link and no values', async () => {
     const { doc, client } = mount();
     await open('w-2');
     client.calls.length = 0;
-    click(row(LABEL));
+    make();
     // At once, before the server has answered.
     expect(cells('w-2')).toEqual(['aa']);
     await settle(8);
@@ -236,7 +297,7 @@ describe('Make one morpheme', () => {
     await doc.linkVocab('w-2', 'i-aa');
     await settle(4);
     await open('w-2');
-    click(row(LABEL));
+    make();
     await settle(8);
     expect(word(doc, 1).vocabItem.id).toBe('i-aa');
     expect(cells('w-2')).toEqual(['aa']);
@@ -252,19 +313,19 @@ describe('Make one morpheme', () => {
     editor.destroy();
     host.remove();
     mount({ readOnly: true });
-    expect(editor._oneMorphemeRow('w-2')).toBeNull();
+    expect(editor._oneMorphemeRows('w-2')).toEqual([]);
   });
 
   it('is not offered where the morphemes are hidden', () => {
     mount();
     editor._morphemesShown = () => false;
-    expect(editor._oneMorphemeRow('w-2')).toBeNull();
+    expect(editor._oneMorphemeRows('w-2')).toEqual([]);
   });
 
   it('is offered in a project with no lexicon', async () => {
     mount({ vocab: false });
     await open('w-2');
-    click(row(LABEL));
+    make();
     await settle(8);
     expect(cells('w-2')).toEqual(['aa']);
   });

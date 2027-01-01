@@ -1193,6 +1193,11 @@
   border-top: none;
   padding-top: 0;
 }
+.igt-vocab-pop__row-note {
+  padding-top: 5px;
+  padding-bottom: 0;
+  overflow-wrap: anywhere;
+}
 .igt-vocab-pop__piece {
   padding: 1px 6px;
   border: 1px solid var(--igt-gray-300);

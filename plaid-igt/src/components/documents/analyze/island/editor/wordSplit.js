@@ -1,9 +1,30 @@
 import { html } from 'lit-html';
+import { provState, PROV_STATES } from '@larc-iu/plaid-client';
 import { entrySplit } from '@/domain/entrySplit.js';
 import { trimIgnoredEdges } from '@/domain/igtConfig';
 import { notifyWarning } from '@/utils/feedback';
 import { t } from '@ui/lib/i18n.js';
 import { morphFormOf, tlit } from './shared.js';
+
+const named = (span) => (span?.value ?? '') !== '';
+
+// A link or a value of the morpheme that is not an unconfirmed machine's.
+const holdsPersonsWork = (m) =>
+  (!!m.vocabItem && m.vocabItem.prov !== PROV_STATES.MACHINE) ||
+  Object.values(m.annotations || {}).some(
+    (span) => named(span) && provState(span.metadata) !== PROV_STATES.MACHINE,
+  );
+
+// Every link and value of the morphemes, in the order they are read.
+const lostWith = (morphemes) =>
+  morphemes
+    .flatMap((m) => [
+      ...(m.vocabItem ? [t('the link to “{entry}”', { entry: m.vocabItem.form })] : []),
+      ...Object.entries(m.annotations || {})
+        .filter(([, span]) => named(span))
+        .map(([field, { value }]) => t('{field} “{value}”', { field, value })),
+    ])
+    .join(', '); // i18n-ignore: punctuation between whole phrases
 
 // Two rows of the link popover that change a word's morphemes: on the
 // morpheme of an unsplit word, the split into two lexicon entries
@@ -40,22 +61,45 @@ export const wordSplit = {
     );
   },
 
-  // Not offered where the morphemes it deletes are hidden.
-  _oneMorphemeRow(wordId) {
+  // "Make one morpheme" in a split word's popover. Not offered where the
+  // morphemes it deletes are hidden. Where a person made or confirmed a link or
+  // a value of one, it is done on a second press, of the row that comes under a
+  // line saying what goes, as with "Continues at" (vocabPopover.js _piecesRow).
+  _oneMorphemeRows(wordId) {
     const word = this.doc.tokenLookup?.get(wordId);
-    if (this.readOnly || !this._morphemesShown() || !(word?.morphemes?.length > 1)) return null;
-    return {
-      kind: 'one',
-      label: t('Make one morpheme'),
-      title: t('Replace the morphemes of “{form}” with one, without their links and values', {
-        form: word.content,
-      }),
-      onSelect: () => {
-        if (this._stopAtUnsaved(wordId)) return;
-        this._closePopover(true, { only: true });
-        this._runThenFocus({ vocabOpener: wordId }, () => this.doc.makeOneMorpheme(wordId));
-      },
+    if (this.readOnly || !this._morphemesShown() || !(word?.morphemes?.length > 1)) return [];
+    const write = () => {
+      if (this._stopAtUnsaved(wordId)) return;
+      this._closePopover(true, { only: true });
+      this._runThenFocus({ vocabOpener: wordId }, () => this.doc.makeOneMorpheme(wordId));
     };
+    const asks = word.morphemes.some(holdsPersonsWork);
+    const title = t('Replace the morphemes of “{form}” with one, without their links and values', {
+      form: word.content,
+    });
+    const rows = [
+      {
+        kind: 'one',
+        label: t('Make one morpheme'),
+        title,
+        onSelect: () => {
+          if (!asks) return write();
+          if (this._stopAtUnsaved(wordId)) return;
+          this._popoverOneAsked = true;
+          this._renderPopover();
+        },
+      },
+    ];
+    if (asks && this._popoverOneAsked) {
+      rows.push({
+        kind: 'one',
+        label: t('Make one'),
+        title,
+        note: t('Making one morpheme deletes {items}.', { items: lostWith(word.morphemes) }),
+        onSelect: write,
+      });
+    }
+    return rows;
   },
 
   // Text typed in a cell of the word and not stored is not dropped: the cursor
