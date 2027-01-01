@@ -29,6 +29,12 @@
 // stored and does not end the word. A morpheme in several pieces
 // (ui/domain/pieces.js) is never the clitic, whichever of its pieces stands
 // beside the "=".
+//
+// A "=" right after a morpheme linked to a proclitic entry is that
+// proclitic's own, so it makes no enclitic of the piece after it: in ruk=freg
+// with ruk linked to a proclitic, freg has no type. Only a link says so, never
+// a type stored on the morpheme (Luke 2027-01-01). A link made after the "="
+// takes the enclitic type off (encliticAfter, mutations/vocab.js).
 
 // The key on the morpheme after a typed "=", and its reading, are plaid-ui's:
 // every app's joiner reads them (morphemeJoiner). By relative path, so this
@@ -82,10 +88,11 @@ export const equalsBoundaries = (pieces) => {
 };
 
 /**
- * A reader of a word's boundaries: for boundary `b`, `{ k, side }`, the
- * morpheme the rule types and the side of the "=" it is on, or null. The
- * boundary is in front of the first piece of morpheme `b + 1`, after whatever
- * is said before it.
+ * A reader of a word's boundaries: for boundary `b`, `{ k, side, left }`, the
+ * morpheme the rule types, the side of the "=" it is on and the morpheme said
+ * before the "=" (-1 for one in several pieces), or null. The boundary is in
+ * front of the first piece of morpheme `b + 1`, after whatever is said before
+ * it.
  */
 const cliticReader = (pieces) => {
   const said = layoutPieces(
@@ -96,9 +103,15 @@ const cliticReader = (pieces) => {
     const right = said.findIndex((p) => p.morpheme === b + 1);
     const side = cliticSideOfBoundary({ leftIdx: right - 1, count: said.length });
     const clitic = side && said[side === 'left' ? right - 1 : right];
-    return clitic && !several(clitic) ? { k: clitic.morpheme, side } : null;
+    if (!clitic || several(clitic)) return null;
+    const before = said[right - 1];
+    return { k: clitic.morpheme, side, left: several(before) ? -1 : before.morpheme };
   };
 };
+
+/** Is a boundary's "=" the own one of a proclitic entry's morpheme? */
+const ownedByProclitic = (pieces, { side, left }) =>
+  side === 'right' && pieces[left]?.entryType === 'proclitic';
 
 /**
  * What the rule writes on each piece of a chain, from the "=" boundaries its
@@ -112,7 +125,8 @@ export const rereadEquals = (pieces) => {
   const cliticOf = cliticReader(pieces);
   equalsBoundaries(pieces).forEach((b) => {
     const clitic = cliticOf(b);
-    if (clitic) want[clitic.k] = CLITIC_TYPE_BY_SIDE[clitic.side];
+    if (clitic && !ownedByProclitic(pieces, clitic))
+      want[clitic.k] = CLITIC_TYPE_BY_SIDE[clitic.side];
   });
   return pieces.map((p, k) => {
     const change = k === 0 && equalsBefore(p.metadata) ? { [EQUALS_BEFORE_KEY]: null } : {};
@@ -129,6 +143,21 @@ export const rereadEquals = (pieces) => {
     }
     return Object.keys(change).length ? change : null;
   });
+};
+
+/**
+ * The piece a link of piece `k` to a proclitic entry takes the enclitic type
+ * off: the one right after it, where "=" alone made it an enclitic. -1 when
+ * there is none.
+ */
+export const encliticAfter = (pieces, k) => {
+  const cliticOf = cliticReader(pieces);
+  for (const b of equalsBoundaries(pieces)) {
+    const clitic = cliticOf(b);
+    if (clitic?.side === 'right' && clitic.left === k)
+      return typedByEquals(pieces[clitic.k].metadata, pieces[clitic.k].entryType) ? clitic.k : -1;
+  }
+  return -1;
 };
 
 /**

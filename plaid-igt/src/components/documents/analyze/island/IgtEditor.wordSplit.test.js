@@ -156,6 +156,40 @@ describe('the split into two entries', () => {
     expect(gray.map((el) => el.igtSuggest.vocabItemId)).toEqual(['i-ruk']);
   });
 
+  // Luke 2027-01-01: the "=" is the proclitic's, so `freg` is no enclitic.
+  it.each([
+    [
+      'picked in the popover',
+      async (doc) => {
+        await open(word(doc, 0).morphemes[0].id);
+        click(
+          [...pop().querySelectorAll('.igt-vocab-pop__item')].find((b) =>
+            b.textContent.includes('ruk'),
+          ),
+        );
+      },
+    ],
+    [
+      'accepted from the gray suggestion',
+      async () => {
+        host.querySelector('[data-word-col="w-1"] .igt-vocab__hint--guess').focus();
+        key('Enter');
+      },
+    ],
+  ])('a proclitic entry %s takes the enclitic type off the piece after it', async (_, link) => {
+    const { doc } = mount();
+    await open(unsplit(doc));
+    click(row('Split: ruk=freg'));
+    await settle(8);
+    await link(doc);
+    await settle(8);
+    const [ruk, freg] = word(doc, 0).morphemes;
+    expect([ruk.vocabItem?.id, ruk.morphType]).toEqual(['i-ruk', 'proclitic']);
+    expect(freg.metadata).toEqual({ form: 'freg', equalsBefore: true });
+    // The "=" still shows.
+    expect(host.querySelector('[data-word-col="w-1"] .igt-morphemes').textContent).toContain('=');
+  });
+
   it('is reached with the arrows, and Enter still starts on the new entry', async () => {
     const { doc } = mount();
     await open(unsplit(doc));

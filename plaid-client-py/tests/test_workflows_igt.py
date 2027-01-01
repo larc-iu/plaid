@@ -500,6 +500,21 @@ def test_a_clitic_linked_to_an_untyped_entry_keeps_the_type_the_equals_rule_gave
     assert [m.get('morphTypeFromEquals') for m in metas] == [None, 'enclitic']
 
 
+def test_a_link_to_a_proclitic_entry_leaves_the_piece_after_it_no_enclitic():
+    """The app's link rule (plaid-igt vocab.js _typedMorphemes, Luke
+    2027-01-01): in ab=c with ab linked to a proclitic the "=" is ab's."""
+    def metas(entry_types, keep=False, line='A(ab)=C(c)', links=('item-ab', None)):
+        return _linked_clitic_metas(entry_types, keep=keep, analysis={
+            **analysis_for('abc', ParsedWord(line)), 'links': list(links)})
+    for keep in (False, True):
+        got = metas({'item-ab': 'proclitic'}, keep)
+        assert [(m.get('morphType'), m.get('morphTypeFromEquals')) for m in got] == [(None, None)] * 2
+        assert got[1]['equalsBefore'] is True
+    assert metas({'item-ab': 'stem'})[1]['morphType'] == 'enclitic'
+    got = metas({'i': 'proclitic'}, line='A(a)=B(b)=C(c)', links=('i', None, None))
+    assert [m.get('morphType') for m in got] == [None, None, 'enclitic']
+
+
 def test_a_clitic_linked_to_a_typed_entry_stores_no_type():
     """A linked morpheme goes by its entry's type (R2): over a typed entry the
     "=" rule's type and record would be a hidden copy, which the app's link

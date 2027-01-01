@@ -366,6 +366,47 @@ test.describe('the popover rows', () => {
     expect(diag.failures).toEqual([]);
   });
 
+  test('a proclitic accepted before the "=" takes the enclitic type off the next piece', async ({
+    page,
+  }) => {
+    const diag = collectClientErrors(page);
+    await seedAuth(page);
+    await openAnalyzeTab(page, scratch.projectId, scratch.documentId);
+    const col = column(page, 'rukfreg');
+    await col.locator('.igt-morphemes [data-vocab-opener]').click();
+    await page.locator('.igt-vocab-pop__item').click();
+    await expect.poll(() => formsIn(col)).toEqual(['ruk', 'freg']);
+    const typeOfFreg = async () => {
+      await col.locator('.igt-morphemes [data-vocab-opener]').nth(1).click();
+      const shown = await page.locator('.igt-vocab-pop').getByLabel('Morpheme type').inputValue();
+      await page.keyboard.press('Escape');
+      return shown;
+    };
+    expect(await typeOfFreg()).toBe('enclitic');
+    const stored = async () => {
+      const layer = await morphemeLayer();
+      const freg = layer.tokens.find((m) => m.metadata?.form === 'freg');
+      return [(await storedWork())[0], freg?.metadata];
+    };
+    const split = {
+      form: 'freg',
+      equalsBefore: true,
+      morphType: 'enclitic',
+      morphTypeFromEquals: 'enclitic',
+    };
+    await expect.poll(stored).toEqual([[], split]);
+
+    await gray(col).focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(stored).toEqual([['ruk'], { form: 'freg', equalsBefore: true }]);
+    expect(await typeOfFreg()).toBe('');
+
+    // One entry in History, and its Undo brings back both.
+    await undoNewest(page, 'ruk');
+    await expect.poll(stored).toEqual([[], split]);
+    expect(diag.failures).toEqual([]);
+  });
+
   test('"Make one morpheme" puts a split word back together', async ({ page }) => {
     const diag = collectClientErrors(page);
     await seedAuth(page);

@@ -20,7 +20,8 @@ import { notSetUp } from '@ui/domain/setupGuard.js';
 import { t, msg } from '@ui/lib/i18n.js';
 import { writeLabel } from '@ui/domain/writeLabel.js';
 import { entryMorphTypesOf, entryName } from '../vocabLookup.js';
-import { EQUALS_TYPE_KEY } from './equalsRule.js';
+import { EQUALS_TYPE_KEY, encliticAfter } from './equalsRule.js';
+import { sortByPrecedence } from './morphemeRows.js';
 
 // An entry made here stores its form without affix or clitic markers, and
 // markers that name a type set it (entryForm).
@@ -89,7 +90,15 @@ const vocabIndex = (vocabularies) => {
 // Unlink leaves, Q1), or when the stored type is not the "=" rule's (R47). A
 // type the "=" rule gave a morpheme linked to an untyped entry stays, with
 // its record (morphTypeFromEquals), since nothing else would type it.
+//
+// A link to a proclitic entry also takes the enclitic type off the piece right
+// after the one it links, where only the typed "=" put it there: in ruk=freg
+// the "=" is ruk's (Luke 2027-01-01). A type a person chose there has no record
+// and stays. An Unlink gives nothing back.
 const isType = (tok) => typeof tok === 'string' && tok !== '';
+
+// A morpheme can be untyped both by its own link and by the one before it.
+const onePerMorpheme = (untype) => [...new Map(untype.map((u) => [u.id, u])).values()];
 
 // A new entry of `vocab` as History names it, with the number it will have
 // beside the entries spelled like it (entryName).
@@ -101,18 +110,35 @@ const entryTypeOf = (vocab, item) =>
   entryMorphTypesOf(vocab?.items || []).get(item?.id) ?? item?.metadata?.morphType ?? null;
 
 export const vocabMutations = {
-  // The stored morphemes among `tokenIds` whose type a link to an entry
-  // going by `entryType` takes off: `{id, record}`, `record` when the "="
-  // rule's record goes with it.
+  // The stored morphemes whose type a link of `tokenIds` to an entry going by
+  // `entryType` takes off, those among them and the enclitics right after
+  // them: `{id, record}`, `record` when the "=" rule's record goes with it.
   _typedMorphemes(tokenIds, entryType) {
     const want = new Set(tokenIds);
-    return (this.layerInfo.morphemeTokenLayer?.tokens || [])
+    const tokens = this.layerInfo.morphemeTokenLayer?.tokens || [];
+    const own = tokens
       .filter((tok) => {
         const md = tok.metadata || {};
         if (!want.has(tok.id) || md.morphType == null) return false;
         return isType(entryType) || md[EQUALS_TYPE_KEY] !== md.morphType;
       })
       .map((tok) => ({ id: tok.id, record: tok.metadata[EQUALS_TYPE_KEY] != null }));
+    if (entryType !== 'proclitic') return own;
+    const words = new Map(); // a word's extent -> its morphemes
+    for (const tok of tokens) {
+      const at = `${tok.begin}:${tok.end}`;
+      if (!words.has(at)) words.set(at, []);
+      words.get(at).push(tok);
+    }
+    const after = [...words.values()].flatMap((word) => {
+      if (word.length < 2 || !word.some((tok) => want.has(tok.id))) return [];
+      const pieces = sortByPrecedence(word);
+      return pieces.flatMap((tok, k) => {
+        const j = want.has(tok.id) ? encliticAfter(pieces, k) : -1;
+        return j < 0 ? [] : [{ id: pieces[j].id, record: true }];
+      });
+    });
+    return onePerMorpheme([...own, ...after]);
   },
 
   _showUntyped(info, untype) {
@@ -173,7 +199,9 @@ export const vocabMutations = {
       if (!byType.has(type)) byType.set(type, []);
       byType.get(type).push(tokenId);
     }
-    const untype = [...byType].flatMap(([type, ids]) => this._typedMorphemes(ids, type));
+    const untype = onePerMorpheme(
+      [...byType].flatMap(([type, ids]) => this._typedMorphemes(ids, type)),
+    );
     return { links: planned, untype };
   },
 

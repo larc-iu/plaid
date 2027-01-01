@@ -51,20 +51,47 @@ EQUALS_BEFORE_KEY = 'equalsBefore'
 
 def _clitic_reader(pieces):
     """A reader of a word's "=" boundaries (plaid-igt's cliticReader): for the
-    key on morpheme ``j``, ``(k, side)``, the morpheme the rule types and the
-    side of the "=" it is on, or None. Position is where a piece is SAID
+    key on morpheme ``j``, ``(k, side, left)``, the morpheme the rule types,
+    the side of the "=" it is on and the morpheme said before the "=" (-1 for
+    one in several pieces), or None. Position is where a piece is SAID
     (:func:`~.pieces.layout_pieces`): in ge-sag=ni-t, ni is the last morpheme
     stored and does not end the word. A morpheme in several pieces is never
     the clitic."""
     said = layout_pieces(pieces)
     first = {p['morpheme']: at for at, p in enumerate(said) if p['piece'] == 0}
 
+    def several(p):
+        return p['gap_before'] or p['gap_after']
+
     def clitic(j):
         right = first[j]
         side = clitic_side_of_boundary(right - 1, len(said))
         p = said[right - 1 if side == 'left' else right] if side else None
-        return None if p is None or p['gap_before'] or p['gap_after'] else (p['morpheme'], side)
+        if p is None or several(p):
+            return None
+        before = said[right - 1]
+        return p['morpheme'], side, -1 if several(before) else before['morpheme']
     return clitic
+
+
+def _owned_by_proclitic(pieces, typed) -> bool:
+    """Is a boundary's "=" the own one of a proclitic entry's morpheme, which
+    makes no enclitic of the piece after it (plaid-igt's ownedByProclitic)?"""
+    _, side, left = typed
+    return side == 'right' and left >= 0 and pieces[left].get('entry_type') == 'proclitic'
+
+
+def enclitic_after(pieces, k) -> int:
+    """The piece a link of piece ``k`` to a proclitic entry takes the enclitic
+    type off (plaid-igt's encliticAfter): the one right after it, where "="
+    alone made it an enclitic. -1 when there is none. ``pieces`` as for
+    :func:`reread_equals`."""
+    clitic = _clitic_reader(pieces)
+    for j in range(1, len(pieces)):
+        typed = clitic(j) if pieces[j].get('equals_before') else None
+        if typed and typed[1] == 'right' and typed[2] == k:
+            return typed[0] if _typed_by_equals(pieces[typed[0]]) else -1
+    return -1
 
 
 def equals_of_clitic(pieces, k):
@@ -89,6 +116,12 @@ def _type(t):
     return t if isinstance(t, str) and t != '' else None
 
 
+def _typed_by_equals(p) -> bool:
+    """Did "=" set the type piece ``p`` goes by (plaid-igt's typedByEquals)?"""
+    own = _type(p.get('morph_type'))
+    return _type(p.get('entry_type')) is None and own is not None and p.get('type_from_equals') == own
+
+
 def _is_clitic(t):
     return isinstance(t, str) and 'clitic' in t.lower()
 
@@ -101,18 +134,19 @@ def reread_equals(pieces):
     ``form`` and ``gaps`` (:func:`~.pieces.piece_gaps_of`), since the rule
     goes by where each piece is said. Per piece None, or the ``(type, record)`` the rule writes
     (``(None, None)`` takes its own away). A piece that goes by a type the rule
-    did not set, its entry's included, is left alone."""
+    did not set, its entry's included, is left alone. A "=" right after a
+    piece linked to a proclitic entry types nothing after it."""
     n = len(pieces)
     want: List[Optional[str]] = [None] * n
     clitic = _clitic_reader(pieces)
     for j in range(1, n):
         typed = clitic(j) if pieces[j].get('equals_before') else None
-        if typed:
+        if typed and not _owned_by_proclitic(pieces, typed):
             want[typed[0]] = CLITIC_TYPE_BY_SIDE[typed[1]]
     out = []
     for k, p in enumerate(pieces):
         own, entry = _type(p.get('morph_type')), _type(p.get('entry_type'))
-        by_rule = entry is None and own is not None and p.get('type_from_equals') == own
+        by_rule = _typed_by_equals(p)
         free = by_rule or (own is None and entry is None)
         out.append((want[k], want[k]) if free and (own if by_rule else None) != want[k] else None)
     return out

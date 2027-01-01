@@ -75,6 +75,9 @@
     {"about":"a middle piece typed before its closing piece","forms":["k_","a","_t_","a","_b"],"typed":[4],"morphemes":[{"form":"k_t_b","gaps":[1,1],"at":[0,2,4]},{"form":"a","gaps":null,"at":[1]},{"form":"a","gaps":null,"at":[3]}]}
   ],
   "equals": [
+    {"about":"ruk=freg with ruk linked to a proclitic: the \"=\" is ruk's, and freg's enclitic type is taken back","pieces":[{"metadata":{"form":"ruk"},"entryType":"proclitic"},{"metadata":{"form":"freg","equalsBefore":true,"morphType":"enclitic","morphTypeFromEquals":"enclitic"}}],"changes":[null,{"morphType":null,"morphTypeFromEquals":null}]},
+    {"about":"ruk=freg with ruk linked to a proclitic: freg is given no type","pieces":[{"metadata":{"form":"ruk"},"entryType":"proclitic"},{"metadata":{"form":"freg","equalsBefore":true}}],"changes":[null,null]},
+    {"about":"ruk=freg with a proclitic type stored on ruk and no link: the rule is as before","pieces":[{"metadata":{"form":"ruk","morphType":"proclitic"}},{"metadata":{"form":"freg","equalsBefore":true}}],"changes":[null,{"morphType":"enclitic","morphTypeFromEquals":"enclitic"}]},
     {"about":"no pieces: the first before \"=\" is a proclitic","pieces":[{"metadata":{"form":"ni"}},{"metadata":{"form":"house","equalsBefore":true}},{"metadata":{"form":"s"}}],"changes":[{"morphType":"proclitic","morphTypeFromEquals":"proclitic"},null,null]},
     {"about":"ge=sag-t: a morpheme in pieces is no clitic, and sag is not last","pieces":[{"metadata":{"form":"ge_t","pieceGaps":[1]}},{"metadata":{"form":"sag","equalsBefore":true}}],"changes":[null,null]},
     {"about":"ge-sag=ni-t: ni is not last","pieces":[{"metadata":{"form":"ge_t","pieceGaps":[2]}},{"metadata":{"form":"sag"}},{"metadata":{"form":"ni","equalsBefore":true}}],"changes":[null,null,null]},

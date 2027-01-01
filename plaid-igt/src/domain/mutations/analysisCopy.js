@@ -24,7 +24,7 @@ import { pendingId, settledId } from '@ui/domain/pendingIds.js';
 import { analysisFor, personsForm, extractAnalysis, analysisSignature } from '../analysisMemory.js';
 import { isVirtualMorphemeId } from '../virtualMorpheme.js';
 import { shownWordLink } from '../wordLink.js';
-import { EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY } from './equalsRule.js';
+import { EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY, encliticAfter } from './equalsRule.js';
 import { PIECE_GAPS_KEY, pieceGapsOf } from '@ui/domain/pieces.js';
 import { created, gapChangesOf } from './morphemeRows.js';
 import { entryMorphTypesOf } from '../vocabLookup.js';
@@ -49,6 +49,25 @@ const equalsWritten = (slot) => {
       ? { [EQUALS_TYPE_KEY]: eq[EQUALS_TYPE_KEY] }
       : {}),
   };
+};
+
+// The slots whose enclitic type goes with the link of the slot before them
+// (encliticAfter).
+const freedSlots = (slots, entryTypeOf) => {
+  const pieces = slots.map((slot) => ({
+    metadata: {
+      form: slot.form,
+      morphType: slot.morphType,
+      ...gapsWritten(slot),
+      ...equalsWritten(slot),
+    },
+  }));
+  return new Set(
+    slots.flatMap((slot, k) => {
+      const j = entryTypeOf(slot) === 'proclitic' ? encliticAfter(pieces, k) : -1;
+      return j < 0 ? [] : [slots[j]];
+    }),
+  );
 };
 
 // The gap list a slot in several pieces writes with its form.
@@ -488,11 +507,18 @@ export const analysisCopyMutations = {
       // none, so its slot is written without one (nor the "=" rule's record
       // of one). Linked to an untyped entry it keeps the "=" rule's type, as
       // a link does (mutations/vocab.js), and no other.
-      const asWritten = (slot) => {
+      // The enclitic a "=" made of the slot after one linked to a proclitic
+      // entry goes too, as it does when that link is made.
+      const slotEntryType = (slot) => {
+        const home = slot.vocabItemId ? vocab.home(slot.vocabItemId) : null;
+        return home ? vocab.typeOf(home.vocabId, slot.vocabItemId) : null;
+      };
+      const freed = freedSlots(analysis.morphemes || [], slotEntryType);
+      const asWritten = (stored) => {
+        const slot = freed.has(stored) ? { ...stored, morphType: null } : stored;
         if (!slot.vocabItemId || slot.morphType == null) return slot;
-        const home = vocab.home(slot.vocabItemId);
-        if (!home) return slot;
-        const entryType = vocab.typeOf(home.vocabId, slot.vocabItemId);
+        if (!vocab.home(slot.vocabItemId)) return slot;
+        const entryType = slotEntryType(slot);
         const fromEquals = slot.equals?.[EQUALS_TYPE_KEY] === slot.morphType;
         return entryType || !fromEquals ? { ...slot, morphType: null } : slot;
       };

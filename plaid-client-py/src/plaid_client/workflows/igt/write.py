@@ -55,7 +55,7 @@ from plaid_client.metadata_ops import metadata_ops
 from plaid_client.provenance import PROV_CONFIRMED_KEY, PROV_PROB_KEY, is_probability, stamp_inferred
 
 from .derive import fits_typed, same_but_for_case, typed_whole, word_state
-from .interlinear import EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY
+from .interlinear import EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY, enclitic_after
 from .pieces import PIECE_GAPS_KEY
 
 BATCH_OP_BUDGET = 800  # the server caps one atomic batch at 1000 ops
@@ -99,6 +99,19 @@ def _ops_for(p):
     held = sum(len(on.get(m['id'], [])) for m in _stored(w) for on in (w['morph_spans'], w['morph_links'])) \
         if typed_whole(w) else 0
     return len(_stored(w)) + held + n + n + links
+
+
+def _freed(a, links, entry_types):
+    """The segments of an analysis whose enclitic type goes: the one right
+    after a segment linked to a proclitic entry, where "=" alone typed it, as
+    the app's links take it off (``enclitic_after``)."""
+    if not a.get('types_from_equals'):
+        return frozenset()
+    gaps = a.get('gaps') or [None] * len(a['segments'])
+    pieces = [{'form': f, 'gaps': gaps[k], 'morph_type': a['types'][k], 'type_from_equals': a['types'][k],
+               'equals_before': k > 0 and a['joiners'][k - 1] == '='} for k, f in enumerate(a['segments'])]
+    return frozenset(enclitic_after(pieces, k) for k, item in enumerate(links)
+                     if item and entry_types.get(item) == 'proclitic')
 
 
 def chunk_plans(plans, budget=BATCH_OP_BUDGET):
@@ -173,6 +186,7 @@ def write_analyses(client, plans, gloss_layer_id, morph_layer_id, source, detail
                 form_probs = a.get('form_probs') or probs
                 gloss_details = a.get('gloss_details') or [None] * len(a['segments'])
                 piece_gaps = a.get('gaps') or [None] * len(a['segments'])
+                freed = _freed(a, links, entry_types)
                 for j, segment in enumerate(_forms_of(w, a)):
                     prob = probs[j]
                     form_prob = form_probs[j]
@@ -190,8 +204,9 @@ def write_analyses(client, plans, gloss_layer_id, morph_layer_id, source, detail
                     typed_before = (j > 0 and a.get('types_from_equals')
                                     and a['joiners'][j - 1] == '=')
                     morph_type = a['types'][j]
-                    if links[j] and entry_types.get(links[j]):
-                        # It goes by its entry's type, and stores no copy.
+                    if j in freed or (links[j] and entry_types.get(links[j])):
+                        # It goes by its entry's type, and stores no copy, or
+                        # the "=" is the proclitic's before it.
                         morph_type = from_equals = None
                     if typed:
                         mid = keep
