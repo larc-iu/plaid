@@ -270,6 +270,7 @@ export const FieldsManager = ({
   const [morphemesChanged, setMorphemesChanged] = useState(null);
   const morphemesShown = morphemesChanged ?? showMorphemes;
   const morphemesSwitchId = useId();
+  const inListLabelId = useId();
 
   // Define scope options (morpheme layer is always present)
   const scopeOptions = [
@@ -766,20 +767,6 @@ export const FieldsManager = ({
     }))
     .sort((a, b) => scopeRank(a.scope) - scopeRank(b.scope));
 
-  // Settings mode: the setup wizard leaves the document list for later. The
-  // column takes its room from the others', so that every control stays in
-  // reach at 1000 px (e2e/fields-table-width.spec.js).
-  const listed = !!onCountFieldUsage;
-  const pad = listed ? 'px-1 xl:px-1.5' : 'px-1.5 xl:px-2';
-  const roleWidth =
-    tagsetNames.length === 0
-      ? listed
-        ? 'max-w-32'
-        : ''
-      : listed
-        ? 'max-w-24 xl:max-w-28'
-        : 'max-w-28 xl:max-w-32';
-
   return (
     <div className="flex flex-col gap-8">
       {/* Annotation Fields Section. In setup (showTitle) the step supplies the
@@ -806,17 +793,17 @@ export const FieldsManager = ({
           <table className="w-full text-sm">
             <thead>
               <tr>
-                <th className={`py-2 ${pad} text-left font-medium`}>
+                <th className="px-1.5 py-2 xl:px-2 text-left font-medium">
                   <span
                     title={t('Whether the field applies at the morpheme, word, or sentence level.')}
                   >
                     {t('Scope')}
                   </span>
                 </th>
-                <th className={`py-2 ${pad} text-left font-medium`}>
+                <th className="px-1.5 py-2 xl:px-2 text-left font-medium">
                   <span title={t('A descriptive name for the field.')}>{t('Field name')}</span>
                 </th>
-                <th className={`py-2 ${pad} text-left font-medium`}>
+                <th className="px-1.5 py-2 xl:px-2 text-left font-medium">
                   <span
                     title={t(
                       'The language of the values held in this field. ISO 639-3 if possible, other values accepted.',
@@ -825,7 +812,7 @@ export const FieldsManager = ({
                     {t('Language (ISO 639-3)')}
                   </span>
                 </th>
-                <th className={`py-2 ${pad} text-left font-medium`}>
+                <th className="px-1.5 py-2 xl:px-2 text-left font-medium">
                   <span
                     title={t(
                       'The value in a lexicon entry that corresponds to this field. Used to make suggestions based on vocabulary values.',
@@ -834,7 +821,7 @@ export const FieldsManager = ({
                     {t('Lexicon field')}
                   </span>
                 </th>
-                <th className={`py-2 ${pad} text-left font-medium`}>
+                <th className="px-1.5 py-2 xl:px-2 text-left font-medium">
                   <span
                     title={t(
                       'A sentence field’s contents: the translation, the literal translation, or a note. Needed by some export formats and services.',
@@ -844,35 +831,24 @@ export const FieldsManager = ({
                   </span>
                 </th>
                 {tagsetNames.length > 0 && (
-                  <th className={`py-2 ${pad} text-left font-medium`}>
+                  <th className="px-1.5 py-2 xl:px-2 text-left font-medium">
                     <span title={t('A list of permitted values for the field.')}>
                       {t('Tagset')}
                     </span>
                   </th>
                 )}
-                {listed && (
-                  <th className={`py-2 ${pad} text-left font-medium`}>
-                    <span
-                      title={t(
-                        'Show how much of the field is filled in for each document of the project’s document list.',
-                      )}
-                    >
-                      {t('In document list')}
-                    </span>
-                  </th>
-                )}
-                <th className={`sticky right-0 w-px bg-card py-2 ${pad}`} />
+                <th className="sticky right-0 w-px bg-card px-1.5 py-2 xl:px-2" />
               </tr>
             </thead>
             <tbody>
               {tableData.map((record) => (
                 <tr key={record.id} className="group hover:bg-muted/50">
-                  <td className={`border-t py-2 ${pad} align-middle`}>
+                  <td className="border-t px-1.5 py-2 xl:px-2 align-middle">
                     <Badge variant="secondary" className={scopeBadgeClass(record.scope)}>
                       {scopeLabel(record.scope)}
                     </Badge>
                   </td>
-                  <td className={`border-t py-2 ${pad} align-middle`}>
+                  <td className="border-t px-1.5 py-2 xl:px-2 align-middle">
                     {record.name}
                     {violations[`${record.scope.toLowerCase()}:${record.name}`] > 0 && (
                       <Link
@@ -887,7 +863,7 @@ export const FieldsManager = ({
                       </Link>
                     )}
                   </td>
-                  <td className={`border-t py-2 ${pad} align-middle`}>
+                  <td className="border-t px-1.5 py-2 xl:px-2 align-middle">
                     {/* The translation field's language starts empty until
                         typed, whatever `lang` holds: a tag typed for the
                         exports, or a default, is not a person's
@@ -895,9 +871,7 @@ export const FieldsManager = ({
                         itself in from it. */}
                     {/* A fixed width, so a name under a box never moves the
                         other columns. */}
-                    <div
-                      className={`flex flex-col gap-0.5 ${listed ? 'w-16 xl:w-20' : 'w-20 xl:w-28'}`}
-                    >
+                    <div className="flex w-20 flex-col gap-0.5 xl:w-28">
                       <LanguageCodeInput
                         value={
                           langDrafts[record.key] ??
@@ -923,7 +897,7 @@ export const FieldsManager = ({
                       />
                     </div>
                   </td>
-                  <td className={`border-t py-2 ${pad} align-middle`}>
+                  <td className="border-t px-1.5 py-2 xl:px-2 align-middle">
                     {record.scope !== 'Sentence' && (
                       <Select
                         value={record.lexiconField ?? NO_LEXICON_FIELD}
@@ -955,14 +929,14 @@ export const FieldsManager = ({
                       </Select>
                     )}
                   </td>
-                  <td className={`border-t py-2 ${pad} align-middle`}>
+                  <td className="border-t px-1.5 py-2 xl:px-2 align-middle">
                     {record.scope === 'Sentence' && (
                       <Select
                         value={record.sentenceRole ?? NO_ROLE}
                         onValueChange={(v) => handleSetSentenceRole(record.key, v)}
                       >
                         <SelectTrigger
-                          className={`h-8 px-2 ${CUT_LABEL} ${roleWidth}`}
+                          className={`h-8 px-2 ${CUT_LABEL} ${tagsetNames.length > 0 ? 'max-w-28 xl:max-w-32' : ''}`}
                           aria-label={t('Role of {field}', {
                             field: scopedFieldLabel(record.scope, record.name),
                           })}
@@ -981,13 +955,13 @@ export const FieldsManager = ({
                     )}
                   </td>
                   {tagsetNames.length > 0 && (
-                    <td className={`border-t py-2 ${pad} align-middle`}>
+                    <td className="border-t px-1.5 py-2 xl:px-2 align-middle">
                       <Select
                         value={record.tagset ?? NO_TAGSET}
                         onValueChange={(v) => handleSetTagset(record.key, v)}
                       >
                         <SelectTrigger
-                          className={`h-8 px-2 ${CUT_LABEL} ${listed ? 'max-w-20 xl:max-w-24' : 'max-w-24 xl:max-w-32'}`}
+                          className={`h-8 max-w-24 px-2 xl:max-w-32 ${CUT_LABEL}`}
                           aria-label={t('Tagset of {field}', {
                             field: scopedFieldLabel(record.scope, record.name),
                           })}
@@ -1014,22 +988,7 @@ export const FieldsManager = ({
                       </Select>
                     </td>
                   )}
-                  {listed && (
-                    <td className={`border-t py-2 ${pad} align-middle`}>
-                      <input
-                        type="checkbox"
-                        className="h-4 w-4 cursor-pointer align-middle accent-primary"
-                        checked={!!record.inList}
-                        aria-label={t('Show {name} in document list', {
-                          name: scopedFieldLabel(record.scope, record.name),
-                        })}
-                        onChange={(event) => handleSetInList(record.key, event.target.checked)}
-                      />
-                    </td>
-                  )}
-                  <td
-                    className={`sticky right-0 w-px whitespace-nowrap border-t bg-card py-2 ${pad} align-middle`}
-                  >
+                  <td className="sticky right-0 w-px whitespace-nowrap border-t bg-card px-1.5 py-2 xl:px-2 align-middle">
                     <RowControls
                       // Two scopes may hold a field of one name.
                       name={scopedFieldLabel(record.scope, record.name)}
@@ -1045,6 +1004,42 @@ export const FieldsManager = ({
             </tbody>
           </table>
         </div>
+
+        {/* Which fields the document list shows the progress of. Below the
+            table, which has no room for another column. Settings mode: the
+            setup wizard leaves the document list for later. */}
+        {!!onCountFieldUsage && tableData.length > 0 && (
+          <div
+            role="group"
+            aria-labelledby={inListLabelId}
+            className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm"
+          >
+            <span
+              id={inListLabelId}
+              className="font-medium"
+              title={t(
+                'Show how much of the field is filled in for each document of the project’s document list.',
+              )}
+            >
+              {t('In document list')}
+            </span>
+            {tableData.map((record) => {
+              const name = scopedFieldLabel(record.scope, record.name);
+              return (
+                <label key={record.id} className="flex cursor-pointer items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 cursor-pointer accent-primary"
+                    checked={!!record.inList}
+                    aria-label={t('Show {name} in document list', { name })}
+                    onChange={(event) => handleSetInList(record.key, event.target.checked)}
+                  />
+                  {name}
+                </label>
+              );
+            })}
+          </div>
+        )}
 
         {onShowMorphemesChange &&
           (() => {

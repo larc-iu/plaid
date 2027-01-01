@@ -84,6 +84,18 @@ for (const lang of ['en', 'fr']) {
           await page.screenshot({ path: `${SHOTS}-${where}-${lang}-${width}.png` });
         }
         expect.soft(missed, `${where} at ${width}`).toEqual([]);
+        // The language box and the menus keep the room their labels had before
+        // the document list's checkboxes, which stand below the table.
+        if (lang === 'en') {
+          const cut = page.locator('table button span', { hasText: 'No tagset' });
+          for (const label of await cut.all()) {
+            const fits = await label.evaluate((el) => el.scrollWidth <= el.clientWidth);
+            expect.soft(fits, `"No tagset" whole, ${where} at ${width}`).toBe(true);
+          }
+        }
+        if (where !== 'setup') {
+          await expect(page.getByRole('checkbox', { name: /Gloss/ })).toHaveCount(2);
+        }
       }
     };
     const settings = async (where, tagsets) => {
