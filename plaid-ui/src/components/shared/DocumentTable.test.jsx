@@ -372,4 +372,118 @@ describe('DocumentTable', () => {
       await unmount();
     });
   });
+
+  describe('the app’s progress columns', () => {
+    const column = (id) => ({ id, label: `Label ${id}`, title: `About ${id}` });
+    const progressOf = (values, ids = ['a']) => ({
+      columns: ids.map(column),
+      read: vi.fn(async () => {
+        if (values instanceof Error) throw values;
+        return values;
+      }),
+    });
+    const counts = (filled, total) => ({ filled, total });
+    const cellsAt = (container, i) => texts(container, `tbody tr td:nth-child(${i + 1})`);
+
+    beforeEach(() => localStorage.clear());
+
+    it('reads nothing and adds no column when there is none to show', async () => {
+      const progress = progressOf({}, []);
+      const { container, unmount } = await mount({ progress });
+      expect(texts(container, 'thead th')).toHaveLength(4);
+      expect(progress.read).not.toHaveBeenCalled();
+      await unmount();
+    });
+
+    it('shows each as filled out of total, a dash where nothing is counted', async () => {
+      const progress = progressOf(
+        { d1: [counts(1412, 2530), counts(0, 0)], d2: [counts(0, 7), counts(3, 3)] },
+        ['a', 'b'],
+      );
+      const { container, unmount } = await mount({ progress });
+      expect(texts(container, 'thead th').slice(4)).toEqual(['Label a', 'Label b']);
+      expect(container.querySelectorAll('thead th')[4].querySelector('[title]').title).toBe(
+        'Label a: About a',
+      );
+      expect(cellsAt(container, 4)).toEqual(['1,412 / 2,530', '0 / 7']);
+      expect(cellsAt(container, 5)).toEqual(['—', '3 / 3']);
+      expect(progress.read).toHaveBeenCalledTimes(1);
+      await unmount();
+    });
+
+    it('stands before the document fields', async () => {
+      const { container, unmount } = await mount({
+        progress: progressOf({}),
+        fields: ['Status'],
+      });
+      expect(texts(container, 'thead th').slice(4)).toEqual(['Label a', 'Status']);
+      await unmount();
+    });
+
+    it('sorts by the share filled, then by the total, nothing to fill in smallest', async () => {
+      const values = {
+        half: [counts(50, 100)],
+        third: [counts(1, 3)],
+        smallHalf: [counts(1, 2)],
+        empty: [counts(0, 0)],
+        none: [counts(0, 900)],
+        done: [counts(2, 2)],
+      };
+      const { container, step, unmount } = await mount({
+        documents: Object.keys(values).map((id) => ({ id, name: id, timeModified: null })),
+        progress: progressOf(values),
+      });
+      const order = ['empty', 'none', 'third', 'smallHalf', 'half', 'done'];
+      const click = () => step(() => all(container, 'thead button')[4].click());
+      const names = () => texts(container, 'tbody tr td:first-child');
+      await click();
+      const first = names();
+      await click();
+      expect([first, names()]).toEqual([order, [...order].reverse()]);
+      await unmount();
+    });
+
+    it('reads again with the documents, and keeps the numbers meanwhile', async () => {
+      const progress = progressOf({ d1: [counts(1, 2)] });
+      let reload;
+      const Host = () => {
+        const [documents, setDocuments] = useState(DOCS);
+        reload = () => setDocuments([...DOCS]);
+        // The app builds the columns anew each render.
+        return (
+          <MemoryRouter>
+            <DocumentTable
+              documents={documents}
+              client={client()}
+              projectId="p1"
+              wordLayerId="wl"
+              href={(id) => id}
+              defaultSort={{ key: 'name', dir: 'asc' }}
+              progress={{ columns: [column('a')], read: progress.read }}
+            />
+          </MemoryRouter>
+        );
+      };
+      const { container, step, unmount } = await renderComponent(<Host />);
+      expect(progress.read).toHaveBeenCalledTimes(1);
+      let answer;
+      progress.read.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+      await step(() => reload());
+      expect(progress.read).toHaveBeenCalledTimes(2);
+      expect(cellsAt(container, 4)).toEqual(['1 / 2', '—']);
+      await step(() => answer({ d1: [counts(2, 2)] }));
+      expect(cellsAt(container, 4)).toEqual(['2 / 2', '—']);
+      await unmount();
+    });
+
+    it('warns and shows dashes when the read fails, the list kept', async () => {
+      const { container, unmount } = await mount({ progress: progressOf(new Error('nope')) });
+      expect(toast.warning).toHaveBeenCalledWith('Columns unavailable', {
+        description: 'Failed to load the progress of the fields for the document list.',
+      });
+      expect(cellsAt(container, 4)).toEqual(['—', '—']);
+      expect(wordCells(container)).toEqual(['42', '0']);
+      await unmount();
+    });
+  });
 });

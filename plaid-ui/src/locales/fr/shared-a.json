@@ -57,6 +57,7 @@
   "Failed to load word counts for the document list.": "Échec du chargement du nombre de mots pour la liste des documents.",
   "Failed to load your last edits for the document list.": "Échec du chargement de vos dernières modifications pour la liste des documents.",
   "Failed to load the document fields for the document list.": "Échec du chargement des champs de document pour la liste des documents.",
+  "Failed to load the progress of the fields for the document list.": "Échec du chargement de la progression des champs pour la liste des documents.",
   "Columns unavailable": "Colonnes indisponibles",
   "Failed to open that history entry": "Échec de l’ouverture de cette entrée de l’historique",
   "Failed to stop the job": "Échec de l’arrêt de la tâche",

@@ -13,6 +13,46 @@ import { PendingCell } from './PendingCell.jsx';
 import { EmptyState } from './EmptyState.jsx';
 import { t } from '../../lib/i18n.js';
 
+// What the document list reads for columns of the app's choosing: `read()`'s
+// answer by document id, read again when `key` or `documents` changes. `values`
+// is null when the read failed, and the columns then show a dash: a failure
+// costs them, not the list. With no `key` there is nothing to read.
+const useColumnValues = (key, read, documents, failed) => {
+  const [values, setValues] = useState({});
+  const [loading, setLoading] = useState(true);
+  const readFor = useRef(null);
+  const latest = useRef(null);
+  latest.current = { read, failed };
+  useEffect(() => {
+    if (!key) return;
+    let cancelled = false;
+    (async () => {
+      if (readFor.current !== key) setLoading(true);
+      readFor.current = key;
+      try {
+        const found = await latest.current.read();
+        if (!cancelled) setValues(found);
+      } catch (err) {
+        console.error('Document-list column query failed:', err);
+        if (!cancelled) {
+          setValues(null);
+          notifyWarning(latest.current.failed(), t('Columns unavailable'));
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [key, documents]);
+  return [values, loading];
+};
+
+// The order of a progress column: by the share filled, then by the total. A
+// document with nothing to fill in has neither, and orders as the smallest.
+const compareProgress = (a, b) => a.filled * b.total - b.filled * a.total || a.total - b.total;
+
 /**
  * A project's documents, with what both apps show about one: how many words it
  * holds, when it last changed, and when this reader last wrote to it.
@@ -44,6 +84,12 @@ import { t } from '../../lib/i18n.js';
  * the others, in the order given: the document's value, or an empty cell. The
  * search box matches what they show too. Which ones is the app's choice.
  *
+ * `progress`, optional, is `{columns, read}`: columns of counts, each shown as
+ * "412 / 530". `columns` are `{id, label, title}`, `title` saying what is
+ * counted, and `read()` answers `{documentId: [{filled, total}, ...]}` in their
+ * order, a document left out having nothing to count. Nothing is read with no
+ * columns.
+ *
  * These columns are read again when `documents` is (a new array), and the cells
  * keep what they show meanwhile, so a caller passes the same array until then.
  *
@@ -63,6 +109,7 @@ export const DocumentTable = ({
   actions = null,
   nameMark,
   fields,
+  progress,
 }) => {
   // documentId -> word count. A document with a word layer but no tokens is
   // absent (rendered 0); `hasWordLayer` false means there is no layer to count.
@@ -74,15 +121,10 @@ export const DocumentTable = ({
   // rather than a spinner once the read has landed.
   const [myLastEdits, setMyLastEdits] = useState({});
   const [mineLoading, setMineLoading] = useState(true);
-  // documentId -> its value in each of `fields`, in order. Null when the read
-  // failed: a dash then, since an empty cell says the document has no value.
-  const [fieldValues, setFieldValues] = useState({});
-  const [fieldsLoading, setFieldsLoading] = useState(true);
 
   // What the shown counts and edits were read for. The same again is a reread.
   const wordsFor = useRef(null);
   const mineFor = useRef(null);
-  const fieldsFor = useRef(null);
 
   // By value: the app may build the spec anew each render.
   const wordValueKey = JSON.stringify(wordValue ?? null);
@@ -168,35 +210,22 @@ export const DocumentTable = ({
     };
   }, [projectId, client, documents]);
 
-  // The documents' values in the app's fields, in one request for them all. A
-  // failure costs these columns, as it does the two above.
-  useEffect(() => {
-    if (!client || !projectId || !fieldNames.length) return;
-    let cancelled = false;
-    (async () => {
-      const key = `${projectId} ${fieldsKey}`;
-      if (fieldsFor.current !== key) setFieldsLoading(true);
-      fieldsFor.current = key;
-      try {
-        const values = await documentFieldValues(client, projectId, fieldNames);
-        if (!cancelled) setFieldValues(values);
-      } catch (err) {
-        console.error('Document-field query failed:', err);
-        if (!cancelled) {
-          setFieldValues(null);
-          notifyWarning(
-            t('Failed to load the document fields for the document list.'),
-            t('Columns unavailable'),
-          );
-        }
-      } finally {
-        if (!cancelled) setFieldsLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [projectId, client, documents, fieldNames, fieldsKey]);
+  const readable = !!client && !!projectId;
+  // documentId -> its value in each of `fields`, in order, in one request.
+  const [fieldValues, fieldsLoading] = useColumnValues(
+    readable && fieldNames.length ? `${projectId} ${fieldsKey}` : null,
+    () => documentFieldValues(client, projectId, fieldNames),
+    documents,
+    () => t('Failed to load the document fields for the document list.'),
+  );
+  // documentId -> its counts in each of the progress columns, in order.
+  const counted = progress?.columns ?? [];
+  const [progressValues, progressLoading] = useColumnValues(
+    readable && counted.length ? JSON.stringify([projectId, counted.map((c) => c.id)]) : null,
+    () => progress.read(),
+    documents,
+    () => t('Failed to load the progress of the fields for the document list.'),
+  );
 
   const fieldValue = (documentId, i) => fieldValues?.[documentId]?.[i] ?? '';
 
@@ -257,7 +286,7 @@ export const DocumentTable = ({
             <div
               className={cn(
                 'max-w-[min(32rem,60vw)] break-words font-text font-medium',
-                fieldNames.length > 0 && 'min-w-[min(16rem,50vw)]',
+                fieldNames.length + counted.length > 0 && 'min-w-[min(16rem,50vw)]',
               )}
             >
               {d.name}
@@ -319,6 +348,40 @@ export const DocumentTable = ({
           renderMine(d.id),
         ),
     },
+    ...counted.map(({ id, label, title }, i) => ({
+      key: `progress:${id}`,
+      label: (
+        <span
+          dir="auto"
+          className="block max-w-[16rem] truncate"
+          title={title ? `${label}: ${title}` : label}
+        >
+          {label}
+        </span>
+      ),
+      sort: (d) => {
+        const counts = progressValues?.[d.id]?.[i];
+        return counts?.total > 0 ? counts : null;
+      },
+      compare: compareProgress,
+      align: 'right',
+      className: 'p-0',
+      render: (d) => {
+        const counts = progressValues?.[d.id]?.[i];
+        return linked(
+          d,
+          'block whitespace-nowrap px-4 py-3 text-right tabular-nums text-muted-foreground',
+          progressLoading ? (
+            <PendingCell />
+          ) : counts?.total > 0 ? (
+            // Read left to right on a right-to-left page too: filled, then total.
+            <span dir="ltr">{`${formatNumber(counts.filled)} / ${formatNumber(counts.total)}`}</span>
+          ) : (
+            '—'
+          ),
+        );
+      },
+    })),
     ...fieldNames.map((name, i) => ({
       key: `field:${name}`,
       label: (
