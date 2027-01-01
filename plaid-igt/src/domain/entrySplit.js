@@ -8,9 +8,10 @@
 //   3. the mark between them is the one the app draws between morphemes of
 //      those entries' types (morphemeJoiner): "=" beside a clitic, else "-".
 //      Nothing when the entries a part is spelled like call for different
-//      marks.
+//      marks, and nothing when no entry of a part has a type that can stand on
+//      its side ("s" a suffix before a stem, an infix, a circumfix).
 //
-// A cut whose mark is open is a cut all the same: it counts at step 2, so the
+// A cut that step 3 refuses is a cut all the same: it counts at step 2, so the
 // other cut of such a word is not offered either.
 //
 // Spelled like is the popover's own match: the entries of every vocabulary by
@@ -20,6 +21,23 @@
 import { collationKey } from '@ui/domain/collation.js';
 import { PIECE_SEPARATOR } from '@ui/domain/pieces.js';
 import { morphemeJoiner } from './affixMarkers.js';
+
+// The types of no whole side of a word cut in two: inside another morpheme,
+// around it or between two, and an expression of several words.
+const NEITHER_SIDE = [
+  'infix',
+  'circumfix',
+  'simulfix',
+  'suprafix',
+  'infixing interfix',
+  'prefixing interfix',
+  'suffixing interfix',
+  'phrase',
+  'discontiguous phrase',
+];
+const NOT_FIRST = new Set([...NEITHER_SIDE, 'suffix', 'enclitic']);
+const NOT_LAST = new Set([...NEITHER_SIDE, 'prefix', 'proclitic']);
+const someFit = (types, not) => types.some((type) => !not.has(type?.toLowerCase()));
 
 /**
  * @param {object} args
@@ -55,6 +73,7 @@ export function entrySplit({ form, lexiconForm = form, lexicons }) {
     found = { forms: [before + left, right + after], leftTypes, rightTypes };
   }
   if (!found) return null;
+  if (!someFit(found.leftTypes, NOT_FIRST) || !someFit(found.rightTypes, NOT_LAST)) return null;
   const joiners = new Set(
     found.leftTypes.flatMap((l) => found.rightTypes.map((r) => morphemeJoiner(l, r))),
   );

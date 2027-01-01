@@ -94,4 +94,23 @@ describe('entrySplit', () => {
   it('cuts between characters, never inside one', () => {
     expect(split('𐐨𐐩', ['𐐨', '𐐩'])).toBe('𐐨-𐐩');
   });
+
+  it.each([
+    ['suffix', 'stem'],
+    ['enclitic', 'stem'],
+    ['stem', 'prefix'],
+    ['stem', 'proclitic'],
+    ['infix', 'stem'],
+    ['stem', 'infix'],
+    ['circumfix', 'stem'],
+    ['prefixing interfix', 'stem'],
+    ['phrase', 'stem'],
+  ])('offers nothing for %s and %s, which make no word', (left, right) => {
+    expect(split('kamo', [`ka:${left}`, `mo:${right}`])).toBeNull();
+  });
+
+  it('takes a part that one of its entries fits, and counts a cut that none fits', () => {
+    expect(split('kamo', ['ka:suffix', 'ka:stem', 'mo:stem'])).toBe('ka-mo');
+    expect(split('abc', ['a:suffix', 'bc', 'ab', 'c'])).toBeNull();
+  });
 });
