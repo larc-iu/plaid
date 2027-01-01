@@ -249,6 +249,14 @@ def test_an_analysis_that_keeps_a_proclitics_link_types_no_enclitic_after_it():
             assert got == [('Al', None, None), ('idi', want, want)], (tool, linked)
 
 
+def test_a_link_on_an_unsegmented_word_keeps_the_rule_through_an_analysis_after_it():
+    w = _proclitic_ws()
+    got = _stored_types(w, ('link_entry', {'refs': ['s1.w3.m1'], 'entry_id': 'vi-ali'}),
+                        ('set_analysis', {'ref': 's1.w3', 'morphemes': [
+                            {'form': 'aku'}, {'form': 'na', 'equals': True}]}))
+    assert got == [('aku', None, None), ('na', None, None)]
+
+
 # REV-FX-AGENT-IGT-1: the kept types of a delete were one write per morpheme,
 # and the batcher cut a change past 1,000 writes, so a delete core refused
 # (an entry linked in a project the assistant cannot open) left the first

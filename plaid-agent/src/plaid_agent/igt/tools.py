@@ -37,7 +37,7 @@ from .plan import (ANALYSIS, KIND, MORPHEME_KEY, MORPHEME_WRITERS, TEXT_SHAPE, W
 from .targets import holds_nothing, unsegmented  # noqa: F401 - the keep rule's, one rule with targets.unsegmented
 from .targets import Kept, kept_segmentation, typed_whole
 from .project import (IgtDoc, Sentence, Word, Morpheme, Link, MARKERS, MORPHEMES_OFF, parse_ref, resolve, mwe_ref,
-                      chain_of, held_joints, join_said, plain_ref, planned_word_count, shown_link_holder,
+                      chain_of, held_joints, is_virtual, join_said, plain_ref, planned_word_count, shown_link_holder,
                       split_sentences)
 from .fit import form_key
 from .lexview import morph_type
@@ -1312,6 +1312,10 @@ def t_link_entry(ws: Workspace, document: str, refs, entry_form: Optional[str] =
         if isinstance(holder, Morpheme) and entry_type == 'proclitic':
             after = enclitic_right_after(doc, holder)
             untype.update({'untype_after': after.id} if after is not None else {})
+        if is_virtual(holder.id):
+            # Read when an analysis planned later takes the link over
+            # (Workspace.restage_virtual_links), as a planned morpheme's are.
+            untype = {'entry_typed': entry_typed, **({'proclitic': True} if entry_type == 'proclitic' else {})}
         staged.append({'kind': 'link', 'token_id': holder.id, **untype,
                        'item_id': target['id'] if kind == 'existing' else None, **_borrowed_lexicon(ws, kind, target),
                        'new_entry_key': target if kind == 'new' else None,
