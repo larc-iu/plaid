@@ -196,6 +196,33 @@ test('New entry makes and links the entry in the text, and the lexicon has the w
   await expect(page).toHaveURL(new RegExp(`documents/${small.documentId}`));
 });
 
+test('the lexicon link under an open New entry form opens the form there, filled in', async ({
+  page,
+}) => {
+  await workThere(page);
+  await chipOf(page, N + 1).click();
+  await popover(page).locator('.igt-vocab-pop__create').click();
+  await popover(page).locator('.igt-vocab-pop__create-input').fill('zor mi');
+  const [tab] = await Promise.all([
+    page.context().waitForEvent('page'),
+    popover(page).locator('.igt-vocab-pop__open').click(),
+  ]);
+  await expect(tab).toHaveURL(new RegExp(`vocabularies/${vocab.id}\\?item=new&`));
+  const form = tab.locator('input[id$="-form"]');
+  await expect(form).toHaveValue('zor mi', { timeout: 20_000 });
+  await expect(tab.getByRole('link', { name: /^Back to .?Doc/ })).toBeVisible();
+  tab.on('dialog', (d) => d.accept());
+  await tab.reload();
+  await expect(form).toHaveValue('zor mi', { timeout: 20_000 });
+  await tab.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect
+    .poll(async () =>
+      ((await client.vocabLayers.get(vocab.id, true)).items || []).map((x) => x.form),
+    )
+    .toContain('zor mi');
+  await expect(tab).not.toHaveURL(/form=/);
+});
+
 test('a lexicon opened on its own, or from a text that cannot be read, has no way back', async ({
   page,
 }) => {

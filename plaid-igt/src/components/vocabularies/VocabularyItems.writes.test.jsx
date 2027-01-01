@@ -233,6 +233,28 @@ describe('the entry form', () => {
     await view.unmount();
   });
 
+  it('opens a new entry with the form and type the address gives, as if typed', async () => {
+    const { client, calls } = stub([{ id: 'a', form: 'uno' }]);
+    const view = await mount(
+      client,
+      '/vocabularies/v1?item=new&form=nue%20vo&type=suffix',
+      new WriteQueue(),
+      [...FIELDS, { name: 'morphType', type: 'text' }],
+    );
+    expect(formInput().value).toBe('nue vo');
+    expect(hasUnsavedDraft()).toBe('The entry you have typed');
+    // The values go with the form they were for.
+    expect(link('uno').getAttribute('href')).toBe('/vocabularies/v1?item=a');
+    await view.step(async () => {
+      button('Create').click();
+      for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(calls.map((c) => c.slice(0, 4))).toEqual([
+      ['create', 'v1', 'nue vo', { morphType: 'suffix' }],
+    ]);
+    await view.unmount();
+  });
+
   it('sends only the keys a save changed', async () => {
     const { client, calls } = stub([
       { id: 'a', form: 'uno', metadata: { gloss: 'one', note: 'kept' } },

@@ -152,6 +152,7 @@
   "Open this entry in the lexicon": "Ouvrir cette entrée dans le lexique",
   "Open “{name}”": "Ouvrir « {name} »",
   "Open “{name}” in a new tab": "Ouvrir « {name} » dans un nouvel onglet",
+  "Open the new entry form of “{name}” in a new tab": "Ouvrir le formulaire de nouvelle entrée de « {name} » dans un nouvel onglet",
   "Other word-level annotations are joined.": "Les autres annotations de niveau mot sont réunies.",
   "Re-tokenize": "Retokeniser",
   "Re-tokenize document?": "Retokeniser le document ?",

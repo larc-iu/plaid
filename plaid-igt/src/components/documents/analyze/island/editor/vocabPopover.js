@@ -909,10 +909,21 @@ export const vocabPopover = {
                 : nothing}
               <a
                 class="igt-vocab-pop__open"
-                href=${this._lexiconHref(activeVocab.id)}
+                href=${editingCreate
+                  ? this._lexiconHref(activeVocab.id, 'new', {
+                      form: effectiveForm,
+                      type: isMwe
+                        ? this._mweTypeFor(this._mweTargetIds())
+                        : createMetaFor(effectiveForm).morphType,
+                    })
+                  : this._lexiconHref(activeVocab.id)}
                 target="_blank"
                 rel="noopener"
-                title=${t('Open “{name}” in a new tab', { name: activeVocab.name })}
+                title=${editingCreate
+                  ? t('Open the new entry form of “{name}” in a new tab', {
+                      name: activeVocab.name,
+                    })
+                  : t('Open “{name}” in a new tab', { name: activeVocab.name })}
                 @click=${(e) => e.stopPropagation()}
                 ><span class="igt-vocab-pop__vtab-name"
                   >${tabVocabs.length > 1
@@ -928,9 +939,14 @@ export const vocabPopover = {
 
   // A lexicon's address, or one of its entries', with the sentence the popover
   // is on, so the lexicon page has the way back to it (domain/fromText.js).
-  _lexiconHref(vocabId, itemId = null) {
+  // `new` for the entry is the page's new-entry form, which `start` (`form`
+  // and `type`) fills in.
+  _lexiconHref(vocabId, itemId = null, start = {}) {
+    const query = new URLSearchParams(
+      Object.entries({ item: itemId, ...start }).filter(([, value]) => value),
+    ).toString();
     return withFromText(
-      `#/vocabularies/${vocabId}${itemId ? `?item=${itemId}` : ''}`,
+      `#/vocabularies/${vocabId}${query ? `?${query}` : ''}`,
       fromTextValue({
         projectId: this.doc.project?.id,
         documentId: this.doc.id,

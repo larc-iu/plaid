@@ -881,6 +881,7 @@ Editing an entry changes it for every document linked to it, in every project th
 A value already in a document's field stays as it was.
 
 In the link popover, the linked entry's form opens the entry in its vocabulary, and the link at the foot opens the whole vocabulary in a new tab.
+While the form of the **New entry** row is open, that link opens the vocabulary's own new entry form, with the form and type filled in. An entry created there is not linked to the word.
 A vocabulary opened from a text has a **Back to** link with the document's name, which returns to the same sentence.
 
 When no entry fits, the **New entry** row under the list adds one with the word's or morpheme's form and links it.

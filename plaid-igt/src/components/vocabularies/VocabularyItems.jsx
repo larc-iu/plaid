@@ -94,7 +94,7 @@ import { EntryRestoreDialog } from './EntryRestoreDialog';
 import { formatNumber } from '@ui/lib/formatNumber.js';
 
 // The params that ride with one open entry (useDetailParam's `companions`).
-const ITEM_COMPANIONS = ['parent'];
+const ITEM_COMPANIONS = ['parent', 'form', 'type'];
 
 // The Entries screen of a vocabulary. The data (the entries, their usage
 // counts) and the sends through `writes`, the vocabulary's entry WriteQueue,
@@ -145,7 +145,9 @@ export const VocabularyItems = ({
   // each row in the list can be a real link. The draft follows whatever the
   // URL points at (NEW_ID = unsaved new item).
   // `?parent=` rides with `?item=new` only: "Add sense" opens the new-entry
-  // form under an entry, and the entry it creates is a sense of that one.
+  // form under an entry, and the entry it creates is a sense of that one. So do
+  // `?form=` and `?type=`, what the link popover of a text had typed for the
+  // entry, which the form opens with as if typed here.
   const [itemParam, setItemParam, itemHref] = useDetailParam('item', {
     companions: ITEM_COMPANIONS,
   });
@@ -153,6 +155,8 @@ export const VocabularyItems = ({
   const selectedId = itemParam === 'new' ? NEW_ID : itemParam;
   const isNew = selectedId === NEW_ID;
   const newParent = itemParam === 'new' ? searchParams.get('parent') : null;
+  const startForm = searchParams.get('form');
+  const startType = searchParams.get('type');
 
   // `?item=` for one entry, keeping whatever else is on the URL (`?tab=`).
   const itemSlug = (id) => (id === NEW_ID ? 'new' : id);
@@ -635,6 +639,9 @@ export const VocabularyItems = ({
       // headword, or it would be seeded blank and never filled.
       if (newParent && !parent && loading) return;
       dispatch({ type: 'draft/seed', seedKey, form: parent?.form ?? '', fields: {} });
+      if (selectedId === NEW_ID && startForm) dispatch({ type: 'draft/form', form: startForm });
+      if (selectedId === NEW_ID && startType)
+        dispatch({ type: 'draft/fields', fields: { morphType: startType } });
       return;
     }
     const item = selectedItem;
@@ -651,7 +658,18 @@ export const VocabularyItems = ({
         type: 'draft/fields',
         fields: overlayChanges(fields, draftRef.current, since),
       });
-  }, [selectedId, newParent, selectedItem, tree, readMetadata, draft.seedKey, seedKey, loading]);
+  }, [
+    selectedId,
+    newParent,
+    startForm,
+    startType,
+    selectedItem,
+    tree,
+    readMetadata,
+    draft.seedKey,
+    seedKey,
+    loading,
+  ]);
 
   // A row of the roleset band whose name is not an ARG or repeats another
   // (RolesetBand's onProblem). The draft's fields keep that argument as it was

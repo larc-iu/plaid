@@ -1135,4 +1135,34 @@ describe('the two doors dress a row alike', () => {
     expect(links.length).toBeGreaterThan(0);
     for (const href of links) expect(href).toContain(from);
   });
+
+  it('opens the new entry form of the lexicon, filled in, while the create form is open', async () => {
+    const { doc } = mount();
+    await settle(4);
+    openChip('m-2');
+    const open = () => host.querySelector('a.igt-vocab-pop__open');
+    const query = () => new URLSearchParams(open().getAttribute('href').split('?')[1]);
+    const from = `${doc.project.id}.${doc.id}.${doc.sentences[0].id}`;
+    const plain = open().title;
+    expect([...query()]).toEqual([['from', from]]);
+
+    editor._openCreateEdit('cat');
+    const box = host.querySelector('.igt-vocab-pop__create-input');
+    box.value = 'ca & t';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    const type = host.querySelector('.igt-vocab-pop__type select');
+    type.value = 'suffix';
+    type.dispatchEvent(new Event('change', { bubbles: true }));
+    expect([...query()]).toEqual([
+      ['item', 'new'],
+      ['form', 'ca & t'],
+      ['type', 'suffix'],
+      ['from', from],
+    ]);
+    expect(open().title).toMatch(/^Open the new entry form of “.+” in a new tab$/);
+
+    editor._cancelCreateEdit();
+    expect([...query()]).toEqual([['from', from]]);
+    expect(open().title).toBe(plain);
+  });
 });
