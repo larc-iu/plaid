@@ -310,6 +310,18 @@
                                 {:layers [(str layer-p) (str layer-q)] :value {:regex "h"}})
                           :body :results)))))))
 
+(deftest annotation-counts-reach-only-layers-in-scope
+  (let [{:keys [p q]} (world!)
+        span-layer! (fn [project] (str (id (h/create-span-layer admin-request (words-layer! project) "Gloss"))))
+        layer-p (span-layer! p)
+        layer-q (span-layer! q)
+        token (scoped "user2@example.com" p)
+        status (fn [body] (:status (call token :post "/api/v1/query/annotation-counts" body)))]
+    (doseq [body [{:layers [layer-q]} {:layers [layer-p layer-q]} {:layers [(str (random-uuid))]} {} "not a map"]]
+      (testing (pr-str body)
+        (is (= 403 (status body)))))
+    (is (= 200 (status {:layers [layer-p]})))))
+
 (deftest the-query-check-refuses-a-body-that-does-not-parse
   ;; A body the parser refuses used to pass the check "for the route to answer
   ;; as it answers anyone", so any route that borrowed the check was open to

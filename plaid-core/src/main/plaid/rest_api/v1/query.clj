@@ -11,6 +11,7 @@
   generic 500 so internal SQL/exception text never leaks to the caller."
   (:require [taoensso.timbre :as log]
             [plaid.rest-api.v1.auth :as pra]
+            [plaid.sql.annotation-counts :as annotation-counts]
             [plaid.sql.query.exec :as qe]
             [plaid.sql.token-counts :as token-counts]))
 
@@ -58,8 +59,9 @@
     {:plaid/token-scope pra/token-counts-token-scope
      :post {:summary (str "Count, per document, the tokens of each given token layer whose surface matches a regex "
                           "(`value`: {regex, flags?}), as a query's :value regex on a token decides. "
-                          "Body {layers: [ids], value: {regex}}. Returns {results: [[layerId, documentId, count]]}, "
-                          "a document with tokens of the layer and no match counting 0. Layers you cannot read are left out. "
+                          "Body {layers: [ids], value: {regex}, distinct-extents: boolean?}. Returns {results: [[layerId, documentId, count]]}. "
+                          "With distinct-extents true, tokens of a document with the same begin and end count once together. "
+                          "A document with tokens of the layer and no match counts 0. Layers you cannot read are left out. "
                           "Each text is read once, so it stays fast on a long document where the query language "
                           "slices every token's surface out of its text. It does not wait for a turn among the large queries, so a full queue of them never refuses it. "
                           "It writes nothing.")
@@ -69,10 +71,35 @@
             :handler (fn [{db :db user-id :user/id {body :body} :parameters}]
                        (try
                          {:status 200
-                          :body {:results (token-counts/counts db user-id (:layers body) (:value body))}}
+                          :body {:results (token-counts/counts db user-id (:layers body) (:value body) (:distinct-extents body))}}
                          (catch clojure.lang.ExceptionInfo e
                            (let [code (or (:code (ex-data e)) 500)]
                              (if (#{400 422} code)
                                {:status code :body (refusal-body e)}
                                (do (log/error e "Token count failed for user" user-id)
+                                   {:status 500 :body {:error "Internal error"}}))))))}}]
+   ["/query/annotation-counts"
+    {:plaid/token-scope pra/annotation-counts-token-scope
+     :post {:summary (str "Count, per document, the tokens with a value on each given span layer: covered by a span of the layer "
+                          "whose value is not null, empty or only white space. "
+                          "Body {layers: [span layer ids], metadata-keys: [keys]?, value: {regex, flags?}?}. "
+                          "metadata-keys (at most five) splits each count by the spans' values under those keys. "
+                          "value counts only the tokens whose surface matches, as token-counts does. "
+                          "Returns {results: [[layerId, documentId, ...values, count]]}, a row per combination of values, null for a span without the key. "
+                          "A document with no such token has no row, and a token under two spans of one layer counts once for each. "
+                          "Layers you cannot read are left out. Counts are kept until the document changes, so a list read again is fast. "
+                          "It runs within a query's time limit, and a count not kept waits for a turn among the large queries. "
+                          "It writes nothing.")
+            :plaid/idempotency :read
+            :openapi {:security [{:auth []}]}
+            :parameters {:body any?}
+            :handler (fn [{db :db user-id :user/id {body :body} :parameters}]
+                       (try
+                         {:status 200
+                          :body {:results (annotation-counts/counts db user-id (:layers body) (:metadata-keys body) (:value body))}}
+                         (catch clojure.lang.ExceptionInfo e
+                           (let [code (or (:code (ex-data e)) 500)]
+                             (if (#{400 422 503} code)
+                               {:status code :body (refusal-body e)}
+                               (do (log/error e "Annotation count failed for user" user-id)
                                    {:status 500 :body {:error "Internal error"}}))))))}}]])

@@ -277,7 +277,7 @@
 
 (def ^:dynamic ^:private *in-transaction?* false)
 
-(defn- deadline-from-now [] (+ (System/currentTimeMillis) *query-timeout-ms*))
+(defn deadline-from-now [] (+ (System/currentTimeMillis) *query-timeout-ms*))
 
 (defn- ms-left [deadline] (max 0 (- deadline (System/currentTimeMillis))))
 
@@ -374,7 +374,7 @@
 ;; have: twelve CPU-bound scans of one SQLite file do not run faster side by
 ;; side.
 
-(def ^:private heavy-query-permits 3)
+(def heavy-query-permits 3)
 
 (defonce ^:private ^java.util.concurrent.Semaphore heavy-queries
   ;; fair, so a query waits behind the ones that arrived before it

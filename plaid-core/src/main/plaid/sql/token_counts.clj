@@ -68,6 +68,14 @@
            (catch java.util.regex.PatternSyntaxException e
              (refuse! 400 (str "invalid regex: " (.getMessage e))))))))
 
+(defn matcher
+  "A regex spec as what counts by it: `:matches?`, a predicate on a surface,
+  and `:key`, which names the pattern in a cache. A 400 for a bad spec."
+  [spec]
+  (let [^Pattern pattern (pattern-of spec)]
+    {:matches? (clauses/canonical-finder pattern)
+     :key (str (.flags pattern) ":" (.pattern pattern))}))
+
 (defonce ^:private cache
   ;; [layer doc pattern] -> [[token count, document version] count], and
   ;; [layer doc nil] -> [[document version, created at] token count]
@@ -139,10 +147,29 @@
            (sort-by key)
            (mapv vec)))))
 
+(defn unmatched
+  "The ids of the tokens of `layer` whose surface the `matcher` does not find,
+  in the documents `docs`, at most 500. Read on `conn`, each text once."
+  [conn {:keys [matches?]} layer docs]
+  (let [bodies (atom {})
+        cut-in (fn [text]
+                 (or (get @bodies text)
+                     (let [cut (cp/slicer (or (ffirst (rest (rows conn {:select [:body] :from [:texts] :where [:= :id text]}))) ""))]
+                       ;; the tokens come text by text, so one is kept
+                       (reset! bodies {text cut})
+                       cut)))]
+    (into []
+          (keep (fn [[id text begin end]]
+                  (when-not (matches? ((cut-in text) (long begin) (long end))) id)))
+          (rest (rows conn {:select [:id :text_id :begin :end_] :from [:tokens]
+                            :where [:and [:= :token_layer_id layer] [:in :document_id (vec docs)]]
+                            :order-by [:document_id]})))))
+
 (defn- count-doc
   "The tokens of `layer` in `doc` whose surface `matches?`, read now: the
-  layer's tokens there, and the one text they lie in, read once."
-  [db matches? layer doc]
+  layer's tokens there, and the one text they lie in, read once. With
+  `extents?`, tokens of one extent count once together."
+  [db matches? extents? layer doc]
   (let [toks (rest (rows db {:select [:begin :end_ :text_id] :from [:tokens]
                              :where [:and [:= :token_layer_id layer] [:= :document_id doc]]}))
         text (nth (first toks) 2 nil)
@@ -150,21 +177,26 @@
                    (ffirst (rest (rows db {:select [:body] :from [:texts] :where [:= :id text]}))))
                  "")
         cut (cp/slicer body)]
-    (reduce (fn [acc [begin end]]
-              (if (matches? (cut (long begin) (long end))) (inc acc) acc))
-            0 toks)))
+    (count (into [] (comp (map (fn [[begin end]] [begin end]))
+                          (if extents? (distinct) identity)
+                          (filter (fn [[begin end]] (matches? (cut (long begin) (long end))))))
+                 toks))))
 
 (defn counts
   "For each of `layer-ids` the user can read, each document's count of tokens
   whose surface matches `value` (a regex spec), as `[[layer-id document-id n]]`.
   A document with tokens of the layer and no match counts 0. A layer the user
-  cannot read is left out, as a query's scope leaves it out."
-  [db user-id layer-ids value]
+  cannot read is left out, as a query's scope leaves it out. With
+  `distinct-extents`, tokens of a document with the same begin and end count
+  once together: how many words have a morpheme, where a word's morphemes all
+  have its extent."
+  [db user-id layer-ids value distinct-extents]
   (when-not (and (sequential? layer-ids) (every? string? layer-ids))
     (refuse! 400 "layers must be a list of token layer ids"))
-  (let [^Pattern pattern (pattern-of value)
-        matches? (clauses/canonical-finder pattern)
-        pkey (str (.flags pattern) ":" (.pattern pattern))
+  (when-not (contains? #{nil true false} distinct-extents)
+    (refuse! 400 "distinct-extents must be true or false"))
+  (let [{:keys [matches? key]} (matcher value)
+        pkey (if distinct-extents [key :extents] key)
         projects (resolve/effective-scope db user-id nil)
         ids (vec (distinct (map str/lower-case layer-ids)))
         layers (if (and (seq ids) (seq projects))
@@ -191,7 +223,7 @@
                 [had n] (when cached? (.get ^java.util.Map cache k))
                 n (if (and cached? (= had sig))
                     n
-                    (let [n (count-doc db matches? layer doc)]
+                    (let [n (count-doc db matches? distinct-extents layer doc)]
                       (when cached? (.put ^java.util.Map cache k [sig n]))
                       n))]
             (.add out [layer doc n])))

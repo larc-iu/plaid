@@ -682,12 +682,12 @@
           (when-not (and (seq ids) (every? #(in-scope? scope %) ids))
             scope-refusal)))))
 
-(defn token-counts-token-scope
-  "`:plaid/token-scope` for `/query/token-counts`: every layer the body's
-  `layers` names must be a token layer of a project in scope. The counts
-  read every project the user can read, so the token's scope is checked
-  here, on the layers themselves (C1-3)."
-  [request scope]
+(defn- counted-layers-token-scope
+  "`:plaid/token-scope` for the counts beside the query: every layer the
+  body's `layers` names must be a layer of `table` in a project in scope. The
+  counts read every project the user can read, so the token's scope is
+  checked here, on the layers themselves (C1-3)."
+  [table request scope]
   (let [layers (let [body (-> request :parameters :body)]
                  (when (map? body) (:layers body)))
         ids (when (and (sequential? layers) (every? string? layers))
@@ -695,11 +695,19 @@
         projects (when (seq ids)
                    (into {} (map (juxt (comp str/lower-case str :id) :project_id))
                          (psc/q (:db request) {:select [:id :project_id]
-                                               :from [:token_layers]
+                                               :from [table]
                                                :where [:in :id (vec ids)]})))]
     (when-not (and (some? ids)
                    (every? #(in-scope? scope (get projects %)) ids))
       scope-refusal)))
+
+(def token-counts-token-scope
+  "`:plaid/token-scope` for `/query/token-counts`."
+  (partial counted-layers-token-scope :token_layers))
+
+(def annotation-counts-token-scope
+  "`:plaid/token-scope` for `/query/annotation-counts`."
+  (partial counted-layers-token-scope :span_layers))
 
 (defn user-data-token-scope
   "`:plaid/token-scope` for the private data routes: one entry at a time,
