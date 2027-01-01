@@ -996,7 +996,7 @@ export const analysisCopyMutations = {
     );
   },
 
-  // "Make one morpheme" in a split word's popover: the word's morphemes go,
+  // "Clear morphemes" in a split word's popover: the word's morphemes go,
   // whoever made them, with their links and values, and one spelled like the
   // word is left. The word's own link and values stay. The first morpheme is
   // the one kept, reset as a re-analyze resets it, and it stores the word's
@@ -1010,7 +1010,7 @@ export const analysisCopyMutations = {
       return false;
     }
     if (!(token.morphemes?.length > 1)) return false;
-    const label = msg('Failed to make one morpheme');
+    const label = msg('Failed to clear morphemes');
     if (!this._canWrite(label)) return false;
     const strip = stripOf(token, storedPrecedences(this.layerInfo), { word: false });
     const made = created(this, { form: token.content });

@@ -407,7 +407,7 @@ test.describe('the popover rows', () => {
     expect(diag.failures).toEqual([]);
   });
 
-  test('"Make one morpheme" puts a split word back together', async ({ page }) => {
+  test('"Clear morphemes" puts a split word back together', async ({ page }) => {
     const diag = collectClientErrors(page);
     await seedAuth(page);
     await openAnalyzeTab(page, scratch.projectId, scratch.documentId);
@@ -421,19 +421,19 @@ test.describe('the popover rows', () => {
     await page.keyboard.press('Escape');
 
     await col.locator('[data-pop-opener^="vocab:"]').first().click();
-    await page.getByRole('button', { name: 'Make one morpheme' }).click();
+    await page.getByRole('button', { name: 'Clear morphemes' }).click();
     await expect.poll(() => formsIn(col)).toEqual(['aa']);
     await expect(gray(col)).toHaveText(['aa']);
     await expect.poll(storedForms).toContain('aa');
     expect(await storedForms()).not.toContain('a');
 
     // One entry in History, and its Undo brings both morphemes back.
-    await undoNewest(page, 'Make one morpheme');
+    await undoNewest(page, 'Clear morphemes');
     await expect.poll(async () => (await storedForms()).filter((x) => x === 'a')).toHaveLength(2);
     expect(diag.failures).toEqual([]);
   });
 
-  test('"Make one morpheme" asks before it deletes a person’s work, and Undo brings it back', async ({
+  test('"Clear morphemes" asks before it deletes a person’s work, and Undo brings it back', async ({
     page,
   }) => {
     const diag = collectClientErrors(page);
@@ -454,17 +454,17 @@ test.describe('the popover rows', () => {
     await openAnalyzeTab(page, scratch.projectId, scratch.documentId);
     const col = column(page, 'aa');
     await col.locator('[data-pop-opener^="vocab:"]').first().click();
-    await page.getByRole('button', { name: 'Make one morpheme' }).click();
+    await page.getByRole('button', { name: 'Clear morphemes' }).click();
     const question = page.locator('.igt-vocab-pop [role="alert"]');
     await expect(question).toHaveText(
-      'Making one morpheme deletes the link to “a”, Gloss “3”, Gloss “go”.',
+      'Clearing the morphemes deletes the link to “a”, Gloss “3”, Gloss “go”.',
     );
     await expect.poll(() => formsIn(col)).toEqual(['a', 'a']);
-    await page.getByRole('button', { name: 'Make one', exact: true }).click();
+    await page.getByRole('button', { name: 'Clear', exact: true }).click();
     await expect.poll(() => formsIn(col)).toEqual(['aa']);
     await expect.poll(storedWork).toEqual([[], []]);
 
-    await undoNewest(page, 'Make one morpheme');
+    await undoNewest(page, 'Clear morphemes');
     await expect.poll(storedWork).toEqual(work);
     expect((await storedForms()).filter((x) => x === 'a')).toHaveLength(2);
     expect(diag.failures).toEqual([]);

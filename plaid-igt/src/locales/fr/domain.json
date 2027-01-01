@@ -66,7 +66,7 @@
   "Failed to link the entry": "Échec de la liaison de l’entrée",
   "Failed to link the entry \"{entry}\"": "Échec de la liaison de l’entrée « {entry} »",
   "Failed to merge morphemes": "Échec de la fusion des morphèmes",
-  "Failed to make one morpheme": "Échec de la réduction à un seul morphème",
+  "Failed to clear morphemes": "Échec de l’effacement des morphèmes",
   "Failed to merge segments": "Échec de la fusion des segments",
   "Failed to merge sentence": "Échec de la fusion de la phrase",
   "Failed to merge tokens": "Échec de la fusion des tokens",

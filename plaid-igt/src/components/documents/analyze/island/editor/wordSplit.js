@@ -28,7 +28,7 @@ const lostWith = (morphemes) =>
 
 // Two rows of the link popover that change a word's morphemes: on the
 // morpheme of an unsplit word, the split into two lexicon entries
-// (domain/entrySplit.js), and on a split word, "Make one morpheme".
+// (domain/entrySplit.js), and on a split word, "Clear morphemes".
 export const wordSplit = {
   // The list's row for the split, null where none is offered. A morpheme with
   // a link has its entry already.
@@ -61,7 +61,7 @@ export const wordSplit = {
     );
   },
 
-  // "Make one morpheme" in a split word's popover. Not offered where the
+  // "Clear morphemes" in a split word's popover. Not offered where the
   // morphemes it deletes are hidden. Where a person made or confirmed a link or
   // a value of one, it is done on a second press, of the row that comes under a
   // line saying what goes, as with "Continues at" (vocabPopover.js _piecesRow).
@@ -80,7 +80,7 @@ export const wordSplit = {
     const rows = [
       {
         kind: 'one',
-        label: t('Make one morpheme'),
+        label: t('Clear morphemes'),
         title,
         onSelect: () => {
           if (!asks) return write();
@@ -93,9 +93,9 @@ export const wordSplit = {
     if (asks && this._popoverOneAsked) {
       rows.push({
         kind: 'one',
-        label: t('Make one'),
+        label: t('Clear'),
         title,
-        note: t('Making one morpheme deletes {items}.', { items: lostWith(word.morphemes) }),
+        note: t('Clearing the morphemes deletes {items}.', { items: lostWith(word.morphemes) }),
         onSelect: write,
       });
     }

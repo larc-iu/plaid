@@ -484,9 +484,9 @@
   "A cell of this word is not saved": "Une cellule de ce mot n’est pas enregistrée",
   "A cell of these words is not saved": "Une cellule de ces mots n’est pas enregistrée",
   "Split: {split}": "Couper : {split}",
-  "Make one morpheme": "Faire un seul morphème",
-  "Make one": "En faire un seul",
-  "Making one morpheme deletes {items}.": "La réduction à un seul morphème supprime {items}.",
+  "Clear morphemes": "Effacer les morphèmes",
+  "Clear": "Effacer",
+  "Clearing the morphemes deletes {items}.": "Effacer les morphèmes supprime {items}.",
   "the link to “{entry}”": "le lien vers « {entry} »",
   "{field} “{value}”": "{field} « {value} »",
   "Replace the morphemes of “{form}” with one, without their links and values": "Remplacer les morphèmes de « {form} » par un seul, sans leurs liens ni leurs valeurs"

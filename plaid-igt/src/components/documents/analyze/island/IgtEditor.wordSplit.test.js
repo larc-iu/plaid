@@ -10,7 +10,7 @@ import {
 import { notifyWarning } from '@/utils/feedback';
 
 // The two rows of the link popover that change a word's morphemes: the split
-// of an unsplit word into two lexicon entries, and "Make one morpheme".
+// of an unsplit word into two lexicon entries, and "Clear morphemes".
 
 vi.mock('@/utils/feedback', () => ({
   notifyWarning: vi.fn(),
@@ -242,15 +242,15 @@ describe('the split into two entries', () => {
   });
 });
 
-describe('Make one morpheme', () => {
-  const LABEL = 'Make one morpheme';
+describe('Clear morphemes', () => {
+  const LABEL = 'Clear morphemes';
   const button = (text) =>
     [...(pop()?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim() === text);
   const question = () => pop()?.querySelector('[role="alert"]')?.textContent.trim() ?? null;
   // Pressed, and the question answered: a person glossed the second `a`.
   const make = () => {
     click(row(LABEL));
-    click(button('Make one'));
+    click(button('Clear'));
   };
 
   it('asks first where a person glossed or linked a morpheme, and names what goes', async () => {
@@ -259,7 +259,9 @@ describe('Make one morpheme', () => {
     expect(question()).toBeNull();
     client.calls.length = 0;
     click(row(LABEL));
-    expect(question()).toBe('Making one morpheme deletes the link to “a”, Gloss “3”, Gloss “x”.');
+    expect(question()).toBe(
+      'Clearing the morphemes deletes the link to “a”, Gloss “3”, Gloss “x”.',
+    );
     expect(client.calls).toEqual([]);
     expect(word(doc, 1).morphemes).toHaveLength(2);
     // Closed unanswered, it asks anew.
@@ -277,10 +279,10 @@ describe('Make one morpheme', () => {
     expect(row(LABEL).className).toContain('is-active');
     key('Enter');
     key('Enter');
-    expect(question()).toContain('Making one morpheme deletes');
+    expect(question()).toContain('Clearing the morphemes deletes');
     expect(row(LABEL).className).toContain('is-active');
     key('ArrowDown');
-    expect(button('Make one').className).toContain('is-active');
+    expect(button('Clear').className).toContain('is-active');
     key('Enter');
     await settle(8);
     expect(cells('w-2')).toEqual(['aa']);
