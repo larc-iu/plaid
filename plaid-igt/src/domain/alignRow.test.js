@@ -121,6 +121,18 @@ describe('moveEdge', () => {
     expect(move(blocks, 1, 'begin', 12.5)).toEqual([{ index: 1, begin: 12.5, end: 14 }]);
   });
 
+  it('moves an out-of-date word alone, and a firm word beside it alone', () => {
+    // d is firm and ends at 12, where e, out of date, begins.
+    const blocks = laid(['d', 10, 12], ['e', 12, 14, 'ee']);
+    expect(blocks[1]).toMatchObject({ begin: 12, end: 14, state: 'outOfDate' });
+    for (const alone of [false, true]) {
+      expect(move(blocks, 1, 'begin', 12.5, alone)).toEqual([{ index: 1, begin: 12.5, end: 14 }]);
+      // It stops at the firm word's stored end.
+      expect(move(blocks, 1, 'begin', 11.5, alone)).toEqual([]);
+      expect(move(blocks, 0, 'end', 11.5, alone)).toEqual([{ index: 0, begin: 10, end: 11.5 }]);
+    }
+  });
+
   it('keeps whole milliseconds, and the edge it stops at as stored', () => {
     const blocks = laid(['a', 10, 11], ['b', 12.34567, 13]);
     expect(move(blocks, 0, 'end', 11.23456)[0].end).toBe(11.235);

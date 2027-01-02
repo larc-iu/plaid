@@ -109,8 +109,9 @@ const inPlace = ({ begin, end, timing }) =>
  * `[{ index, begin, end }]`, empty when the edge has not moved. `side` is
  * 'begin' or 'end'. The word takes its other edge as it is drawn. Where its
  * stored edge is a firm neighbour's too, that one's goes along, unless
- * `alone`. A word drawn by a guess has no edge to share: it moves alone, and
- * stops at any stored time drawn in its place, out of date or not. Every edge
+ * `alone`. Only two firm words share an edge. A word drawn by a guess, or one
+ * whose time is out of date, has none to share: it moves alone, and stops at
+ * any stored time drawn in its place, out of date or not. Every edge
  * stops at the segment's, at the firm word it comes to, and MIN_WORD short of
  * whatever it would leave nothing of.
  */
@@ -121,7 +122,8 @@ export const moveEdge = (blocks, segment, { index, side, time, alone = false }) 
   const other = side === 'end' ? 'begin' : 'end';
   const was = block[side];
   const beside = blocks[index + step];
-  const guessed = !inPlace(block);
+  // A time Plaid does not trust never moves one it does.
+  const guessed = block.state !== 'firm' || !inPlace(block);
   const shared = !alone && !guessed && beside?.state === 'firm' && meet(beside[other], was);
 
   let farthest;

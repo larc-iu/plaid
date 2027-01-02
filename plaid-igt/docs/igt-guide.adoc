@@ -601,7 +601,7 @@ A click on a word chooses it and plays it. One that is pale is chosen and not pl
 The line under the blocks gives the chosen word's time and, for a word that is not solid, the reason.
 
 Drag an edge of a block to move it.
-Two timed words that touch share the edge, so both change. Hold **Shift** to move the edge of the one word alone.
+Two solid words that touch share the edge, so both change. Hold **Shift** to move the edge of the one word alone. A pale word shares no edge: it moves alone, and a solid word beside it stays as it is.
 An edge stops at the segment's own, at the next timed word, and where a word would be shorter than 20 milliseconds.
 **Esc** during the drag puts it back.
 Moving an edge of a word with no time gives it its time, and its neighbours with no time share the room that is left.
