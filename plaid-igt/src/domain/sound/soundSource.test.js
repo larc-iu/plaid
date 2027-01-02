@@ -58,9 +58,30 @@ describe('an MP3', () => {
     const { samples, rate, start } = await source.cut(1, 1.25, null);
     expect({ rate, start }).toEqual({ rate: 16000, start: 16000 });
     expect(samples).toHaveLength(4000);
-    // Sample 16000 is in frame 27, and 20 come before it.
-    expect(samples[0]).toBe(16000 - 7 * 576);
-    expect(decode.mock.calls[0][0].byteLength).toBe(144 * (35 - 7));
+    // Sample 16000 is in frame 27. Two are laid under it, and the 255 bytes the
+    // first of those may borrow are in the two before them.
+    expect(samples[0]).toBe(16000 - 23 * 576);
+    expect(decode.mock.calls[0][0].byteLength).toBe(144 * (35 - 23));
+  });
+
+  it('is cut with every frame its first ones may borrow from, however small they are', async () => {
+    // A stereo MP3 at 24 kHz and 8 kbit/s, whose frames hold 3 bytes of sound
+    // each, and a frame borrows from up to 255 bytes before it.
+    const size = 24;
+    const bytes = new Uint8Array(400 * size);
+    for (let at = 0; at < bytes.length; at += size) bytes.set([0xff, 0xf3, 0x14, 0], at);
+    const decode = vi.fn(async (buffer) => {
+      const length = (buffer.byteLength / size) * 576;
+      return { length, numberOfChannels: 1, getChannelData: () => new Float32Array(length) };
+    });
+    const source = await openSoundSource({
+      blob: new Blob([bytes]),
+      duration: 400 * 0.024,
+      heldLimit: HELD,
+      decode,
+    });
+    await source.cut(300 * 0.024, 301 * 0.024, null);
+    expect(decode.mock.calls[0][0].byteLength / size - 1).toBeGreaterThanOrEqual(85);
   });
 
   it('is decoded whole when a stretch of it decodes to another length', async () => {

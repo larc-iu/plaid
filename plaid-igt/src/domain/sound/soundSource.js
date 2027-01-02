@@ -18,9 +18,28 @@ import { wavSampleReader } from './wavSamples.js';
 /** The longest recording decoded whole, in seconds. */
 export const WHOLE_DECODE_LIMIT = 20 * 60;
 
-// Frames decoded before the ones asked for. A frame borrows bytes from as
-// many as 12 before it, and its first half is laid over the one before it.
-const FRAMES_BEFORE = 20;
+// An MP3's frame borrows up to this many bytes from the ones before it,
+// counting only what they hold besides their headers. In a file of 8 kbit/s, or
+// in the silence of one of variable bitrate, a frame holds so few that they
+// are over a hundred frames back.
+const borrowed = ({ version }) => (version === 3 ? 511 : 255);
+// The most of a frame that is not sound: its header, a checksum and how its
+// sound is laid out.
+const headerBytes = ({ version, channels }) =>
+  6 + (version === 3 ? (channels === 1 ? 17 : 32) : channels === 1 ? 9 : 17);
+// A frame's sound is laid over the one before it, twice on its way out.
+const FRAMES_UNDER = 2;
+
+// The first frame to decode for frame `index` to come out right.
+const decodeFrom = (frames, index) => {
+  let at = Math.max(0, index - FRAMES_UNDER);
+  const empty = headerBytes(frames);
+  for (let need = borrowed(frames); at > 0 && need > 0; ) {
+    at -= 1;
+    need -= Math.max(0, frames.sizes[at] - empty);
+  }
+  return at;
+};
 
 // Read at once from the server to tell what a file is. A WAV's header is
 // nearly always in it.
@@ -79,7 +98,7 @@ const mp3Source = (blob, frames, decode, whole) => {
       if (last === first) return { samples: new Float32Array(0), rate, start: first };
       // A decoder leaves the delay out of the sound, so the sound's sample n
       // is the frames' sample n + delay.
-      const firstFrame = Math.max(0, Math.floor((first + delay) / perFrame) - FRAMES_BEFORE);
+      const firstFrame = decodeFrom(frames, Math.floor((first + delay) / perFrame));
       const lastFrame = Math.min(count - 1, Math.floor((last - 1 + delay) / perFrame));
       const bytes = await bytesOf(blob, offsets[firstFrame], offsets[lastFrame] + sizes[lastFrame]);
       const decoded = await decode(bytes.buffer, rate);
