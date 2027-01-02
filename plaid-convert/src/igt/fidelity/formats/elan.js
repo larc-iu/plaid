@@ -461,6 +461,19 @@ export default {
         'user, 2026-09-17: metadata no field declares is exported by no format except the native archive',
     },
     'token.wordExtraMetadata': NO_ANNOTATION_METADATA,
+    'token.wordTime': {
+      carried: 'changed',
+      drops: true,
+      how: 'Comes back from the Word time tier, its begin and end rounded to whole milliseconds. A time is written where it lies inside the time its sentence has in the file and meets no other word’s on the same tier, so a word whose sentence is written without a time loses its own (alignment.times).',
+    },
+    'token.wordTimeUnusable': {
+      carried: false,
+      kind: 'ruled',
+      why: 'A time that is out of date or out of place is not written, and the export counts it.',
+      ruling:
+        'word times design, 2027-01-02: out-of-date times are left out of every export but the native archive',
+    },
+    'token.wordTimeProvenance': PROV_LOST,
     'token.segmentedWord': carried,
     'token.singleStoredMorpheme': {
       carried: 'changed',

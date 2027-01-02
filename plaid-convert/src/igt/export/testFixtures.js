@@ -497,3 +497,55 @@ export const makeMultilingualVocab = () => ({
     { id: 'h3none', form: 'c', metadata: { parent: 'h3', senseOrder: 4 } },
   ],
 });
+
+/**
+ * Two speakers, who talk at once, with times on some words. Ana's "pa" has
+ * none, Ben's "ro" was typed over after its time was set, and the last
+ * sentence has no segment, so the time of its "lu" is out of place.
+ */
+export function makeWordTimesDoc() {
+  const body = 'mi pa to.\nso ro\nka ti, ne\nlu';
+  const timings = {
+    mi: { begin: 1.2, end: 1.5, of: 'mi' },
+    to: { begin: 2.1004, end: 2.75, of: 'to', prov: 'inferred', provSource: 'aligner' },
+    so: { begin: 2.5, end: 3, of: 'so' },
+    ro: { begin: 3, end: 3.4, of: 'roo' },
+    ka: { begin: 4, end: 4.4, of: 'ka' },
+    ti: { begin: 4.4, end: 4.9, of: 'ti' },
+    ne: { begin: 5.25, end: 6, of: 'ne' },
+    lu: { begin: 7, end: 7.5, of: 'lu' },
+  };
+  let at = 0;
+  const sortedSentences = body.split('\n').map((line, si) => {
+    const begin = at;
+    at += line.length + 1;
+    const pieces = [...line.matchAll(/[a-z]+|[^a-z]+/g)].map(({ 0: content, index }) => {
+      if (!/[a-z]/.test(content)) return { type: 'gap', content, isToken: false };
+      return {
+        type: 'token',
+        id: `w-${content}`,
+        begin: begin + index,
+        end: begin + index + content.length,
+        content,
+        metadata: timings[content] ? { timing: timings[content] } : {},
+        orthographies: {},
+        annotations: { POS: span('N') },
+        vocabItem: null,
+        morphemes: [],
+      };
+    });
+    const tokens = pieces.filter((p) => p.type === 'token');
+    return { ...makeSentence({ begin, end: begin + line.length, tokens, pieces }), id: `s${si}` };
+  });
+  const [s0, s1, s2] = sortedSentences;
+  return {
+    document: { id: 'd1', name: 'Times', mediaUrl: null, metadata: {} },
+    body,
+    sortedSentences,
+    alignmentTokens: [
+      makeAlignmentToken('a0', s0.begin, s0.end, 1, 3, 'Ana'),
+      makeAlignmentToken('a1', s1.begin, s1.end, 2.5, 3.5, 'Ben'),
+      makeAlignmentToken('a2', s2.begin, s2.end, 4, 6, 'Ana'),
+    ],
+  };
+}

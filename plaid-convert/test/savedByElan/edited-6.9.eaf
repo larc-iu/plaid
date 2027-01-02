@@ -1,0 +1,239 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="plaid-igt" DATE="2027-01-02T01:33:52+00:00"
+    FORMAT="3.0" VERSION="3.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.mpi.nl/tools/elan/EAFv3.0.xsd">
+    <HEADER MEDIA_FILE="" TIME_UNITS="milliseconds">
+        <PROPERTY NAME="documentName">Times</PROPERTY>
+        <PROPERTY NAME="plaid-igt:wordTimes">a1t:a1 a3t:a3 a5t:a5 a8t:a8 a9t:a9 a10t:a10</PROPERTY>
+        <PROPERTY NAME="URN">urn:nl-mpi-tools-elan-eaf:922d5f07-9cb7-457a-bf6a-3ba18a078dc2</PROPERTY>
+        <PROPERTY NAME="lastUsedAnnotationId">23</PROPERTY>
+    </HEADER>
+    <TIME_ORDER>
+        <TIME_SLOT TIME_SLOT_ID="ts1" TIME_VALUE="1000"/>
+        <TIME_SLOT TIME_SLOT_ID="ts2" TIME_VALUE="1250"/>
+        <TIME_SLOT TIME_SLOT_ID="ts3" TIME_VALUE="1600"/>
+        <TIME_SLOT TIME_SLOT_ID="ts4" TIME_VALUE="2100"/>
+        <TIME_SLOT TIME_SLOT_ID="ts5" TIME_VALUE="2500"/>
+        <TIME_SLOT TIME_SLOT_ID="ts6" TIME_VALUE="2500"/>
+        <TIME_SLOT TIME_SLOT_ID="ts7" TIME_VALUE="2750"/>
+        <TIME_SLOT TIME_SLOT_ID="ts8" TIME_VALUE="3000"/>
+        <TIME_SLOT TIME_SLOT_ID="ts9" TIME_VALUE="3000"/>
+        <TIME_SLOT TIME_SLOT_ID="ts10" TIME_VALUE="3100"/>
+        <TIME_SLOT TIME_SLOT_ID="ts11" TIME_VALUE="3300"/>
+        <TIME_SLOT TIME_SLOT_ID="ts12" TIME_VALUE="3500"/>
+        <TIME_SLOT TIME_SLOT_ID="ts13" TIME_VALUE="4000"/>
+        <TIME_SLOT TIME_SLOT_ID="ts14" TIME_VALUE="4000"/>
+        <TIME_SLOT TIME_SLOT_ID="ts15" TIME_VALUE="4400"/>
+        <TIME_SLOT TIME_SLOT_ID="ts16" TIME_VALUE="4400"/>
+        <TIME_SLOT TIME_SLOT_ID="ts17" TIME_VALUE="4900"/>
+        <TIME_SLOT TIME_SLOT_ID="ts18" TIME_VALUE="5250"/>
+        <TIME_SLOT TIME_SLOT_ID="ts19" TIME_VALUE="6000"/>
+        <TIME_SLOT TIME_SLOT_ID="ts20" TIME_VALUE="6000"/>
+        <TIME_SLOT TIME_SLOT_ID="ts21"/>
+        <TIME_SLOT TIME_SLOT_ID="ts22"/>
+    </TIME_ORDER>
+    <TIER LINGUISTIC_TYPE_REF="Sentence" PARTICIPANT="Ana" TIER_ID="Sentence@Ana">
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a4"
+                TIME_SLOT_REF1="ts1" TIME_SLOT_REF2="ts8">
+                <ANNOTATION_VALUE>mi pa to.</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a11"
+                TIME_SLOT_REF1="ts13" TIME_SLOT_REF2="ts20">
+                <ANNOTATION_VALUE>ka ti, ne</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+    </TIER>
+    <TIER LINGUISTIC_TYPE_REF="Segment" PARENT_REF="Sentence@Ana"
+        PARTICIPANT="Ana" TIER_ID="Segment@Ana"/>
+    <TIER LINGUISTIC_TYPE_REF="Word" PARENT_REF="Sentence@Ana"
+        PARTICIPANT="Ana" TIER_ID="Word@Ana">
+        <ANNOTATION>
+            <REF_ANNOTATION ANNOTATION_ID="a1" ANNOTATION_REF="a4">
+                <ANNOTATION_VALUE>mi</ANNOTATION_VALUE>
+            </REF_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <REF_ANNOTATION ANNOTATION_ID="a2" ANNOTATION_REF="a4" PREVIOUS_ANNOTATION="a1">
+                <ANNOTATION_VALUE>pa</ANNOTATION_VALUE>
+            </REF_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <REF_ANNOTATION ANNOTATION_ID="a3" ANNOTATION_REF="a4" PREVIOUS_ANNOTATION="a2">
+                <ANNOTATION_VALUE>to</ANNOTATION_VALUE>
+            </REF_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <REF_ANNOTATION ANNOTATION_ID="a8" ANNOTATION_REF="a11">
+                <ANNOTATION_VALUE>ka</ANNOTATION_VALUE>
+            </REF_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <REF_ANNOTATION ANNOTATION_ID="a9" ANNOTATION_REF="a11" PREVIOUS_ANNOTATION="a8">
+                <ANNOTATION_VALUE>tii</ANNOTATION_VALUE>
+            </REF_ANNOTATION>
+        </ANNOTATION>
+    </TIER>
+    <TIER LINGUISTIC_TYPE_REF="Word time" PARENT_REF="Sentence@Ana"
+        PARTICIPANT="Ana" TIER_ID="WT@Ana">
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a1t"
+                TIME_SLOT_REF1="ts2" TIME_SLOT_REF2="ts3">
+                <ANNOTATION_VALUE>mi</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a3t"
+                TIME_SLOT_REF1="ts4" TIME_SLOT_REF2="ts7">
+                <ANNOTATION_VALUE>to</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a8t"
+                TIME_SLOT_REF1="ts14" TIME_SLOT_REF2="ts15">
+                <ANNOTATION_VALUE>ka</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a9t"
+                TIME_SLOT_REF1="ts16" TIME_SLOT_REF2="ts17">
+                <ANNOTATION_VALUE>ti</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a10t"
+                TIME_SLOT_REF1="ts18" TIME_SLOT_REF2="ts19">
+                <ANNOTATION_VALUE>ne</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+    </TIER>
+    <TIER LINGUISTIC_TYPE_REF="Annotation" PARENT_REF="Word@Ana"
+        PARTICIPANT="Ana" TIER_ID="POS@Ana">
+        <ANNOTATION>
+            <REF_ANNOTATION ANNOTATION_ID="a14" ANNOTATION_REF="a1">
+                <ANNOTATION_VALUE>N</ANNOTATION_VALUE>
+            </REF_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <REF_ANNOTATION ANNOTATION_ID="a15" ANNOTATION_REF="a2">
+                <ANNOTATION_VALUE>N</ANNOTATION_VALUE>
+            </REF_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <REF_ANNOTATION ANNOTATION_ID="a16" ANNOTATION_REF="a3">
+                <ANNOTATION_VALUE>N</ANNOTATION_VALUE>
+            </REF_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <REF_ANNOTATION ANNOTATION_ID="a17" ANNOTATION_REF="a8">
+                <ANNOTATION_VALUE>N</ANNOTATION_VALUE>
+            </REF_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <REF_ANNOTATION ANNOTATION_ID="a18" ANNOTATION_REF="a9">
+                <ANNOTATION_VALUE>N</ANNOTATION_VALUE>
+            </REF_ANNOTATION>
+        </ANNOTATION>
+    </TIER>
+    <TIER LINGUISTIC_TYPE_REF="Morph" PARENT_REF="Word@Ana"
+        PARTICIPANT="Ana" TIER_ID="Morph@Ana"/>
+    <TIER LINGUISTIC_TYPE_REF="Sentence" PARTICIPANT="Ben" TIER_ID="Sentence@Ben">
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a7"
+                TIME_SLOT_REF1="ts5" TIME_SLOT_REF2="ts12">
+                <ANNOTATION_VALUE>so ro</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+    </TIER>
+    <TIER LINGUISTIC_TYPE_REF="Segment" PARENT_REF="Sentence@Ben"
+        PARTICIPANT="Ben" TIER_ID="Segment@Ben"/>
+    <TIER LINGUISTIC_TYPE_REF="Word" PARENT_REF="Sentence@Ben"
+        PARTICIPANT="Ben" TIER_ID="Word@Ben">
+        <ANNOTATION>
+            <REF_ANNOTATION ANNOTATION_ID="a5" ANNOTATION_REF="a7">
+                <ANNOTATION_VALUE>so</ANNOTATION_VALUE>
+            </REF_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <REF_ANNOTATION ANNOTATION_ID="a6" ANNOTATION_REF="a7" PREVIOUS_ANNOTATION="a5">
+                <ANNOTATION_VALUE>ro</ANNOTATION_VALUE>
+            </REF_ANNOTATION>
+        </ANNOTATION>
+    </TIER>
+    <TIER LINGUISTIC_TYPE_REF="Word time" PARENT_REF="Sentence@Ben"
+        PARTICIPANT="Ben" TIER_ID="Word time@Ben">
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a5t"
+                TIME_SLOT_REF1="ts6" TIME_SLOT_REF2="ts9">
+                <ANNOTATION_VALUE>so</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a23"
+                TIME_SLOT_REF1="ts10" TIME_SLOT_REF2="ts11">
+                <ANNOTATION_VALUE>ro</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+    </TIER>
+    <TIER LINGUISTIC_TYPE_REF="Annotation" PARENT_REF="Word@Ben"
+        PARTICIPANT="Ben" TIER_ID="POS@Ben">
+        <ANNOTATION>
+            <REF_ANNOTATION ANNOTATION_ID="a20" ANNOTATION_REF="a5">
+                <ANNOTATION_VALUE>N</ANNOTATION_VALUE>
+            </REF_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <REF_ANNOTATION ANNOTATION_ID="a21" ANNOTATION_REF="a6">
+                <ANNOTATION_VALUE>N</ANNOTATION_VALUE>
+            </REF_ANNOTATION>
+        </ANNOTATION>
+    </TIER>
+    <TIER LINGUISTIC_TYPE_REF="Morph" PARENT_REF="Word@Ben"
+        PARTICIPANT="Ben" TIER_ID="Morph@Ben"/>
+    <TIER LINGUISTIC_TYPE_REF="Sentence" TIER_ID="Sentence">
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a13"
+                TIME_SLOT_REF1="ts21" TIME_SLOT_REF2="ts22">
+                <ANNOTATION_VALUE>lu</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+    </TIER>
+    <TIER LINGUISTIC_TYPE_REF="Segment" PARENT_REF="Sentence" TIER_ID="Segment"/>
+    <TIER LINGUISTIC_TYPE_REF="Word" PARENT_REF="Sentence" TIER_ID="Word">
+        <ANNOTATION>
+            <REF_ANNOTATION ANNOTATION_ID="a12" ANNOTATION_REF="a13">
+                <ANNOTATION_VALUE>lu</ANNOTATION_VALUE>
+            </REF_ANNOTATION>
+        </ANNOTATION>
+    </TIER>
+    <TIER LINGUISTIC_TYPE_REF="Word time" PARENT_REF="Sentence" TIER_ID="Word time"/>
+    <TIER LINGUISTIC_TYPE_REF="Annotation" PARENT_REF="Word" TIER_ID="POS">
+        <ANNOTATION>
+            <REF_ANNOTATION ANNOTATION_ID="a22" ANNOTATION_REF="a12">
+                <ANNOTATION_VALUE>N</ANNOTATION_VALUE>
+            </REF_ANNOTATION>
+        </ANNOTATION>
+    </TIER>
+    <TIER LINGUISTIC_TYPE_REF="Morph" PARENT_REF="Word" TIER_ID="Morph"/>
+    <LINGUISTIC_TYPE GRAPHIC_REFERENCES="false"
+        LINGUISTIC_TYPE_ID="Sentence" TIME_ALIGNABLE="true"/>
+    <LINGUISTIC_TYPE CONSTRAINTS="Included_In"
+        GRAPHIC_REFERENCES="false" LINGUISTIC_TYPE_ID="Segment" TIME_ALIGNABLE="true"/>
+    <LINGUISTIC_TYPE CONSTRAINTS="Symbolic_Subdivision"
+        GRAPHIC_REFERENCES="false" LINGUISTIC_TYPE_ID="Word" TIME_ALIGNABLE="false"/>
+    <LINGUISTIC_TYPE CONSTRAINTS="Symbolic_Subdivision"
+        GRAPHIC_REFERENCES="false" LINGUISTIC_TYPE_ID="Morph" TIME_ALIGNABLE="false"/>
+    <LINGUISTIC_TYPE CONSTRAINTS="Symbolic_Association"
+        GRAPHIC_REFERENCES="false" LINGUISTIC_TYPE_ID="Annotation" TIME_ALIGNABLE="false"/>
+    <LINGUISTIC_TYPE CONSTRAINTS="Included_In"
+        GRAPHIC_REFERENCES="false" LINGUISTIC_TYPE_ID="Word time" TIME_ALIGNABLE="true"/>
+    <CONSTRAINT
+        DESCRIPTION="Time subdivision of parent annotation's time interval, no time gaps allowed within this interval" STEREOTYPE="Time_Subdivision"/>
+    <CONSTRAINT
+        DESCRIPTION="Symbolic subdivision of a parent annotation. Annotations refering to the same parent are ordered" STEREOTYPE="Symbolic_Subdivision"/>
+    <CONSTRAINT DESCRIPTION="1-1 association with a parent annotation" STEREOTYPE="Symbolic_Association"/>
+    <CONSTRAINT
+        DESCRIPTION="Time alignable annotations within the parent annotation's time interval, gaps are allowed" STEREOTYPE="Included_In"/>
+</ANNOTATION_DOCUMENT>
