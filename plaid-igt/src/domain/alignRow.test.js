@@ -54,6 +54,14 @@ describe('layoutWords', () => {
     expect(laid(['a', 9, 13], ['b', 11, 12]).map((b) => b.state)).toEqual(['broken', 'firm']);
   });
 
+  it('takes words that touch as floats add up for words that touch', () => {
+    const blocks = laid(['a', 10.1, 10.1 + 0.2], ['b', 10.3, 10.3 + 0.6], ['c', 10.9, 14 + 1e-9]);
+    expect(blocks.map((b) => b.state)).toEqual(['firm', 'firm', 'firm']);
+    const moved = moveEdge(blocks, SEGMENT, { index: 1, side: 'end', time: 11 });
+    expect(moved.map((m) => m.index)).toEqual([1, 2]);
+    expect(moved[0].end).toBe(moved[1].begin);
+  });
+
   it('marks a word with no room', () => {
     const blocks = laid(['a', 10, 12], 'b', ['c', 12, 14]);
     expect(blocks[1]).toMatchObject({ begin: 12, end: 12, cramped: true });

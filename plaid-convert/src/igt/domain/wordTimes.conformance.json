@@ -1084,6 +1084,40 @@
         "prov": "inferred",
         "provSource": "service:aligner"
       }
+    },
+    {
+      "about": "just under a millionth of a second over each edge is inside",
+      "timing": {
+        "begin": 0.9999991,
+        "end": 2.0000009,
+        "of": "a"
+      },
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 2
+      },
+      "gives": {
+        "begin": 0.9999991,
+        "end": 2.0000009,
+        "of": "a"
+      }
+    },
+    {
+      "about": "just over a millionth of a second over an edge is trimmed",
+      "timing": {
+        "begin": 1.5,
+        "end": 2.0000011,
+        "of": "a"
+      },
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 2
+      },
+      "gives": {
+        "begin": 1.5,
+        "end": 2,
+        "of": "a"
+      }
     }
   ],
   "patches": [
@@ -1389,7 +1423,7 @@
       "gives": "outside"
     },
     {
-      "about": "a hair past the segment's end",
+      "about": "on the segment's end, as floats add up",
       "words": [
         {
           "text": "a",
@@ -1403,7 +1437,7 @@
         "timeBegin": 0,
         "timeEnd": 0.3
       },
-      "gives": "outside"
+      "gives": null
     },
     {
       "about": "the whole segment",
@@ -1421,6 +1455,249 @@
         "timeEnd": 3
       },
       "gives": null
+    },
+    {
+      "about": "on the word before, as floats add up",
+      "words": [
+        {
+          "text": "a",
+          "timing": {
+            "begin": 0,
+            "end": 0.30000000000000004,
+            "of": "a"
+          }
+        },
+        {
+          "text": "b",
+          "timing": null
+        }
+      ],
+      "index": 1,
+      "begin": 0.3,
+      "end": 1,
+      "segment": {
+        "timeBegin": 0,
+        "timeEnd": 3
+      },
+      "gives": null
+    },
+    {
+      "about": "on the word after, as floats add up",
+      "words": [
+        {
+          "text": "a",
+          "timing": null
+        },
+        {
+          "text": "b",
+          "timing": {
+            "begin": 0.3,
+            "end": 1,
+            "of": "b"
+          }
+        }
+      ],
+      "index": 0,
+      "begin": 0,
+      "end": 0.30000000000000004,
+      "segment": {
+        "timeBegin": 0,
+        "timeEnd": 3
+      },
+      "gives": null
+    },
+    {
+      "about": "a millionth of a second into the word before",
+      "words": [
+        {
+          "text": "a",
+          "timing": {
+            "begin": 0,
+            "end": 1e-6,
+            "of": "a"
+          }
+        },
+        {
+          "text": "b",
+          "timing": null
+        }
+      ],
+      "index": 1,
+      "begin": 0,
+      "end": 1,
+      "segment": {
+        "timeBegin": 0,
+        "timeEnd": 3
+      },
+      "gives": null
+    },
+    {
+      "about": "just under a millionth of a second into the word before",
+      "words": [
+        {
+          "text": "a",
+          "timing": {
+            "begin": 0,
+            "end": 1.0000009,
+            "of": "a"
+          }
+        },
+        {
+          "text": "b",
+          "timing": null
+        }
+      ],
+      "index": 1,
+      "begin": 1,
+      "end": 2,
+      "segment": {
+        "timeBegin": 0,
+        "timeEnd": 3
+      },
+      "gives": null
+    },
+    {
+      "about": "just over a millionth of a second into the word before",
+      "words": [
+        {
+          "text": "a",
+          "timing": {
+            "begin": 0,
+            "end": 1.0000011,
+            "of": "a"
+          }
+        },
+        {
+          "text": "b",
+          "timing": null
+        }
+      ],
+      "index": 1,
+      "begin": 1,
+      "end": 2,
+      "segment": {
+        "timeBegin": 0,
+        "timeEnd": 3
+      },
+      "gives": "overlap"
+    },
+    {
+      "about": "just under a millionth of a second into the word after",
+      "words": [
+        {
+          "text": "a",
+          "timing": null
+        },
+        {
+          "text": "b",
+          "timing": {
+            "begin": 1,
+            "end": 2,
+            "of": "b"
+          }
+        }
+      ],
+      "index": 0,
+      "begin": 0,
+      "end": 1.0000009,
+      "segment": {
+        "timeBegin": 0,
+        "timeEnd": 3
+      },
+      "gives": null
+    },
+    {
+      "about": "just over a millionth of a second into the word after",
+      "words": [
+        {
+          "text": "a",
+          "timing": null
+        },
+        {
+          "text": "b",
+          "timing": {
+            "begin": 1,
+            "end": 2,
+            "of": "b"
+          }
+        }
+      ],
+      "index": 0,
+      "begin": 0,
+      "end": 1.0000011,
+      "segment": {
+        "timeBegin": 0,
+        "timeEnd": 3
+      },
+      "gives": "overlap"
+    },
+    {
+      "about": "just under a millionth of a second before the segment",
+      "words": [
+        {
+          "text": "a",
+          "timing": null
+        }
+      ],
+      "index": 0,
+      "begin": 0.9999991,
+      "end": 2,
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 2
+      },
+      "gives": null
+    },
+    {
+      "about": "just over a millionth of a second before the segment",
+      "words": [
+        {
+          "text": "a",
+          "timing": null
+        }
+      ],
+      "index": 0,
+      "begin": 0.9999989,
+      "end": 2,
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 2
+      },
+      "gives": "outside"
+    },
+    {
+      "about": "just under a millionth of a second after the segment",
+      "words": [
+        {
+          "text": "a",
+          "timing": null
+        }
+      ],
+      "index": 0,
+      "begin": 1,
+      "end": 2.0000009,
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 2
+      },
+      "gives": null
+    },
+    {
+      "about": "just over a millionth of a second after the segment",
+      "words": [
+        {
+          "text": "a",
+          "timing": null
+        }
+      ],
+      "index": 0,
+      "begin": 1,
+      "end": 2.0000011,
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 2
+      },
+      "gives": "outside"
     }
   ],
   "segments": [
@@ -1721,6 +1998,140 @@
       ],
       "outOfDate": [],
       "usable": [0, 2]
+    },
+    {
+      "about": "neighbours that touch, as floats add up",
+      "words": [
+        {
+          "text": "a",
+          "timing": {
+            "begin": 0.1,
+            "end": 0.30000000000000004,
+            "of": "a"
+          }
+        },
+        {
+          "text": "b",
+          "timing": {
+            "begin": 0.3,
+            "end": 0.8999999999999999,
+            "of": "b"
+          }
+        },
+        {
+          "text": "c",
+          "timing": {
+            "begin": 0.8999999999999998,
+            "end": 1,
+            "of": "c"
+          }
+        }
+      ],
+      "segment": {
+        "timeBegin": 0,
+        "timeEnd": 3
+      },
+      "problems": [],
+      "outOfDate": [],
+      "usable": [0, 1, 2]
+    },
+    {
+      "about": "just under a millionth of a second over each other, and out of the segment",
+      "words": [
+        {
+          "text": "a",
+          "timing": {
+            "begin": 0.9999991,
+            "end": 1.5000009,
+            "of": "a"
+          }
+        },
+        {
+          "text": "b",
+          "timing": {
+            "begin": 1.5,
+            "end": 2.0000009,
+            "of": "b"
+          }
+        }
+      ],
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 2
+      },
+      "problems": [],
+      "outOfDate": [],
+      "usable": [0, 1]
+    },
+    {
+      "about": "just over a millionth of a second over each other",
+      "words": [
+        {
+          "text": "a",
+          "timing": {
+            "begin": 1,
+            "end": 1.5000011,
+            "of": "a"
+          }
+        },
+        {
+          "text": "b",
+          "timing": {
+            "begin": 1.5,
+            "end": 2,
+            "of": "b"
+          }
+        }
+      ],
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 2
+      },
+      "problems": [
+        {
+          "index": 1,
+          "problem": "overlap"
+        }
+      ],
+      "outOfDate": [],
+      "usable": [0]
+    },
+    {
+      "about": "just over a millionth of a second out of the segment",
+      "words": [
+        {
+          "text": "a",
+          "timing": {
+            "begin": 0.9999989,
+            "end": 1.5,
+            "of": "a"
+          }
+        },
+        {
+          "text": "b",
+          "timing": {
+            "begin": 1.5,
+            "end": 2.0000011,
+            "of": "b"
+          }
+        }
+      ],
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 2
+      },
+      "problems": [
+        {
+          "index": 0,
+          "problem": "outside"
+        },
+        {
+          "index": 1,
+          "problem": "outside"
+        }
+      ],
+      "outOfDate": [],
+      "usable": []
     }
   ]
 }
