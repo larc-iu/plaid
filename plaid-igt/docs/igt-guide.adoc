@@ -507,7 +507,7 @@ Both are off at first, and this browser remembers how you left them.
 They are drawn at 100 pixels a second and closer. Further out the waveform is shown.
 
 The spectrogram runs from 0 to 5,000 Hz, darker where the sound is louder.
-The numbers at the left are the pitch in Hz, spaced evenly by semitone.
+The numbers at the right are the pitch in Hz, spaced evenly by semitone.
 The sliders button beside **Pitch** sets the lowest and highest pitch to look for, for each speaker in the document: 75 to 500 Hz unless you change it, kept in this browser.
 A segment's line is found in its speaker's range, and the line outside any segment in the range of **No speaker**.
 Where two segments overlap, the one that starts first has the line.

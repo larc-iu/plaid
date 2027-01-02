@@ -4,13 +4,17 @@ import { openSoundSource } from '../../../domain/sound/soundSource.js';
 import { readRange } from '../../../domain/media/mediaRange.js';
 import { PLAY_FROM_FILE_LIMIT } from './useMediaOperations.js';
 
+// A decode shorter than this, in milliseconds, is not said.
+const DECODE_SAID_AFTER = 400;
+
 /**
  * The spectrogram and pitch of the recording on the Media tab
- * (soundAnalysis.js): `{ analysis, unavailable, levelOf }`.
+ * (soundAnalysis.js): `{ analysis, unavailable, decoding, levelOf }`.
  *
  * `analysis` is null while there is no recording. `unavailable` is whether
  * its sound cannot be read a stretch at a time and it is too long, or too
- * large, to decode whole. `levelOf(channel)` is the level its loudness is
+ * large, to decode whole. `decoding` is whether it is being decoded whole, and
+ * has been for a moment. `levelOf(channel)` is the level its loudness is
  * judged against, null until the waveform is there: the waveform's own, which
  * is a high percentile of the whole recording's peaks, so one door slam does
  * not set it. `channel` is null for a recording whose channels are not
@@ -28,6 +32,7 @@ export function useSoundAnalysis(mediaOps, { wanted }) {
   const perChannel = !!mediaOps.channelSpeakers;
   const [analysis, setAnalysis] = useState(null);
   const [unavailableKey, setUnavailableKey] = useState(null);
+  const [decoding, setDecoding] = useState(false);
 
   useEffect(() => {
     if (!key) return undefined;
@@ -50,12 +55,19 @@ export function useSoundAnalysis(mediaOps, { wanted }) {
   useEffect(() => {
     if (!analysis || !hasLength || !(mediaBlob || link)) return undefined;
     let live = true;
+    let said = null;
     openSoundSource({
       blob: mediaBlob,
       readRange: (from, to) => readRange(link, from, to),
       duration: durationRef.current,
       perChannel,
       heldLimit: PLAY_FROM_FILE_LIMIT,
+      onWhole: (on) => {
+        if (!live) return;
+        clearTimeout(said);
+        if (on) said = setTimeout(() => setDecoding(true), DECODE_SAID_AFTER);
+        else setDecoding(false);
+      },
     }).then(
       (source) => {
         if (!live) return;
@@ -67,6 +79,8 @@ export function useSoundAnalysis(mediaOps, { wanted }) {
     );
     return () => {
       live = false;
+      clearTimeout(said);
+      setDecoding(false);
     };
   }, [analysis, key, mediaBlob, link, perChannel, hasLength]);
 
@@ -76,9 +90,10 @@ export function useSoundAnalysis(mediaOps, { wanted }) {
     () => ({
       analysis,
       unavailable: !!key && (failed || unavailableKey === key),
+      decoding,
       levelOf: (channel) =>
         failed ? null : ((channel === null ? envelope : envelopes?.[channel])?.level ?? null),
     }),
-    [analysis, key, failed, unavailableKey, envelope, envelopes],
+    [analysis, key, failed, unavailableKey, decoding, envelope, envelopes],
   );
 }

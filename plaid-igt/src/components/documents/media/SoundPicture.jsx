@@ -227,7 +227,7 @@ export const SoundPicture = React.memo(function SoundPicture({
   ));
 });
 
-/** The Hz scale of the pitch lines, at the left of the box it is placed in. */
+/** The Hz scale of the pitch lines, ending at the right edge of the box it is placed in. */
 export const PitchScale = React.memo(function PitchScale({ lanes, height }) {
   const laneHeight = height / lanes.length;
   return lanes.map((lane, i) => (
@@ -235,13 +235,13 @@ export const PitchScale = React.memo(function PitchScale({ lanes, height }) {
       key={lane.channel ?? 'all'}
       aria-hidden="true"
       data-pitch-marks=""
-      className="pointer-events-none absolute left-0 w-8 text-[9px] leading-none tabular-nums"
+      className="pointer-events-none absolute right-0 w-8 text-[9px] leading-none tabular-nums"
       style={{ top: `${i * laneHeight}px`, height: `${laneHeight}px` }}
     >
       {scaleMarks(lane.scale, laneHeight).map((hz) => (
         <span
           key={hz}
-          className="absolute left-0 -translate-y-1/2 rounded-r-sm bg-card/85 px-0.5 py-px text-foreground"
+          className="absolute right-0 -translate-y-1/2 rounded-l-sm bg-card/85 px-0.5 py-px text-foreground"
           style={{ top: `${placeOnScale(lane.scale, hz) * 100}%` }}
         >
           {hz}

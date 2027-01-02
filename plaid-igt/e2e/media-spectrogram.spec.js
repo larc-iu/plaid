@@ -123,6 +123,15 @@ test('the switches draw the two from 100 px/s in, at the right height, and are k
   // Silent from 12 s.
   expect(hz[13]).toBeUndefined();
   await expect(page.locator('[data-pitch-marks]')).toHaveText('100200400');
+  // The scale stands at the view's right edge, clear of the words of a segment
+  // near the start.
+  const [marks, view, words] = await Promise.all([
+    page.locator('[data-pitch-marks] span').first().boundingBox(),
+    page.locator('[data-timeline="track"]').locator('..').boundingBox(),
+    page.locator('[data-segment-block] .font-text span').first().boundingBox(),
+  ]);
+  expect(Math.abs(marks.x + marks.width - (view.x + view.width))).toBeLessThan(3);
+  expect(marks.x).toBeGreaterThan(words.x + words.width);
 
   // Further out the waveform is back, and the way in is said.
   const hint = page.getByText('Zoom in to 100px/s for pitch and spectrogram');
@@ -162,6 +171,40 @@ test('a speaker on each channel has a lane of their own', async ({ page }) => {
   const hzAt3 = async (lane) => (await hzBySecond(pitch(page).nth(lane)))[3] ?? 0;
   await expect.poll(() => hzAt3(0)).toBeCloseTo(150, -1);
   await expect.poll(() => hzAt3(1)).toBeCloseTo(200, -1);
+});
+
+test('a recording that has to be decoded whole says so while it is', async ({ page }) => {
+  const webm = readFileSync(
+    new URL('../../plaid-core/src/test/plaid/media/formats/rec-audio.webm', import.meta.url),
+  );
+  const short = await mediaProject({
+    name: 'spectrogram whole',
+    recording: new File([webm], 'short.webm', { type: 'audio/webm' }),
+  });
+  try {
+    // The decode for the pictures held: the second one, after the waveform's.
+    await page.addInitScript(() => {
+      const real = OfflineAudioContext.prototype.decodeAudioData;
+      window.letDecode = null;
+      OfflineAudioContext.prototype.decodeAudioData = function (...args) {
+        const held = window.holdDecodes && new Promise((resolve) => (window.letDecode = resolve));
+        return Promise.resolve(held).then(() => real.apply(this, args));
+      };
+    });
+    await seedAuth(page);
+    await openMedia(page, short.projectId, short.documentId);
+    await expect(page.locator('[data-timeline="track"] canvas')).toHaveCount(1);
+    await expect(page.locator('[data-waveform]')).toHaveCount(0);
+    await page.evaluate(() => (window.holdDecodes = true));
+    await theSwitch(page, 'Spectrogram').click();
+    const said = page.getByText('Loading pitch and spectrogram…');
+    await expect(said).toBeVisible();
+    await page.evaluate(() => window.letDecode());
+    await expect(said).toHaveCount(0);
+    await expect(spectrogram(page)).not.toHaveAttribute('data-spectrogram', '0');
+  } finally {
+    await short.client.projects.delete(short.projectId);
+  }
 });
 
 test('a reader sees them, and is told when a recording has neither', async ({ page }) => {
@@ -209,6 +252,11 @@ test("an MP3's stretch decoded by itself is the whole file's to the sample", asy
     });
     return [rate, Buffer.from(encodeMp3(samples, rate, kbps)).toString('base64')];
   });
+  // Made-up stereo of variable bitrate at 24 kHz: three silences of 3 s with
+  // 0.4 s of noise and a tone after each. The silence is in frames of 24 bytes,
+  // and a sound's first frames borrow from two seconds of them.
+  const silence = new URL('./media-fixtures/silence-vbr-12s.mp3', import.meta.url);
+  files.push([24000, readFileSync(silence).toString('base64')]);
   const worst = await page.evaluate(async (encoded) => {
     const { openSoundSource } = await import('/src/domain/sound/soundSource.js');
     const out = {};
@@ -219,20 +267,25 @@ test("an MP3's stretch decoded by itself is the whole file's to the sample", asy
         duration: 1e6,
         heldLimit: 2e8,
       });
-      const whole = (
-        await new OfflineAudioContext(1, 1, rate).decodeAudioData(mp3.slice().buffer)
-      ).getChannelData(0);
+      const whole = await new OfflineAudioContext(1, 1, rate).decodeAudioData(mp3.slice().buffer);
+      const channels = Array.from({ length: whole.numberOfChannels }, (_, c) =>
+        whole.getChannelData(c),
+      );
       let most = 0;
-      for (const from of [0, 0.013, 3.3, 7.77, 11]) {
+      for (const from of [0, 0.013, 2.7, 3.3, 6.8, 7.77, 11]) {
         const cut = await source.cut(from, from + 2, null);
         if (!(cut.samples.length > 0)) throw new Error(`nothing at ${from}`);
         cut.samples.forEach((v, i) => {
-          most = Math.max(most, Math.abs(v - whole[cut.start + i]));
+          const at = cut.start + i;
+          const mean = channels.reduce((sum, samples) => sum + samples[at], 0) / channels.length;
+          most = Math.max(most, Math.abs(v - mean));
         });
       }
       out[rate] = most;
     }
     return out;
   }, files);
-  expect(worst).toEqual({ 16000: 0, 44100: 0 });
+  // The mean of two channels is rounded.
+  for (const most of Object.values(worst)) expect(most).toBeLessThan(1e-6);
+  expect(Object.keys(worst)).toEqual(['16000', '24000', '44100']);
 });

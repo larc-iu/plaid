@@ -119,13 +119,16 @@ const mp3Source = (blob, frames, decode, whole) => {
   };
 };
 
-const wholeSource = (blob, perChannel, decodeWhole) => {
+const wholeSource = (blob, perChannel, decodeWhole, onWhole) => {
   let decoding = null;
   return {
     async cut(from, to, channel) {
-      decoding ??= decodeWhole(blob, { perChannel }).then(({ samples, channels }) =>
-        channels && perChannel ? channels : [samples],
-      );
+      if (!decoding) {
+        onWhole(true);
+        decoding = decodeWhole(blob, { perChannel })
+          .then(({ samples, channels }) => (channels && perChannel ? channels : [samples]))
+          .finally(() => onWhole(false));
+      }
       const channels = await decoding;
       const { length } = channels[0];
       const first = Math.min(length, Math.max(0, Math.floor(from * TARGET_RATE)));
@@ -155,6 +158,8 @@ const decodeInPage = (buffer, rate) =>
  * @param {number} duration     seconds
  * @param {boolean} perChannel  whether channels are asked for one by one
  * @param {number} heldLimit    the largest file the page holds whole, in bytes
+ * @param {Function} onWhole    told true as a decode of the whole file starts,
+ *                              which may take seconds, and false as it ends
  */
 export async function openSoundSource({
   blob,
@@ -162,6 +167,7 @@ export async function openSoundSource({
   duration,
   perChannel = false,
   heldLimit,
+  onWhole = () => {},
   decode = decodeInPage,
   decodeWhole = decodeShared,
 }) {
@@ -182,7 +188,8 @@ export async function openSoundSource({
   // A compressed file is read from the page's own copy.
   if (size > heldLimit) return 'unavailable';
   if (!blob) return null;
-  const whole = duration <= WHOLE_DECODE_LIMIT ? wholeSource(blob, perChannel, decodeWhole) : null;
+  const whole =
+    duration <= WHOLE_DECODE_LIMIT ? wholeSource(blob, perChannel, decodeWhole, onWhole) : null;
   const frames = await mp3Frames(blob);
   if (frames) return mp3Source(blob, frames, decode, whole);
   return whole ?? 'unavailable';

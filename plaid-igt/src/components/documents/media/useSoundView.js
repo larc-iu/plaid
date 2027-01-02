@@ -66,6 +66,7 @@ export function useSoundView(mediaOps, { view, initial }) {
   return {
     analysis: sound.analysis,
     unavailable: sound.unavailable,
+    decoding: sound.decoding,
     lanes,
     switches: {
       spectrogram,

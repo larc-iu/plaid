@@ -805,7 +805,9 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
     : (noSound ??
       (pixelsPerSecond < SOUND_MIN_ZOOM
         ? t('Zoom in to {zoom}px/s for pitch and spectrogram', { zoom: SOUND_MIN_ZOOM })
-        : null));
+        : sound.decoding
+          ? t('Loading pitch and spectrogram…')
+          : null));
   const soundDrawn = soundOn && !noSound && pixelsPerSecond >= SOUND_MIN_ZOOM && sound.analysis;
 
   // Open on the view this document was left at, or the whole recording
@@ -1004,8 +1006,10 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
                       </div>
                     </ScaleLayer>
                     {sound.switches.pitch && (
-                      // Held at the left of the view as the track scrolls.
-                      <div className="pointer-events-none sticky left-0 z-[6] h-0 w-0">
+                      // Held at the right of the view as the track scrolls. At
+                      // the left it stood on the words of a segment that starts
+                      // the recording, which no scroll brings out from under it.
+                      <div className="pointer-events-none sticky left-full z-[6] h-0 w-0">
                         <PitchScale lanes={sound.lanes} height={TIMELINE_HEIGHT} />
                       </div>
                     )}

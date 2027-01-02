@@ -102,18 +102,24 @@ describe('any other file', () => {
     channelCount: 2,
   }));
 
-  it('is decoded whole once, up to the limit', async () => {
+  it('is decoded whole once, up to the limit, and says while it is', async () => {
+    const onWhole = vi.fn();
     const source = await openSoundSource({
       blob,
       duration: WHOLE_DECODE_LIMIT,
       perChannel: true,
       heldLimit: HELD,
       decodeWhole,
+      onWhole,
     });
     expect(decodeWhole).not.toHaveBeenCalled();
-    expect((await source.cut(1, 2, 1)).samples[0]).toBeCloseTo(36000 / 65536);
+    const first = source.cut(1, 2, 1);
+    expect(onWhole.mock.calls).toEqual([[true]]);
+    expect((await first).samples[0]).toBeCloseTo(36000 / 65536);
+    expect(onWhole.mock.calls).toEqual([[true], [false]]);
     await source.cut(0, 1, 0);
     expect(decodeWhole).toHaveBeenCalledTimes(1);
+    expect(onWhole).toHaveBeenCalledTimes(2);
   });
 
   it('is not available past the limit', async () => {
