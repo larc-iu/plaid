@@ -23,6 +23,7 @@ import { keys } from '@/lib/keymap.js';
 import { playsRange } from './selectionRow.js';
 import { ariaKeys } from './ariaKeys.js';
 import { segmentMark } from './segmentMark.js';
+import { DragTimes, Grip } from './Grip.jsx';
 import { useSoundView } from './useSoundView.js';
 import { PitchScale, SoundPicture } from './SoundPicture.jsx';
 import { SoundSwitches } from './SoundSwitches.jsx';
@@ -285,57 +286,12 @@ const SelectionRibbon = React.forwardRef(function SelectionRibbon(
   );
 });
 
-// The grip on an edge of a segment or a proposal, by one fixed rule. On an
-// edge no other block touches it is 10 px centred on the line, so a press on
-// the line or a few pixels either side takes the edge. Where two blocks touch
-// (`touching`) the 10 px are split at the line, 5 px inside each block, so a
-// press left of the line moves the earlier block's end and one right of it the
-// later block's start (REV M6, R2-M1). On a block narrower than 20 px
-// (`blockPx`) a grip is at most half its width, so both edges stay reachable
-// and a still press on either is a click on the block. Drawn only under the
-// pointer or mid-drag (`shown`): on every block they were a heavy bar between
-// every pair, and the pointer's resize cursor finds them anyway.
-const GRIP = 10;
-const Grip = ({ side, color, shown, touching, blockPx, onMouseDown }) => {
-  const width = Math.min(touching ? GRIP / 2 : GRIP, Math.max(1, blockPx / 2));
-  // The line is drawn 2 px wide on the block's side of the edge.
-  const inside = side === 'left' ? 'to right' : 'to left';
-  const lineAt = touching ? 0 : width / 2;
-  return (
-    <div
-      data-grip={side}
-      onMouseDown={onMouseDown}
-      className={shown ? '' : 'opacity-0 transition-opacity group-hover:opacity-100'}
-      style={{
-        position: 'absolute',
-        [side]: touching ? 0 : -width / 2,
-        top: 0,
-        bottom: 0,
-        width: `${width}px`,
-        background: `linear-gradient(${inside}, transparent ${lineAt}px, ${color} ${lineAt}px, ${color} ${lineAt + 2}px, transparent ${lineAt + 2}px)`,
-        cursor: 'ew-resize',
-        zIndex: 5,
-      }}
-    />
-  );
-};
-
 /** Times to the millisecond, where an edge is the same edge. */
 const edgeKey = (t) => Math.round(t * 1000);
 
 // Under this width a block shows neither its words nor its speaker: the
 // title and the row carry them.
 const LABEL_MIN_PX = 40;
-
-// The times of an edge being dragged, over the block, as it goes.
-const DragTimes = ({ start, end }) => (
-  <div
-    data-drag-times=""
-    className="pointer-events-none absolute left-0 top-0 z-[6] whitespace-nowrap rounded-sm bg-card px-1 font-mono text-[11px] tabular-nums text-foreground shadow"
-  >
-    {formatTime(start)} – {formatTime(end)}
-  </div>
-);
 
 // One segment on the track, drawn again only when something it shows
 // changes: a zoom, its own times, text or speaker, its lane, or a drag of one
