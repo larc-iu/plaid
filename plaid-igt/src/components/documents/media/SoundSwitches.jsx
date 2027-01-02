@@ -115,7 +115,7 @@ function PitchRanges({ speakers, ranges, onChange }) {
  * each of `speakers` ('' for none). `reason` is why neither is available for
  * the recording, or null.
  */
-export function SoundSwitches({
+export const SoundSwitches = React.memo(function SoundSwitches({
   spectrogram,
   onSpectrogram,
   pitch,
@@ -139,4 +139,4 @@ export function SoundSwitches({
       <span aria-hidden="true" className="mx-1 h-5 w-px bg-border" />
     </div>
   );
-}
+});
