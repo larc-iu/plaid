@@ -93,13 +93,32 @@ describe('moveEdge', () => {
     const blocks = laid(['a', 10, 11], 'b', ['c', 13, 13.5]);
     expect(move(blocks, 0, 'end', 13)[0].end).toBeCloseTo(12.98);
     expect(move(blocks, 2, 'end', 99)).toEqual([{ index: 2, begin: 13, end: 14 }]);
-    // A guess is placed by its own edge, and its firm neighbour goes along.
-    expect(move(blocks, 1, 'begin', 10.5)).toEqual([
-      { index: 1, begin: 10.5, end: 13 },
-      { index: 0, begin: 10, end: 10.5 },
-    ]);
     // A guess beside it is never written.
     expect(move(laid('a', 'b'), 0, 'end', 11)).toEqual([{ index: 0, begin: 10, end: 11 }]);
+  });
+
+  it('moves a guess alone, and never into a stored time beside it', () => {
+    const blocks = laid(['a', 10, 11], 'b', ['c', 13, 13.5]);
+    for (const alone of [false, true]) {
+      expect(move(blocks, 1, 'begin', 11.5, alone)).toEqual([{ index: 1, begin: 11.5, end: 13 }]);
+      expect(move(blocks, 1, 'end', 12, alone)).toEqual([{ index: 1, begin: 11, end: 12 }]);
+      expect(move(blocks, 1, 'begin', 10.5, alone)).toEqual([]);
+      expect(move(blocks, 1, 'end', 13.2, alone)).toEqual([]);
+    }
+    // Past the guess beside it, as far as the stored time and the least of a word.
+    const two = laid(['a', 10, 11], 'b', 'c', ['d', 13, 14]);
+    expect(move(two, 1, 'end', 99)).toEqual([{ index: 1, begin: 11, end: 12.98 }]);
+    // An out-of-date time drawn where it is stored is one too.
+    const old = laid(['a', 10, 11, 'aa'], 'b');
+    expect(move(old, 1, 'begin', 10.5)).toEqual([]);
+  });
+
+  it('moves a word drawn where its time is not stored alone, as a guess', () => {
+    // b is stored as 11 to 13, over a, and drawn from 12.
+    const blocks = laid(['a', 10, 12], ['b', 11, 13, 'bb']);
+    expect(blocks[1].begin).toBe(12);
+    expect(move(blocks, 1, 'begin', 11.5)).toEqual([]);
+    expect(move(blocks, 1, 'begin', 12.5)).toEqual([{ index: 1, begin: 12.5, end: 14 }]);
   });
 
   it('keeps whole milliseconds, and the edge it stops at as stored', () => {
@@ -161,6 +180,8 @@ describe('whatever is moved or placed', () => {
       for (const made of [changes, here.cramped ? [] : [here]]) {
         if (!made.length) continue;
         moves += 1;
+        // Only words with a stored time share an edge.
+        if (made.length > 1) expect(made.every((m) => blocks[m.index].timing)).toBe(true);
         const after = firmIn(layoutWords(placed(list, made), SEGMENT));
         expect(after).toEqual(expect.arrayContaining([...firmIn(blocks), index]));
       }

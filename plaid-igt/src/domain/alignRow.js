@@ -99,13 +99,20 @@ export const layoutWords = (words, segment) => {
   return blocks;
 };
 
+// Whether a block is drawn where its own time is stored, and not where there
+// was room for it.
+const inPlace = ({ begin, end, timing }) =>
+  !!timing && meet(timing.begin, begin) && meet(timing.end, end);
+
 /**
  * What a person's move of one edge of block `index` to `time` places:
  * `[{ index, begin, end }]`, empty when the edge has not moved. `side` is
- * 'begin' or 'end'. The word takes its other edge as it is drawn. Where it
- * touches a firm neighbour, that one's edge goes along, unless `alone`. The
- * edge stops at the segment's, at the firm word it comes to, and MIN_WORD
- * short of whatever it would leave nothing of.
+ * 'begin' or 'end'. The word takes its other edge as it is drawn. Where its
+ * stored edge is a firm neighbour's too, that one's goes along, unless
+ * `alone`. A word drawn by a guess has no edge to share: it moves alone, and
+ * stops at any stored time drawn in its place, out of date or not. Every edge
+ * stops at the segment's, at the firm word it comes to, and MIN_WORD short of
+ * whatever it would leave nothing of.
  */
 export const moveEdge = (blocks, segment, { index, side, time, alone = false }) => {
   const block = blocks[index];
@@ -114,14 +121,16 @@ export const moveEdge = (blocks, segment, { index, side, time, alone = false }) 
   const other = side === 'end' ? 'begin' : 'end';
   const was = block[side];
   const beside = blocks[index + step];
-  const shared = !alone && beside?.state === 'firm' && meet(beside[other], was);
+  const guessed = !inPlace(block);
+  const shared = !alone && !guessed && beside?.state === 'firm' && meet(beside[other], was);
 
   let farthest;
   if (shared) {
     farthest = beside[side] - step * MIN_WORD;
   } else {
     let at = index + step;
-    while (blocks[at] && blocks[at].state !== 'firm') at += step;
+    const stopsAt = (b) => b.state === 'firm' || (guessed && inPlace(b));
+    while (blocks[at] && !stopsAt(blocks[at])) at += step;
     const wall = blocks[at]
       ? blocks[at][other]
       : side === 'end'
