@@ -3010,7 +3010,7 @@ An import fills all three in, and a new field is given what its name suggests:
 * A field named like an entry field, such as `Gloss` or `POS`, is given that entry field.
 * A sentence field named `Translation`, `Literal Translation` or `Note` is given that role.
 
-The **In document list** checkboxes below the table, one for each field, show how much of a field is filled in for each document, as a column of the project's document list, for every member (see <<_document_list>>).
+The **In document list** checkbox in a field's row shows how much of the field is filled in for each document, as a column of the project's document list, for every member (see <<_document_list>>).
 
 **Enable morphemes**, on by default, draws the morpheme rows in the Analyze grid.
 A project that annotates whole words can turn it off, and the grid then shows words and their fields only, for everyone in the project.

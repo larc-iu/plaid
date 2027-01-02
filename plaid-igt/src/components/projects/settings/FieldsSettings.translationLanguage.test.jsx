@@ -113,7 +113,7 @@ const rowOf = (name) =>
 // A field's Language cell and its box.
 const languageCell = (name) => rowOf(name).querySelector('td:nth-child(3)');
 const languageOf = (name) => languageCell(name).querySelector('input');
-const roleOf = (name) => rowOf(name).querySelector('td:nth-child(5) select');
+const roleOf = (name) => rowOf(name).querySelector('td:nth-child(4) select');
 const change = async (step, select, value) =>
   step(async () => {
     select.value = value;

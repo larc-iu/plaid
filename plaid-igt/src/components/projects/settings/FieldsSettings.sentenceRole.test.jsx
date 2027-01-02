@@ -94,7 +94,7 @@ const settle = async () => {
 const selectOf = (name) =>
   all(document.body, 'tbody tr')
     .find((tr) => tr.querySelector('td:nth-child(2)').textContent.trim() === name)
-    .querySelector('td:nth-child(5) select');
+    .querySelector('td:nth-child(4) select');
 const optionText = (select) => select.options[select.selectedIndex].textContent;
 const choose = async (step, name, text) => {
   const select = selectOf(name);

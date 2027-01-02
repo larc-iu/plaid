@@ -270,7 +270,6 @@ export const FieldsManager = ({
   const [morphemesChanged, setMorphemesChanged] = useState(null);
   const morphemesShown = morphemesChanged ?? showMorphemes;
   const morphemesSwitchId = useId();
-  const inListLabelId = useId();
 
   // Define scope options (morpheme layer is always present)
   const scopeOptions = [
@@ -820,8 +819,7 @@ export const FieldsManager = ({
                   >
                     {t('Lexicon field')}
                   </span>
-                </th>
-                <th className="px-1.5 py-2 xl:px-2 text-left font-medium">
+                  {' / '}
                   <span
                     title={t(
                       'A sentence field’s contents: the translation, the literal translation, or a note. Needed by some export formats and services.',
@@ -834,6 +832,20 @@ export const FieldsManager = ({
                   <th className="px-1.5 py-2 xl:px-2 text-left font-medium">
                     <span title={t('A list of permitted values for the field.')}>
                       {t('Tagset')}
+                    </span>
+                  </th>
+                )}
+                {/* Which fields the document list shows the progress of.
+                    Settings mode: the setup wizard leaves the document list
+                    for later. */}
+                {!!onCountFieldUsage && (
+                  <th className="px-1.5 py-2 xl:px-2 text-center font-medium leading-tight">
+                    <span
+                      title={t(
+                        'Show how much of the field is filled in for each document of the project’s document list.',
+                      )}
+                    >
+                      {t('In document list')}
                     </span>
                   </th>
                 )}
@@ -871,7 +883,7 @@ export const FieldsManager = ({
                         itself in from it. */}
                     {/* A fixed width, so a name under a box never moves the
                         other columns. */}
-                    <div className="flex w-20 flex-col gap-0.5 xl:w-28">
+                    <div className="flex w-16 flex-col gap-0.5 xl:w-20">
                       <LanguageCodeInput
                         value={
                           langDrafts[record.key] ??
@@ -928,8 +940,6 @@ export const FieldsManager = ({
                         </SelectContent>
                       </Select>
                     )}
-                  </td>
-                  <td className="border-t px-1.5 py-2 xl:px-2 align-middle">
                     {record.scope === 'Sentence' && (
                       <Select
                         value={record.sentenceRole ?? NO_ROLE}
@@ -988,6 +998,19 @@ export const FieldsManager = ({
                       </Select>
                     </td>
                   )}
+                  {!!onCountFieldUsage && (
+                    <td className="border-t px-1.5 py-2 xl:px-2 text-center align-middle">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 cursor-pointer align-middle accent-primary"
+                        checked={!!record.inList}
+                        aria-label={t('Show {name} in document list', {
+                          name: scopedFieldLabel(record.scope, record.name),
+                        })}
+                        onChange={(event) => handleSetInList(record.key, event.target.checked)}
+                      />
+                    </td>
+                  )}
                   <td className="sticky right-0 w-px whitespace-nowrap border-t bg-card px-1.5 py-2 xl:px-2 align-middle">
                     <RowControls
                       // Two scopes may hold a field of one name.
@@ -1004,42 +1027,6 @@ export const FieldsManager = ({
             </tbody>
           </table>
         </div>
-
-        {/* Which fields the document list shows the progress of. Below the
-            table, which has no room for another column. Settings mode: the
-            setup wizard leaves the document list for later. */}
-        {!!onCountFieldUsage && tableData.length > 0 && (
-          <div
-            role="group"
-            aria-labelledby={inListLabelId}
-            className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm"
-          >
-            <span
-              id={inListLabelId}
-              className="font-medium"
-              title={t(
-                'Show how much of the field is filled in for each document of the project’s document list.',
-              )}
-            >
-              {t('In document list')}
-            </span>
-            {tableData.map((record) => {
-              const name = scopedFieldLabel(record.scope, record.name);
-              return (
-                <label key={record.id} className="flex cursor-pointer items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4 cursor-pointer accent-primary"
-                    checked={!!record.inList}
-                    aria-label={t('Show {name} in document list', { name })}
-                    onChange={(event) => handleSetInList(record.key, event.target.checked)}
-                  />
-                  {name}
-                </label>
-              );
-            })}
-          </div>
-        )}
 
         {onShowMorphemesChange &&
           (() => {
