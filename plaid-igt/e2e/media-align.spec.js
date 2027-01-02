@@ -324,6 +324,26 @@ test('a guess is placed by its edge or where it is, and the segment is then chec
   await expect.poll(async () => (await timing('bravo')).provConfirmed).toBe(true);
 });
 
+test('the hint of Mark as checked does not open after the pointer has left the button', async ({
+  page,
+}) => {
+  await seedAuth(page);
+  await open(page, 0);
+  const check = button(page, 'Mark as checked');
+  await expect(check).toBeDisabled();
+  // The pointer rests on the button while it is off, then leaves.
+  await check.hover({ force: true });
+  await page.waitForTimeout(1200);
+  await word(page, 'carol').click();
+  await button(page, 'Place here').click();
+  await expect(check).toBeEnabled();
+  await page.waitForTimeout(1200);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  // It still opens for a pointer on the button.
+  await check.hover();
+  await expect(page.getByRole('tooltip')).toHaveText(/Enter to mark as checked/);
+});
+
 test('Enter checks the segment and goes to the next with something to do', async ({ page }) => {
   await seedAuth(page);
   await open(page, 0);

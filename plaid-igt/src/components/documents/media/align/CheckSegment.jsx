@@ -68,7 +68,10 @@ export function CheckSegment({ work, readOnly, onCheck }) {
         {workText(work)}
       </span>
       {!readOnly && (
-        <Tooltip>
+        // Without hoverable content the hint closes as the pointer leaves the
+        // button. Otherwise one opened while the button was off, and so had no
+        // content to leave, stayed open and showed once the button came alive.
+        <Tooltip disableHoverableContent>
           <TooltipTrigger asChild>
             <ReasonButton
               data-align-check=""
