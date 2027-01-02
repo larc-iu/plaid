@@ -278,6 +278,37 @@ describe('times set in Align', () => {
     }
   });
 
+  it('gives up where somebody moved the segment’s edge over the word meanwhile', async () => {
+    const place = (doc) => doc.placeWordTimes('a', [{ id: 'w2', begin: 1.5, end: 2 }]);
+    const words = only(at(1, 1.5, 'alpha'), null);
+    // Two people in one document: the server refuses a write made on an older
+    // version, and the page decides whether it goes again on the new one.
+    const openStrict = () => {
+      const { server } = open({ words });
+      // As the server reads a token out, without the id of its text.
+      for (const layer of server.stored.textLayers[0].tokenLayers) {
+        for (const token of layer.tokens) delete token.text;
+      }
+      server.client.strictModeDocumentId = server.stored.id;
+      const raw = { ...structuredClone(server.stored), version: server.version };
+      const doc = makeIgtDoc({ raw, client: server.client });
+      doc.onError = () => {};
+      return { server, doc };
+    };
+    const narrowed = openStrict();
+    narrowed.server.otherRelabels('a', { timeEnd: 1.8 });
+    expect(await place(narrowed.doc)).toBe(false);
+    expect(timesIn(makeIgtDoc({ raw: structuredClone(narrowed.server.stored) })).w2).toBe(null);
+
+    // The other end of the document is no matter.
+    const elsewhere = openStrict();
+    elsewhere.server.otherRelabels('b', { timeEnd: 4.5 });
+    expect(await place(elsewhere.doc)).toBe(true);
+    expect(timesIn(makeIgtDoc({ raw: structuredClone(elsewhere.server.stored) })).w2).toEqual(
+      at(1.5, 2, 'bravo'),
+    );
+  });
+
   it('takes a time away', async () => {
     const { times } = await after((doc) => doc.clearWordTime('a', 'w2'));
     expect(times).toEqual({ ...were, w2: null });
