@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildEafDocument } from './elan.js';
 import { buildTextGrid } from './textgrid.js';
-import { makeAlignmentToken, makeWordTimesDoc } from './testFixtures.js';
+import { makeAlignmentToken, makeSentence, makeWordTimesDoc } from './testFixtures.js';
 import { readEaf } from '../import/elan/readEaf.js';
 import { readTextGrid } from '../import/elan/readTextGrid.js';
 import { buildFromOutcomes } from '../import/elan/writeDocuments.js';
@@ -41,15 +41,14 @@ const exported = (write, doc, options = {}) => {
   return { text, warnings };
 };
 
-const ours = (word, sentence) =>
+const ours = (word) =>
   Object.fromEntries(
     Object.entries({
       Sentence: B.SENTENCES,
       Segment: B.OUT,
       [word]: B.WORDS,
-      Morphemes: B.OUT,
       Morph: B.MORPHEMES,
-      POS: sentence ?? B.ON_WORD,
+      POS: B.ON_WORD,
     }).flatMap(([name, becomes]) => [
       [name, becomes],
       [`${name}@`, becomes],
@@ -192,6 +191,14 @@ describe('word times to ELAN', () => {
     ]);
   });
 
+  it('come back whole where some words have none, each word with its value', () => {
+    const words = [['pa'], ['mi', 2, 3], ['pa', 3, 4], ['to'], ['"o&<', 6, 7, 'o']];
+    const { text } = exported(buildEafDocument, oneSentence(words));
+    const { doc, times } = imported(readEaf(text, 'a.eaf'), ours('Word'));
+    expect(times).toEqual([['pa'], ['mi', 2, 3], ['pa', 3, 4], ['to'], ['"o&<']]);
+    expect(doc.words.map((w) => w.fields.POS)).toEqual(['P0', 'P1', 'P2', 'P3', 'P4']);
+  });
+
   it('wait with a Words tier still unassigned, and are counted where it is left out', () => {
     const file = readEaf(exported(buildEafDocument, makeWordTimesDoc()).text, 'a.eaf');
     const without = (becomes) => {
@@ -244,67 +251,269 @@ describe('word times in a file ELAN saved', () => {
   });
 });
 
+/** A TextGrid of `doc`, and the document that comes back from it. */
+const throughTextGrid = (doc, { options = {}, edit = (x) => x, roles = {} } = {}) => {
+  const { text, warnings } = exported(buildTextGrid, doc, options);
+  const file = readTextGrid(edit(text), 'a.TextGrid');
+  return { text, warnings, file, ...imported(file, { ...LINES, ...roles }) };
+};
+const LINES = Object.fromEntries(
+  ['Words', 'Morphemes', 'POS'].flatMap((name) => [
+    [name, B.ON_SENTENCE],
+    [`${name}@`, B.ON_SENTENCE],
+  ]),
+);
+for (const name of ['Sentence', 'Sentence@']) LINES[name] = B.SENTENCES;
+for (const name of ['Segment', 'Segment@']) LINES[name] = B.OUT;
+
+/** One sentence from 1 to 9 s: `[text, begin, end, of]` for each word, no times for none. */
+const oneSentence = (words, { body = words.map((w) => w[0]).join(' '), speaker = null } = {}) => {
+  let at = 0;
+  const pieces = [];
+  for (const [i, [content, begin, end, of = content]] of words.entries()) {
+    const from = body.indexOf(content, at);
+    if (from > at) pieces.push({ type: 'gap', content: body.slice(at, from), isToken: false });
+    at = from + content.length;
+    pieces.push({
+      type: 'token',
+      id: `w${i}`,
+      begin: from,
+      end: at,
+      content,
+      metadata: begin == null ? {} : { timing: { begin, end, of } },
+      orthographies: {},
+      annotations: { POS: { value: `P${i}` } },
+      vocabItem: null,
+      morphemes: [],
+    });
+  }
+  if (at < body.length) pieces.push({ type: 'gap', content: body.slice(at), isToken: false });
+  const tokens = pieces.filter((p) => p.type === 'token');
+  return {
+    document: { id: 'd', name: 'One', mediaUrl: null, metadata: {} },
+    body,
+    sortedSentences: [{ ...makeSentence({ begin: 0, end: body.length, tokens, pieces }), id: 's' }],
+    alignmentTokens: [makeAlignmentToken('a', 0, body.length, 1, 9, speaker)],
+  };
+};
+
 describe('word times to TextGrid', () => {
-  it('give each word with a time an interval, and the gaps nothing', () => {
+  it('stand on a tier of their own after the sentences of each speaker, and the rest is as before', () => {
     const { text, warnings } = exported(buildTextGrid, makeWordTimesDoc());
-    const file = readTextGrid(text, 'a.TextGrid');
-    expect(file.tiers.map((t) => t.id)).toEqual(
+    const names = [...text.matchAll(/name = "(.*)" /g)].map((m) => m[1]);
+    expect(names).toEqual(
       ['@Ana', '@Ben', ''].flatMap((of) =>
-        ['Sentence', 'Segment', 'Word', 'Morphemes', 'POS'].map((name) => `${name}${of}`),
+        ['Sentence', 'Word time', 'Segment', 'Words', 'Morphemes', 'POS'].map(
+          (name) => `${name}${of}`,
+        ),
       ),
     );
-    expect(
-      tierOf(file, 'Word@Ana').annotations.map((a) => [a.value, a.beginSeconds, a.endSeconds]),
-    ).toEqual([
-      ['mi', 1.2, 1.5],
-      ['to', 2.1004, 2.75],
-      ['ka', 4, 4.4],
-      ['ti', 4.4, 4.9],
-      ['ne', 5.25, 6],
+    const file = readTextGrid(text, 'a.TextGrid');
+    expect(file.wordTimes.map((t) => [t.tier, t.value, t.beginSeconds, t.endSeconds])).toEqual([
+      ['Word time@Ana', 'mi', 1.2, 1.5],
+      ['Word time@Ana', 'to', 2.1004, 2.75],
+      ['Word time@Ana', 'ka', 4, 4.4],
+      ['Word time@Ana', 'ti', 4.4, 4.9],
+      ['Word time@Ana', 'ne', 5.25, 6],
+      ['Word time@Ben', 'so', 2.5, 3],
     ]);
-    expect(tierOf(file, 'Morphemes@Ana').annotations.map((a) => a.value)).toEqual([
+    expect(tierOf(file, 'Words@Ana').annotations.map((a) => a.value)).toEqual([
       'mi pa to',
       'ka ti ne',
     ]);
     expect(warnings.slice(1)).toEqual([
       '1 word time was set on another spelling of its word and was left out.',
       "1 word time outside its sentence's time or overlapping another word's was left out.",
-      '2 words with no time were left out of the Word tier.',
     ]);
-  });
-
-  it('leave a document with none as it was', () => {
+    // Without the tier of times, the file of the same document with none.
     const none = makeWordTimesDoc();
     for (const s of none.sortedSentences) for (const w of s.tokens) w.metadata = {};
-    const file = readTextGrid(exported(buildTextGrid, none).text, 'a.TextGrid');
-    expect(tierOf(file, 'Words@Ana').annotations.map((a) => a.value)).toEqual([
-      'mi pa to',
-      'ka ti ne',
-    ]);
-    expect(tierOf(file, 'Word@Ana')).toBeUndefined();
+    const plain = exported(buildTextGrid, none).text;
+    const items = (t) => t.split(/ {4}item \[\d+\]:\n/).slice(1);
+    expect(items(text).filter((t) => !t.includes('name = "Word time'))).toEqual(items(plain));
   });
 
-  it('are left out with no tier of words, and the count said', () => {
-    const { text, warnings } = exported(buildTextGrid, makeWordTimesDoc(), {
-      wordLine: 'segmented',
-    });
-    expect(text).not.toContain('"Word@Ana"');
-    expect(warnings.at(-1)).toMatch(/^8 word times were left out\. Choose/);
+  it('change nothing in a document with none to write', () => {
+    const none = oneSentence([['mi'], ['pa']]);
+    const { text } = exported(buildTextGrid, none);
+    expect(text).not.toContain('Word time');
+    const stale = oneSentence([['mi', 2, 3, 'mii'], ['pa']]);
+    expect(exported(buildTextGrid, stale).text).toBe(text);
   });
 
-  it('come back to the same words where every word of a sentence has one', () => {
-    const file = readTextGrid(exported(buildTextGrid, makeWordTimesDoc()).text, 'a.TextGrid');
-    const { doc, times, changes } = imported(file, ours('Word', B.ON_SENTENCE));
+  it.each(['surface', 'segmented', 'both'])(
+    'are written whatever the word line (%s)',
+    (wordLine) => {
+      const { times } = throughTextGrid(makeWordTimesDoc(), { options: { wordLine } });
+      expect(times.filter((t) => t.length > 1)).toHaveLength(6);
+    },
+  );
+
+  it('come back to the same words, of every speaker, as a person’s', () => {
+    const { doc, settings, times, changes } = throughTextGrid(makeWordTimesDoc());
     expect(doc.body).toBe('mi pa to.\nso ro\nka ti, ne');
     expect(times).toEqual([
       ['mi', 1.2, 1.5],
+      ['pa'],
       ['to', 2.1004, 2.75],
       ['so', 2.5, 3],
+      ['ro'],
       ['ka', 4, 4.4],
       ['ti', 4.4, 4.9],
       ['ne', 5.25, 6],
     ]);
+    expect(doc.words[2].timing).toEqual({ begin: 2.1004, end: 2.75, of: 'to' });
     expect(changes).toEqual({ [CHANGE.WORD_TIMES]: 6 });
+    expect([...settings.keys()].filter((key) => key.startsWith('Word time'))).toEqual([]);
+  });
+
+  it('come back whole where the words with none are first, in the middle and last', () => {
+    const words = [['ka'], ['mi', 2, 3], ['pa'], ['to', 4, 5], ['ne']];
+    const { doc, times, warnings } = throughTextGrid(
+      oneSentence(words, { body: '"Ka" mi, pa to ne.'.replace('Ka', 'ka') }),
+    );
+    expect(times).toEqual(words);
+    expect(doc.body).toBe('"ka" mi, pa to ne.');
+    // Each word's value still has its word: one item a word, in order.
+    expect(doc.sentences[0].fields.POS).toBe('P0 P1 P2 P3 P4');
+    expect(doc.sentences[0].fields.Words).toBe('ka mi pa to ne');
+    expect(warnings).toEqual([]);
+  });
+
+  it('never come back on another word of the same text', () => {
+    // Only the second "pa" is timed: read back, its time would go to the first.
+    const second = throughTextGrid(oneSentence([['pa'], ['mi', 2, 3], ['pa', 4, 5]]));
+    expect(second.times).toEqual([['pa'], ['mi', 2, 3], ['pa', 4, 5]]);
+    const first = throughTextGrid(oneSentence([['pa'], ['mi'], ['pa', 4, 5], ['to', 5, 6]]));
+    expect(first.times).toEqual([['pa'], ['mi'], ['pa'], ['to', 5, 6]]);
+    expect(first.warnings).toEqual([
+      '1 word time was left out, because an import would give it to another word of its sentence with the same text.',
+    ]);
+    const both = throughTextGrid(oneSentence([['pa', 2, 3], ['pa', 3, 4], ['pa']]));
+    expect(both.times).toEqual([['pa', 2, 3], ['pa', 3, 4], ['pa']]);
+    // The first "pa" of the text is no word here, and is one once read back.
+    const untokenized = oneSentence([['mi'], ['pa', 4, 5]], { body: 'pa mi pa' });
+    expect(throughTextGrid(untokenized).times).toEqual([['pa'], ['mi'], ['pa']]);
+  });
+
+  it('come back moved, and a word typed over in Praat loses its own', () => {
+    const doc = oneSentence([
+      ['mi', 2, 3],
+      ['pa', 3, 4],
+      ['to', 5, 6],
+    ]);
+    const moved = throughTextGrid(doc, {
+      edit: (t) =>
+        t
+          .replace(
+            'xmin = 4 \n            xmax = 5 \n            text = "" ',
+            'xmin = 4 \n            xmax = 5.25 \n            text = "" ',
+          )
+          .replace(
+            'xmin = 5 \n            xmax = 6 \n            text = "to" ',
+            'xmin = 5.25 \n            xmax = 6.5 \n            text = "to" ',
+          )
+          .replace('xmin = 6 ', 'xmin = 6.5 '),
+    });
+    expect(moved.times).toEqual([
+      ['mi', 2, 3],
+      ['pa', 3, 4],
+      ['to', 5.25, 6.5],
+    ]);
+    const typed = throughTextGrid(doc, {
+      edit: (t) => t.replace('text = "pa" ', 'text = "paa" '),
+    });
+    expect(typed.times).toEqual([['mi', 2, 3], ['pa'], ['to', 5, 6]]);
+    expect(typed.changes).toEqual({ [CHANGE.WORD_TIMES]: 2, [CHANGE.WORD_TIMES_NO_WORD]: 1 });
+    // Moved past the end of its sentence, 9 s, with its middle inside it, or
+    // out of it altogether.
+    const past = (end) =>
+      throughTextGrid(oneSentence([['mi', 7, 8]]), {
+        edit: (t) =>
+          t
+            .replace('xmin = 7 \n            xmax = 8 ', `xmin = 7 \n            xmax = ${end} `)
+            .replace('xmin = 8 ', `xmin = ${end} `),
+      }).changes;
+    expect(past(10)).toEqual({ [CHANGE.WORD_TIMES_OUTSIDE]: 1 });
+    expect(past(20)).toEqual({ [CHANGE.WORD_TIMES_NO_WORD]: 1 });
+  });
+
+  it('match a word whichever way its accents are written, and one with quotes', () => {
+    const nfd = 'pa\u0304'; // a and a combining macron
+    const { times, doc } = throughTextGrid(
+      oneSentence(
+        [
+          [nfd, 2, 3],
+          ['שלום', 3, 4],
+          ["d'a", 5, 6],
+        ],
+        {
+          body: `${nfd} "שלום" d'a & <x>`,
+        },
+      ),
+    );
+    expect(times.slice(0, 2).map(([w, ...at]) => [w.normalize('NFC'), ...at.slice(0, 2)])).toEqual([
+      ['pā', 2, 3],
+      ['שלום', 3, 4],
+    ]);
+    expect(currentTiming(doc.words[0], 'pā')).not.toBeNull();
+  });
+
+  it('wait with a Sentence tier still unassigned, and are counted where it is left out', () => {
+    const text = exported(buildTextGrid, makeWordTimesDoc()).text;
+    const file = readTextGrid(text, 'a.TextGrid');
+    expect(imported(file, {}).changes).toEqual({});
+    const out = Object.fromEntries(Object.keys(LINES).map((name) => [name, B.OUT]));
+    expect(imported(file, out).changes).toEqual({ [CHANGE.WORD_TIMES_NO_WORD]: 6 });
+  });
+});
+
+describe('a tier named Word time in a TextGrid that is not ours', () => {
+  const grid = (...tiers) =>
+    [
+      'File type = "ooTextFile"\nObject class = "TextGrid"\n\n0\n9\n<exists>',
+      tiers.length,
+      ...tiers.map(([name, ...ivs]) =>
+        [
+          `"IntervalTier"\n"${name}"\n0\n9`,
+          ivs.length,
+          ...ivs.map((x) => `${x[1]}\n${x[2]}\n"${x[0]}"`),
+        ].join('\n'),
+      ),
+    ].join('\n');
+  const SENTENCE = ['Sentence', ['mi pa', 1, 5]];
+  const TIMES = ['Word time', ['mi', 1, 2], ['pa', 2, 3]];
+
+  it('is a tier like any other unless it is right after the sentences of its speaker', () => {
+    const tiersOf = (...tiers) => readTextGrid(grid(...tiers), 'a.TextGrid').tiers.map((t) => t.id);
+    expect(tiersOf(SENTENCE, TIMES)).toEqual(['Sentence']);
+    expect(tiersOf(TIMES, SENTENCE)).toEqual(['Word time', 'Sentence']);
+    expect(tiersOf(['phrase', ['mi pa', 1, 5]], TIMES)).toEqual(['phrase', 'Word time']);
+    expect(tiersOf(SENTENCE, ['Segment'], TIMES)).toEqual(['Sentence', 'Segment', 'Word time']);
+    expect(tiersOf(['Sentence@Ana', ['mi pa', 1, 5]], TIMES)).toEqual([
+      'Sentence@Ana',
+      'Word time',
+    ]);
+    // Set to Words, it gives the sentence its words.
+    const file = readTextGrid(grid(['Sentence', ['mi pa', 1, 5]], ['x'], TIMES), 'a.TextGrid');
+    expect(imported(file, { Sentence: B.SENTENCES, x: B.OUT, 'Word time': B.WORDS }).times).toEqual(
+      [
+        ['mi', 1, 2],
+        ['pa', 2, 3],
+      ],
+    );
+  });
+
+  it('is the field of that name in an export of ours', () => {
+    const doc = oneSentence([['mi', 2, 3], ['pa']]);
+    doc.sortedSentences[0].tokens[0].annotations['Word time'] = { value: 'x' };
+    for (const timed of [true, false]) {
+      if (!timed) doc.sortedSentences[0].tokens[0].metadata = {};
+      const { text } = exported(buildTextGrid, doc, { wordFields: ['Word time'] });
+      const file = readTextGrid(text, 'a.TextGrid');
+      expect(tierOf(file, 'Word time').annotations.map((a) => a.value)).toEqual(['x _']);
+      expect(file.wordTimes).toEqual([]);
+    }
   });
 });
 

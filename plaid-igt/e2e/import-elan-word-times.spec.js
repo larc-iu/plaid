@@ -131,10 +131,14 @@ test('word times come in from ELAN and go out to ELAN and Praat and back', async
   projects.push(third);
   await chooseFiles(page, [grid]);
   await page.getByRole('button', { name: 'Next', exact: true }).click();
-  await assignRest(page, { 'Sentence@': 'sentences', 'Word@': 'words' });
+  await expect(page.locator('[data-row-name^="Words@"]').first()).toBeVisible();
+  await expect(page.locator('[data-row-name^="Word time"]')).toHaveCount(0);
+  await assignRest(page, { 'Sentence@': 'sentences' });
+  await page.getByText('Changes on import').first().click();
+  await expect(page.getByText('3 word times kept')).toBeVisible();
   await importAll(page, 1);
-  // "ro" has no time, so it is no interval and comes back in the text alone.
-  expect(await timesOf(third)).toEqual(times.slice(0, 3));
+  // "ro" has no time, and is a word all the same.
+  expect(await timesOf(third)).toEqual(times);
 });
 
 /** Set the tiers named, and leave out the rest. */

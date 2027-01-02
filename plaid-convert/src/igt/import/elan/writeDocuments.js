@@ -34,6 +34,7 @@ import {
   timingProblem,
   usableTimings,
 } from '../../domain/wordTimes.js';
+import { nextWordOf } from '../../domain/textGridWordTimes.js';
 import { nameKey } from '../../../ui/lib/nameKey.js';
 import { message, msg } from '../../../messages.js';
 import { CHANGE, change } from './changes.js';
@@ -265,9 +266,33 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
   const sentences = [];
   const words = [];
   // The words with a time in the file, by sentence, and the times our own
-  // export wrote, by the annotation of their word.
+  // export wrote: an ELAN file's by the annotation of their word, a
+  // TextGrid's by that of their sentence, where each goes to a word of its
+  // text (domain/textGridWordTimes.js).
   const timedWords = new Map();
+  const timed = (si, entry) => {
+    if (!timedWords.has(si)) timedWords.set(si, []);
+    timedWords.get(si).push(entry);
+  };
   const pairedTimes = new Map((eaf.wordTimes ?? []).map((time) => [time.word, time]));
+  const timesBySentence = new Map();
+  for (const time of eaf.wordTimes ?? []) {
+    if (time.sentence == null) continue;
+    if (!timesBySentence.has(time.sentence)) timesBySentence.set(time.sentence, []);
+    timesBySentence.get(time.sentence).push(time);
+  }
+  const timeByText = (sentence, texts) => {
+    const at = new Map();
+    let passed = 0;
+    const times = [...(timesBySentence.get(sentence) ?? [])];
+    for (const time of times.sort((a, b) => beginOf(a) - beginOf(b))) {
+      const i = nextWordOf(texts, passed, lineOf(time));
+      if (i < 0) continue;
+      at.set(i, time);
+      passed = i + 1;
+    }
+    return at;
+  };
   const alignments = [];
   const alignmentUtterances = [];
   let untimed = 0;
@@ -329,18 +354,26 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
       respelled += spans.filter((x, i) => body.slice(x.beginU16, x.endU16) !== p.forms[i]).length;
     } else if (!eaf.noWords) {
       const u16 = (cp) => p.beginU16 + cpSlice(p.text, 0, cp).length;
-      for (const t of tokenizeText(p.text, ignoredTokens, [{ start: 0, end: cpLength(p.text) }])) {
-        words.push({
+      const made = tokenizeText(p.text, ignoredTokens, [{ start: 0, end: cpLength(p.text) }]);
+      const texts = made.map((t) => t.text);
+      const times = timeByText(p.ann.id, texts);
+      made.forEach((t, wi) => {
+        const word = {
           begin: toCp(u16(t.begin)),
           end: toCp(u16(t.end)),
           sentenceIndex: si,
           fields: {},
           morphemes: [],
-        });
+        };
+        words.push(word);
+        const time = times.get(wi);
+        if (time) timed(si, { word, text: t.text, time, of: t.text });
         stats.wordsFromText += 1;
-      }
+      });
       return;
     } else spans = [];
+    const textAt = (span) => body.slice(span.beginU16, span.endU16);
+    const times = timeByText(p.ann.id, spans.map(textAt));
     p.words.forEach((w, wi) => {
       const span = spans[wi];
       if (!span || span.beginU16 >= span.endU16)
@@ -378,15 +411,19 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
         annotation: w.id,
       };
       words.push(word);
-      const time = ownTimes(w) ? w : pairedTimes.get(w.id);
-      if (time) {
-        const text = body.slice(span.beginU16, span.endU16);
-        // A time on a tier of our own export is the word's as long as the
-        // two read the same there. Retyped, it is kept as out of date.
-        const of = lineOf(time) === lineOf(w) ? text : lineOf(time);
-        if (!timedWords.has(si)) timedWords.set(si, []);
-        timedWords.get(si).push({ word, text, time, of });
-      }
+      const text = textAt(span);
+      const paired = pairedTimes.get(w.id);
+      if (ownTimes(w)) timed(si, { word, text, time: w, of: text });
+      // A time on a tier of our own ELAN export is the word's as long as the
+      // two read the same there. Retyped, it is kept as out of date.
+      else if (paired)
+        timed(si, {
+          word,
+          text,
+          time: paired,
+          of: lineOf(paired) === lineOf(w) ? text : lineOf(paired),
+        });
+      else if (times.has(wi)) timed(si, { word, text, time: times.get(wi), of: text });
       stats.words += 1;
       stats.morphemes += morphemes.length;
     });
@@ -589,11 +626,13 @@ const NOT_KEPT = {
  * decided: inside its sentence's segment (`segmentOf`, null for a time not
  * kept) and after the time of the word before it (domain/wordTimes.js). A time
  * that is out of date is kept wherever it lies in the segment. `{kept: [{key,
- * n}], notKept: [{text, kind, n, names}]}`, both by the words' tier, `ofOurs`
- * the times of our own export's tiers, of which one with no word is not kept.
+ * n}], notKept: [{text, kind, n, names}]}`, both by the words' tier, or by the
+ * tier of the time where the words are made of the text. `ofOurs` are the times
+ * of our own export's tiers, of which one with no word is not kept.
  */
 function keepWordTimes(timedWords, segmentOf, outcomes, ofOurs) {
   const outcomeOf = new Map(outcomes.map((o) => [o.ann, o]));
+  const tierNameOf = ({ tier }) => speakerOfName(tier)?.base ?? tier;
   const kept = new Map();
   const lost = new Map();
   const count = (counts, ...key) => {
@@ -607,12 +646,12 @@ function keepWordTimes(timedWords, segmentOf, outcomes, ofOurs) {
       timing: newTiming({ begin: beginOf(time), end: endOf(time), text: of }),
     }));
     const usable = usableTimings(rows, segment);
-    list.forEach(({ word, text }, i) => {
+    list.forEach(({ word, text, time }, i) => {
       const { timing } = rows[i];
       const current = isCurrentTiming(timing, text);
       const why =
         timingProblem([], 0, timing, segment) ?? (current && !usable[i] ? 'overlap' : null);
-      const { key } = outcomeOf.get(word.annotation);
+      const key = outcomeOf.get(word.annotation)?.key ?? tierNameOf(time);
       if (why) count(lost, why === 'outside' && !segment ? 'untimed' : why, key);
       else {
         word.timing = timing;
@@ -620,11 +659,11 @@ function keepWordTimes(timedWords, segmentOf, outcomes, ofOurs) {
       }
     });
   }
-  for (const { tier, word } of ofOurs) {
-    const o = outcomeOf.get(word);
-    // A word of a tier still unassigned waits with its tier.
-    if (o?.to !== 'word' && o?.why !== 'notChosen')
-      count(lost, 'noWord', speakerOfName(tier)?.base ?? tier);
+  const used = new Set([...timedWords.values()].flatMap((list) => list.map((x) => x.time)));
+  for (const time of ofOurs) {
+    // One on a tier still unassigned, of words or of sentences, waits with it.
+    const waits = outcomeOf.get(time.word ?? time.sentence)?.why === 'notChosen';
+    if (!used.has(time) && !waits) count(lost, 'noWord', tierNameOf(time));
   }
   return {
     kept: [...kept].map(([at, n]) => ({ key: JSON.parse(at)[0], n })),

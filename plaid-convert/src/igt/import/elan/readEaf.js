@@ -73,7 +73,7 @@ export function speakerOfName(name) {
  *   linguisticTypes: Record<string, {constraint: string|null, timeAlignable: boolean}>,
  *   tiers: Array<{id, participant, typeRef, parentRef, annotator, annotations, wholeName?}>,
  *   placeholderTimes: boolean,
- *   wordTimes: Array<{tier: string, word: string|null, value: string, beginMs: number|null, endMs: number|null}>,
+ *   wordTimes: Array<{tier: string, word: string|null, sentence?: string|null, value: string, beginMs: number|null, endMs: number|null}>,
  * }}
  *
  * Only what the file states is read. A top tier stays a top tier.

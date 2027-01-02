@@ -1,5 +1,6 @@
 // Where a value goes among the units of a file: the one place this is
-// decided, called only from outcomes.js. Pure.
+// decided, called only from outcomes.js, and from readTextGrid.js for the
+// times of words our own export wrote. Pure.
 
 import { isAlignableStereotype, stereotypeOf } from './readEaf.js';
 

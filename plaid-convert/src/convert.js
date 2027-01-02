@@ -218,14 +218,7 @@ export async function readBackChoices(from, files, choices, mint, orthographies 
       if (roles.value[i.key] != null && !(n === 0 && !i.about.annotations)) continue;
       // An empty tier can only be left out (or be the sentences).
       answers[i.key] =
-        n === 0
-          ? 'sentences'
-          : !i.about.annotations || n === 1
-            ? 'out'
-            : // name-ok: the tier our own export writes the times of words on
-              baseOf(i.key) === 'Word'
-              ? 'words'
-              : 'onSentence';
+        n === 0 ? 'sentences' : !i.about.annotations || n === 1 ? 'out' : 'onSentence';
     }
     return { ...choices, roles: { value: { ...choices.roles?.value, ...answers } } };
   }

@@ -84,7 +84,7 @@ export default timedList({
     'token.wordTime': {
       carried: 'changed',
       drops: true,
-      how: 'Comes back from the Word tier, to the microsecond, once that tier is read as words. A time is written where it lies inside its sentence’s time and meets no other word’s on the same tier. Only words with a time are on the tier, so in a sentence where some have none those come back as text and not as words.',
+      how: 'Comes back from the Word time tier, to the microsecond, on the word its text names: inside a sentence, each interval goes to the next word not yet passed with the same text. A time is written where it lies inside its sentence’s time and meets no other word’s on the same tier. A time that rule would put on another word of the same text, such as that of the second "pa" where the first has none, is not written and the export counts it. A word respelled in Praat loses its time, since a TextGrid has no ids to find it by.',
     },
     'layers.fieldSentence': {
       carried: 'changed',

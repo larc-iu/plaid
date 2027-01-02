@@ -28,26 +28,23 @@
 //
 // TIERS, per speaker when asked (suffixed "@Speaker", as in the .eaf):
 //   Sentence     the sentence's text
+//   Word time    only in a document with a word time to write: one interval for
+//                each word that has one, at that time. Nothing says where a
+//                word with no time lies, so the gaps are empty. The import
+//                knows the tier by its place (domain/textGridWordTimes.js).
 //   Segment      the alignment segments inside the sentences, always written,
 //                so every file of one export has the same tiers in the same
 //                order and a Praat script can address them by number. Empty
 //                unless some sentence holds two or more segments, since at one
 //                segment per sentence it would repeat the Sentence tier.
 //   Words        the words as written (wordLine 'surface' or 'both')
-//   Word         in the place of Words in a document with a word time to
-//                write: one interval for each word that has one, at that time.
-//                Nothing says where a word with no time lies, so those are
-//                left out of the tier and counted, and the gaps are empty. It
-//                has a name of its own because the import gives one setting to
-//                all tiers of one name: read as words, the lines of a Words
-//                tier would each be one word as long as its sentence.
 //   Morphemes    the words segmented into morphemes (wordLine 'segmented' or
 //                'both'), joined by their -/= markers
 //   <orthography>, <morpheme field>, <word field>: one line each, words
 //                separated by a space, morpheme values joined like the forms
 //
 // A word line has one item per word, so the n-th item of the Gloss tier
-// belongs to the n-th item of the Morphemes tier, and to the n-th word. A word with no value is written
+// belongs to the n-th item of the Words tier. A word with no value is written
 // "_" to keep that count, and a line with no value at all is left empty. A
 // value is written as it is, so one with a space in it ("go up") counts as more
 // than one item.
@@ -60,15 +57,15 @@ import { tiers as igtLines } from '../domain/igtExport.js';
 import { containedIn, sentenceSpeaker, sentenceTiming } from '../domain/sentenceSegments.js';
 import { hasValidTimes } from '../domain/alignmentTimes.js';
 import { nameAllocator, withoutAt } from './elan.js';
-import { placedWordTimes, warnWordTimes, wordTimesOf } from './wordTimes.js';
+import { misreadWordTimes, placedWordTimes, warnWordTimes, wordTimesOf } from './wordTimes.js';
+import { TEXTGRID_SENTENCE, TEXTGRID_WORD_TIME } from '../domain/textGridWordTimes.js';
 import { message } from '../../messages.js';
 
 /** Default names for the structural tiers. */
 const TIER_NAMES = Object.freeze({
-  sentence: 'Sentence',
+  sentence: TEXTGRID_SENTENCE,
   segment: 'Segment',
   surface: 'Words',
-  timedWord: 'Word',
   segmented: 'Morphemes',
 });
 
@@ -250,13 +247,13 @@ export function buildTextGrid(igtDoc, options = {}, context = {}) {
   const segmentedName = wordLine !== 'surface' ? alloc(TIER_NAMES.segmented, 'Morphemes') : null;
 
   const placed = prelim.filter((p) => p.span);
-  // The times of words, on a Word tier for each speaker.
+  // The times of words, on a tier for each speaker.
   const timesOfWords = wordTimesOf(igtDoc);
   const wordTimes = new Map(
     speakers.flatMap((speaker) => [
       ...placedWordTimes(
         placed
-          .filter((p) => surfaceName && groupOf(p) === speaker)
+          .filter((p) => groupOf(p) === speaker)
           .map(({ sentence, span }) => ({
             tokens: sentence.tokens,
             span: { begin: micro(span.begin), end: micro(span.end) },
@@ -266,28 +263,20 @@ export function buildTextGrid(igtDoc, options = {}, context = {}) {
       ),
     ]),
   );
-  const timedName = wordTimes.size ? alloc(TIER_NAMES.timedWord, 'Word') : null;
-  if (surfaceName) warnWordTimes(timesOfWords, wordTimes.size, onWarning);
-  else if (timesOfWords.stored && onWarning) {
+  warnWordTimes(timesOfWords, wordTimes.size, onWarning);
+  const misread = placed.flatMap((p) =>
+    misreadWordTimes(p.sentence, slice(p.sentence.begin, p.sentence.end), wordTimes),
+  );
+  for (const id of misread) wordTimes.delete(id);
+  if (misread.length && onWarning) {
     onWarning(
       message(
-        '{n, plural, one {# word time was left out.} other {# word times were left out.}} Choose "Words and Morphemes" under "Word tiers" to keep word times.',
-        { n: timesOfWords.stored },
+        '{n, plural, one {# word time was left out, because an import would give it to another word of its sentence with the same text.} other {# word times were left out, because an import would give them to other words of their sentences with the same text.}}',
+        { n: misread.length },
       ),
     );
   }
-  if (wordTimes.size && onWarning) {
-    const words = placed.flatMap((p) => p.sentence.tokens || []);
-    const n = words.length - wordTimes.size;
-    if (n) {
-      onWarning(
-        message(
-          '{n, plural, one {# word with no time was left out of the Word tier.} other {# words with no time were left out of the Word tier.}}',
-          { n },
-        ),
-      );
-    }
-  }
+  const wordTimeName = wordTimes.size ? alloc(TEXTGRID_WORD_TIME, TEXTGRID_WORD_TIME) : null;
   const lastTime = Math.max(
     0,
     ...placed.map((p) => p.span.end),
@@ -347,18 +336,18 @@ export function buildTextGrid(igtDoc, options = {}, context = {}) {
         xmax,
       ),
     );
-    out.push(intervalTier(`${segmentName}${suffix}`, segments, xmax));
-    let line = 0;
-    if (surfaceName) {
-      const asLine = lineTier(surfaceName, line++);
+    if (wordTimeName) {
       const timed = mine
         .flatMap((p) => p.sentence.tokens || [])
         .filter((w) => wordTimes.has(w.id))
         .map((w) => ({ ...wordTimes.get(w.id), text: w.content ?? '' }))
-        .sort((a, b) => a.begin - b.begin)
+        .sort((x, y) => x.begin - y.begin)
         .map((iv) => ({ ...iv, begin: iv.begin / 1e6, end: iv.end / 1e6 }));
-      out.push(timedName ? intervalTier(`${timedName}${suffix}`, timed, xmax) : asLine);
+      out.push(intervalTier(`${wordTimeName}${suffix}`, timed, xmax));
     }
+    out.push(intervalTier(`${segmentName}${suffix}`, segments, xmax));
+    let line = 0;
+    if (surfaceName) out.push(lineTier(surfaceName, line++));
     if (segmentedName) out.push(lineTier(segmentedName, line++));
     for (const name of [...orthNames, ...morphNames, ...wordNames]) {
       out.push(lineTier(name, line++));

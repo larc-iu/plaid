@@ -71,13 +71,6 @@ export const DISAGREEMENTS = [
     why: 'Kept, but a pair with no space between them where one sentence ends and the next begins ("nela.ilo") is not one run once read back: both formats rebuild the text sentence by sentence, with a space or a newline between sentences (token.sentence, changed).',
   },
   {
-    from: 'native-main',
-    to: 'textgrid',
-    id: 'token.wordsInOneRun',
-    seenIn: 'kitchen sink',
-    why: 'Kept where the words are, but in a document with word times only words with a time are on the Word tier, so a word without one comes back as text (token.word, lost), and the pair it was in is gone.',
-  },
-  {
     from: '.*',
     to: 'cldf|elan',
     id: 'token.morphTypeOnMorpheme',

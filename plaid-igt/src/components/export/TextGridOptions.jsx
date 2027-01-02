@@ -68,7 +68,7 @@ export const TextGridOptions = ({ options, layers, onChange }) => {
       </div>
       <p className="border-t pt-3 text-xs text-muted-foreground">
         {t(
-          "Every tier holds one interval per sentence, timed by the segments inside it. In a document with word times, the Word tier holds one interval for each word that has one. Every other word line is written whole in its sentence's interval. A sentence with no time-aligned segment is left out.",
+          "Every tier holds one interval per sentence, timed by the segments inside it. Each word line is written whole in its sentence's interval. In a document with word times, a Word time tier holds one interval for each word that has one, and a word respelled in Praat loses its time on import. A sentence with no time-aligned segment is left out.",
         )}
       </p>
     </div>
