@@ -485,8 +485,12 @@ function AlignSegment({
               ½×{/* i18n-ignore: a number */}
             </Button>
           </Hint>
-          <span className="min-w-0 flex-1 truncate px-1 font-text text-base" title={entry.text}>
-            <bdi>{entry.text}</bdi>
+          <span
+            dir="auto"
+            className="min-w-0 flex-1 truncate px-1 text-left font-text text-base"
+            title={entry.text}
+          >
+            {entry.text}
           </span>
           {soundHint && (
             <span className="max-w-72 truncate text-xs text-muted-foreground" title={soundHint}>
