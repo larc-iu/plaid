@@ -17,7 +17,8 @@ dumb on purpose:
   that sentence or on the segment itself: no span, relation or lexicon link
   that is not machine-made and unchecked (one with no stamp is a person's),
   and no token with such a stamp or, unstamped, with content of its own
-  beyond provenance (words and sentences are bare), on any layer. Otherwise
+  beyond provenance (words and sentences are bare), on any layer. The time of
+  a word counts by its own mark. Otherwise
   it is kept: a segment that shares its sentence, or whose sentence holds
   other text, was shaped by a person. With ``overwrite`` it is replaced all
   the same.
@@ -59,6 +60,7 @@ from typing import Dict, List, Optional, Set, Tuple
 
 from plaid_client.provenance import MACHINE, PROV_KEY, PROVENANCE_KEYS, is_machine, prov_state
 from plaid_client.workflows.igt.word_breaks import is_js_space
+from plaid_client.workflows.igt.word_times import TIMING_KEY
 
 from .times import may_overlap
 
@@ -111,8 +113,12 @@ def _token_protects(metadata) -> bool:
     """Whether a token with ``metadata`` is a person's work a run must not
     delete: a stamp that is not machine-unchecked, or, with no stamp, content
     of its own beyond provenance. A bare token (a word or a sentence, which
-    nobody stamps) is not."""
-    metadata = metadata or {}
+    nobody stamps) is not. The time of a word (``word_times.py``) has a mark
+    of its own, and is read as an annotation is."""
+    metadata = dict(metadata or {})
+    timing = metadata.pop(TIMING_KEY, None)
+    if timing is not None and _annotation_protects(timing):
+        return True
     if metadata.get(PROV_KEY) is not None:
         return prov_state(metadata) != MACHINE
     return any(k not in PROVENANCE_KEYS for k in metadata)
