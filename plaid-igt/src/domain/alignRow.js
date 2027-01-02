@@ -17,7 +17,7 @@ import { isTokenIgnored, readIgnoredTokens } from './igtConfig.js';
 import { isCurrentTiming, readTiming, timingProblem, wordsBySegment } from './wordTimes.js';
 
 /** The least a dragged edge leaves of a word, and of each loose word beside it, in seconds. */
-export const MIN_WORD = 0.02;
+const MIN_WORD = 0.02;
 
 // Two edges on the same millisecond are one edge.
 const SAME = 0.0005;

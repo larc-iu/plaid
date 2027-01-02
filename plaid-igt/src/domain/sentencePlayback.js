@@ -29,3 +29,18 @@ export function sentenceStretch(sentence, segments, hasRecording) {
   }
   return end > start ? { start, end } : null;
 }
+
+/**
+ * The segment the Align view opens on from a sentence: of the ones its play
+ * button plays, the one heard first. Null when it plays nothing.
+ */
+export function sentenceSegment(sentence, segments, hasRecording) {
+  const stretch = sentenceStretch(sentence, segments, hasRecording);
+  if (!stretch) return null;
+  return segments.find(
+    (seg) =>
+      seg.begin < sentence.end &&
+      seg.end > sentence.begin &&
+      seg.metadata?.timeBegin === stretch.start,
+  );
+}

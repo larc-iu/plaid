@@ -78,13 +78,15 @@ const RunningTime = ({ clock, playing }) => {
 
 // `past`: the document is shown as of an earlier time. History keeps no
 // recording, so the one drawn and played here is the one the document has now.
-// `videoSlot`: where a picture goes (see below). `actions`: openers of runs on
+// `videoSlot`: where a picture goes (see below). `leading`: what stands before
+// the transport. `actions`: openers of runs on
 // the recording that the tab supplies, at the end of the row.
 export const MediaPlayer = memo(function MediaPlayer({
   mediaOps,
   readOnly = false,
   past = false,
   videoSlot,
+  leading = null,
   actions = null,
 }) {
   // Destructure what we need from mediaOps
@@ -322,6 +324,7 @@ export const MediaPlayer = memo(function MediaPlayer({
         className="flex min-h-12 flex-wrap items-center gap-x-1 gap-y-1 rounded-lg border bg-card px-2 py-1"
         data-player=""
       >
+        {leading}
         {iconButton(t('Skip back 5 seconds'), Rewind, () => skipTime(-5))}
         <Tooltip>
           <TooltipTrigger asChild>

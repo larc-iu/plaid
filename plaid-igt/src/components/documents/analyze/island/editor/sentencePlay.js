@@ -1,7 +1,10 @@
 import { html, nothing } from 'lit-html';
-import { sentenceStretch } from '@/domain/sentencePlayback.js';
+import { sentenceSegment, sentenceStretch } from '@/domain/sentencePlayback.js';
 import { createStretchPlayer } from '@/components/documents/media/stretchPlayer.js';
 import { humanizeError, notifyError } from '@/utils/feedback';
+import { SENTENCE_ACTION } from '@ui/components/shared/sentenceActions.js';
+import { settledId } from '@ui/domain/pendingIds.js';
+import { APP_ROUTES } from '@/appRoutes';
 import { t } from '@ui/lib/i18n.js';
 
 // A sentence's play button, under its number: the stretch of the recording
@@ -12,7 +15,45 @@ import { t } from '@ui/lib/i18n.js';
 //
 // A plain button like the comment badge beside it: the grid's keys move only
 // between cells (.igt-field), so the button is never one of their stops.
+// lucide's AudioLines, for the sentence's words on its sound.
+const ALIGN_ICON = html`<svg
+  viewBox="0 0 24 24"
+  width="12"
+  height="12"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  aria-hidden="true"
+>
+  <path d="M2 10v3M6 6v11M10 3v18M14 8v7M18 5v13M22 10v3" />
+</svg>`;
+
 export const sentencePlay = {
+  // Open in Align, among the tools of a sentence that plays something: a link
+  // to the first segment it plays. A reader has it too. The Align view shows
+  // the document as it is now, so a past state has none.
+  _alignControl(sentence, index) {
+    if (this.doc.asOf) return nothing;
+    const segment = sentenceSegment(
+      sentence,
+      this.doc.alignmentTokens,
+      !!this.doc.document?.mediaUrl,
+    );
+    if (!segment) return nothing;
+    const projectId = this.doc.project?.id ?? this.doc._projectId;
+    return html`
+      <a
+        class="igt-align ${SENTENCE_ACTION}"
+        href=${`#${APP_ROUTES.align(projectId, this.doc.id, settledId(segment.id))}`}
+        title=${t('Open sentence {n} in Align', { n: index + 1 })}
+      >
+        ${ALIGN_ICON} ${t('Open in Align')}
+      </a>
+    `;
+  },
+
   // What the sentence plays, or null for no button.
   _sentenceStretch(sentence) {
     return sentenceStretch(sentence, this.doc.alignmentTokens, !!this.doc.document?.mediaUrl);

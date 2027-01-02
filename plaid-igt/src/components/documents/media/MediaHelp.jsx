@@ -134,6 +134,32 @@ function MediaHelp() {
           tx('{ctrl}/{cmd}+wheel to zoom, wheel to pan', { ctrl: CTRL, cmd: CMD }),
         ]}
       />
+      <Row
+        title={t('Align')}
+        clauses={[
+          t('click a word to play it'),
+          tx('{left} {right} to choose a word, {keys} to play it', {
+            left: LEFT,
+            right: RIGHT,
+            keys: chord('media.playSegment'),
+          }),
+          tx('drag an edge to move it, {shift}+drag to move one word alone', { shift: SHIFT }),
+          tx('{earlier} {later} the start of the word earlier / later', {
+            earlier: chord('align.startEarlier'),
+            later: chord('align.startLater'),
+          }),
+          tx('{earlier} {later} the end of the word earlier / later', {
+            earlier: chord('align.endEarlier'),
+            later: chord('align.endLater'),
+          }),
+          tx('{enter} to mark the segment as checked and go to the next', { enter: ENTER }),
+          tx('{prev} {next} the segment before / after', {
+            prev: chord('media.prevRow'),
+            next: chord('media.nextRow'),
+          }),
+          tx('{esc} to let go of the word', { esc: ESC }),
+        ]}
+      />
       {/* A machine's or a contributor's segment that nobody has checked, marked
           as the Analyze grid marks a value (segmentMark.js). */}
       <MarksRow project={doc.project} lowConfidence>

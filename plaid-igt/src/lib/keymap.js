@@ -38,6 +38,7 @@ export const KEY_GROUPS = [
   { id: 'popover', label: msg('Analyze: lexicon popover') },
   { id: 'pattern', label: msg('Search patterns') },
   { id: 'media', label: msg('Media') },
+  { id: 'align', label: msg('Media: Align') },
 ];
 
 export const KEY_ACTIONS = [
@@ -346,6 +347,43 @@ export const KEY_ACTIONS = [
     group: 'media',
     label: msg('Delete the segment, or discard the proposal'),
     keys: ['Alt+Delete'],
+  },
+  // ---- The Align view of the Media tab. Its keys are the tab's too, so none
+  // may be one the tab has for something else. No letter is taken: the letters
+  // that name tones are wanted for that. Alt+Left and Alt+Right are the
+  // browser's Back and Forward, hence the two keys beside each other that
+  // most layouts have.
+  {
+    id: 'align.startEarlier',
+    scope: 'media',
+    group: 'align',
+    label: msg('Start of the word earlier'),
+    keys: [','],
+    outsideText: true,
+  },
+  {
+    id: 'align.startLater',
+    scope: 'media',
+    group: 'align',
+    label: msg('Start of the word later'),
+    keys: ['.'],
+    outsideText: true,
+  },
+  {
+    id: 'align.endEarlier',
+    scope: 'media',
+    group: 'align',
+    label: msg('End of the word earlier'),
+    keys: ['Alt+,'],
+    outsideText: true,
+  },
+  {
+    id: 'align.endLater',
+    scope: 'media',
+    group: 'align',
+    label: msg('End of the word later'),
+    keys: ['Alt+.'],
+    outsideText: true,
   },
   ...fixed(
     'media',

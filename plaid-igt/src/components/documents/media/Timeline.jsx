@@ -24,9 +24,9 @@ import { playsRange } from './selectionRow.js';
 import { ariaKeys } from './ariaKeys.js';
 import { segmentMark } from './segmentMark.js';
 import { DragTimes, Grip } from './Grip.jsx';
-import { useSoundView } from './useSoundView.js';
 import { PitchScale, SoundPicture } from './SoundPicture.jsx';
 import { SoundSwitches } from './SoundSwitches.jsx';
+import { soundRefusal } from './useSoundView.js';
 import { t } from '@ui/lib/i18n.js';
 import { cn } from '@ui/lib/utils';
 
@@ -448,7 +448,7 @@ const SegmentBlock = React.memo(function SegmentBlock({
   );
 });
 
-export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = false }) {
+export const Timeline = React.memo(function Timeline({ mediaOps, sound, readOnly = false }) {
   const { doc } = useDocumentCtx();
 
   // Drag-to-select marks a stretch for the new-segment row: manual time
@@ -747,15 +747,8 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
   // The spectrogram and the pitch line (SoundPicture), and why they are not
   // there: in the tooltip of their switches, and beside the title for
   // whoever has one on.
-  const sound = useSoundView(mediaOps, { view: 'transcript', initial: false });
   const soundOn = sound.switches.spectrogram || sound.switches.pitch;
-  const noSound = !sound.unavailable
-    ? null
-    : readOnly
-      ? t('Pitch and spectrogram are not available for this recording.')
-      : t(
-          'Pitch and spectrogram are not available for this recording. Convert it to MP3 and upload it again.',
-        );
+  const noSound = soundRefusal(sound, readOnly);
   const soundHint = !soundOn
     ? null
     : (noSound ??

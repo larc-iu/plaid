@@ -779,7 +779,8 @@ export const chrome = {
         <div class="igt-sentence__tools">
           <div class="igt-sentence__toolrow" dir="ltr">
             ${this._assistantControl(sentence, index)} ${this._editTextControl(sentence, index)}
-            ${this._linkControl(sentence, index)} ${this._copyControl(sentence, ctx)}
+            ${this._linkControl(sentence, index)} ${this._alignControl(sentence, index)}
+            ${this._copyControl(sentence, ctx)}
           </div>
           ${boxed ? this._textBoxPlace() : nothing}
         </div>

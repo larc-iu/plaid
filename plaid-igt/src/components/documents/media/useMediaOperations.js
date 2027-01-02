@@ -96,12 +96,12 @@ const READ_AHEADS_UNPLAYED = 60;
 // (always mounted, on every tab), are text boxes like any other. A box that
 // exists to be selected in (aria-readonly) keeps its keys even under the root.
 const TAGS_TO_IGNORE = ['INPUT', 'TEXTAREA', 'SELECT'];
-const isTextTarget = (target) =>
+export const isTextTarget = (target) =>
   TAGS_TO_IGNORE.includes(target?.tagName) || !!target?.isContentEditable;
 const takesMediaKeys = (target) =>
   !!target?.closest?.('[data-media-keys]') && target.getAttribute('aria-readonly') !== 'true';
 // Space on a focused button, link or toggle is that control's own activation.
-const isActivatable = (target) =>
+export const isActivatable = (target) =>
   !!target?.closest?.(
     'button, a, [role="button"], [role="checkbox"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"]',
   );
@@ -271,7 +271,10 @@ const parseBool = (raw) => (raw === 'true' ? true : raw === 'false' ? false : un
 // (doc.uploadMedia/deleteMedia/clearAlignments/etc., each queued behind the
 // write in flight, with a toast and a reload on error). The returned object is the
 // single source the timeline + player read from.
-export const useMediaOperations = () => {
+// `transcriptKeys`: whether the transcript and the timeline are on the page, and
+// the keys that act on their selection with them. The Align view has keys of
+// its own.
+export const useMediaOperations = ({ transcriptKeys = true } = {}) => {
   const { doc, client, acquireWriteLock, runSlot, canWrite, readOnly } = useDocumentCtx();
   useDocumentModel(doc);
   const confirm = useConfirm();
@@ -2723,6 +2726,13 @@ export const useMediaOperations = () => {
         return;
       }
       if (isTextTarget(e.target)) return;
+      if (!transcriptKeys) {
+        if (!keys.is('media.playPause', e)) return;
+        if (e.target?.closest?.('[role="dialog"], [role="alertdialog"]')) return;
+        e.preventDefault();
+        if (!e.repeat) togglePlayback();
+        return;
+      }
       // Shift+Space pauses, or plays the selected stretch on from where it
       // stopped, outside a text box, on one of the tab's buttons too, which it
       // would otherwise press. (Inside a text box, the row handles it for its
@@ -2832,6 +2842,8 @@ export const useMediaOperations = () => {
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [
+    transcriptKeys,
+    togglePlayback,
     selection,
     playRangeFromHere,
     seekBy,
