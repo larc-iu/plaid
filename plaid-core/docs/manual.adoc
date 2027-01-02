@@ -1460,6 +1460,30 @@ A contributor's merge then marks the joined value contributed, as any edit of th
 
 Words that a text save joins (see <<Words>>) and their values take their marks the same way, but a save confirms nothing.
 
+=== Times of words
+
+The time of a word on the recording is one metadata key of its token, `timing`:
+
+[source,json]
+----
+{"timing": {"begin": 12.41, "end": 12.87, "of": "palan", "prov": "inferred", "provSource": "service:aligner"}}
+----
+
+`begin` and `end` are seconds.
+`of` is the text of the word when the time was set.
+Provenance keys inside `timing` speak of the time alone, and the word's own stay beside it.
+
+A time is valid only while `of` is the word's present text, both in NFC.
+A split, a merge or an edit of the text can change a word without changing its `timing`, whoever makes it.
+A reader compares the two and does not use a time whose `of` is another text.
+A writer always sets `of` with `begin` and `end`.
+
+A word's time lies inside the time of the segment that covers the word.
+The times of the words of one segment follow the text and do not overlap.
+A word can have no time.
+
+The Python client has these rules in `plaid_client.workflows.igt`: `new_timing` makes a time, `current_timing` reads one that is valid, and `timing_problem` says why a word may not have a time.
+
 Changing the words of a time-aligned segment changes the segment's value, wherever the words are typed or respelled.
 A verifier who retypes or respells a machine segment's words in Plaid IGT makes the segment their own, as the same edit on the Media tab does, and a contributor's edit marks it contributed.
 A lexicon entry or a treebank's syntactic word that a person makes, directly or through an assistant, carries no mark.
