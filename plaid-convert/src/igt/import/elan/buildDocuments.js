@@ -8,13 +8,14 @@ import {
   ELAN_FIELD_NAMES_PROPERTY,
   ELAN_PLACEHOLDER_TIMES_PROPERTY,
   ELAN_NO_WORDS_PROPERTY,
+  ELAN_WORD_TIMES_PROPERTY,
 } from '../../domain/elanFieldNames.js';
 import { nameKey } from '../../../ui/lib/nameKey.js';
 
 // HEADER properties ELAN maintains for itself. They are not annotation and a
 // user would only ever see them as noise in the document metadata panel.
-// So are the exporter's record of which field a tier is and its mark of
-// placeholder times.
+// So are the exporter's own: which field a tier is, placeholder times, no
+// words, and which annotation is the time of which word.
 export const INTERNAL_PROPERTIES = new Set([
   // ELAN's own counter, by both names its versions write (RP16 L7).
   'lastUsedAnnotationId',
@@ -23,6 +24,7 @@ export const INTERNAL_PROPERTIES = new Set([
   ELAN_FIELD_NAMES_PROPERTY,
   ELAN_PLACEHOLDER_TIMES_PROPERTY,
   ELAN_NO_WORDS_PROPERTY,
+  ELAN_WORD_TIMES_PROPERTY,
 ]);
 
 /**

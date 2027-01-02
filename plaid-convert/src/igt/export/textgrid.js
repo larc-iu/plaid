@@ -13,12 +13,12 @@
 // tier has no parent, so the interlinear structure has nowhere to go beyond
 // what one interval's text can hold.
 //
-// WHAT HAS A TIME. Only alignment segments carry times in Plaid. Words and
-// morphemes do not, and this export never invents times for them: ELAN's own
-// TextGrid export divides a sentence's span evenly among its words, which puts
-// every word boundary at a place the speaker never put it. Instead each
-// interlinear line becomes a tier of SENTENCE intervals whose text is that
-// line for the whole sentence: "nzone yf rä" on the Morphemes tier,
+// WHAT HAS A TIME. Alignment segments do, and words may. Morphemes do not, and
+// this export never invents a time: ELAN's own TextGrid export divides a
+// sentence's span evenly among its words, which puts every word boundary at a
+// place the speaker never put it. Instead each interlinear line becomes a tier
+// of SENTENCE intervals whose text is that line for the whole sentence:
+// "nzone yf rä" on the Morphemes tier,
 // "1SG.POSS name 3SG..." on the Gloss tier, both spanning the sentence.
 //
 // The sentence span is the ELAN export's (sentenceTiming): the span of the
@@ -28,6 +28,10 @@
 //
 // TIERS, per speaker when asked (suffixed "@Speaker", as in the .eaf):
 //   Sentence     the sentence's text
+//   Word time    only in a document with a word time to write: one interval for
+//                each word that has one, at that time. Nothing says where a
+//                word with no time lies, so the gaps are empty. The import
+//                knows the tier by its place (domain/textGridWordTimes.js).
 //   Segment      the alignment segments inside the sentences, always written,
 //                so every file of one export has the same tiers in the same
 //                order and a Praat script can address them by number. Empty
@@ -53,11 +57,13 @@ import { tiers as igtLines } from '../domain/igtExport.js';
 import { containedIn, sentenceSpeaker, sentenceTiming } from '../domain/sentenceSegments.js';
 import { hasValidTimes } from '../domain/alignmentTimes.js';
 import { nameAllocator, withoutAt } from './elan.js';
+import { misreadWordTimes, placedWordTimes, warnWordTimes, wordTimesOf } from './wordTimes.js';
+import { TEXTGRID_SENTENCE, TEXTGRID_WORD_TIME } from '../domain/textGridWordTimes.js';
 import { message } from '../../messages.js';
 
 /** Default names for the structural tiers. */
 const TIER_NAMES = Object.freeze({
-  sentence: 'Sentence',
+  sentence: TEXTGRID_SENTENCE,
   segment: 'Segment',
   surface: 'Words',
   segmented: 'Morphemes',
@@ -241,6 +247,36 @@ export function buildTextGrid(igtDoc, options = {}, context = {}) {
   const segmentedName = wordLine !== 'surface' ? alloc(TIER_NAMES.segmented, 'Morphemes') : null;
 
   const placed = prelim.filter((p) => p.span);
+  // The times of words, on a tier for each speaker.
+  const timesOfWords = wordTimesOf(igtDoc);
+  const wordTimes = new Map(
+    speakers.flatMap((speaker) => [
+      ...placedWordTimes(
+        placed
+          .filter((p) => groupOf(p) === speaker)
+          .map(({ sentence, span }) => ({
+            tokens: sentence.tokens,
+            span: { begin: micro(span.begin), end: micro(span.end) },
+          })),
+        timesOfWords.times,
+        micro,
+      ),
+    ]),
+  );
+  warnWordTimes(timesOfWords, wordTimes.size, onWarning);
+  const misread = placed.flatMap((p) =>
+    misreadWordTimes(p.sentence, slice(p.sentence.begin, p.sentence.end), wordTimes),
+  );
+  for (const id of misread) wordTimes.delete(id);
+  if (misread.length && onWarning) {
+    onWarning(
+      message(
+        '{n, plural, one {# word time was left out, because an import would give it to another word of its sentence with the same text.} other {# word times were left out, because an import would give them to other words of their sentences with the same text.}}',
+        { n: misread.length },
+      ),
+    );
+  }
+  const wordTimeName = wordTimes.size ? alloc(TEXTGRID_WORD_TIME, TEXTGRID_WORD_TIME) : null;
   const lastTime = Math.max(
     0,
     ...placed.map((p) => p.span.end),
@@ -300,6 +336,15 @@ export function buildTextGrid(igtDoc, options = {}, context = {}) {
         xmax,
       ),
     );
+    if (wordTimeName) {
+      const timed = mine
+        .flatMap((p) => p.sentence.tokens || [])
+        .filter((w) => wordTimes.has(w.id))
+        .map((w) => ({ ...wordTimes.get(w.id), text: w.content ?? '' }))
+        .sort((x, y) => x.begin - y.begin)
+        .map((iv) => ({ ...iv, begin: iv.begin / 1e6, end: iv.end / 1e6 }));
+      out.push(intervalTier(`${wordTimeName}${suffix}`, timed, xmax));
+    }
     out.push(intervalTier(`${segmentName}${suffix}`, segments, xmax));
     let line = 0;
     if (surfaceName) out.push(lineTier(surfaceName, line++));

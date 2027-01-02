@@ -37,7 +37,7 @@ from .pieces import (PIECE_GAPS_KEY, PIECE_SEPARATOR, piece_gaps_of, separators_
                      joined_pieces)
 from .word_times import (TIMING_KEY, read_timing, is_current_timing, current_timing, new_timing, placed_timing,
                          confirmed_timing, respelled_timing, merged_timing, trimmed_timing, timing_patch,
-                         timing_problem, words_by_segment, check_timings)
+                         timing_problem, words_by_segment, check_timings, usable_timings)
 from .entry_forms import MORPH_TYPES, entry_form, decorate_with_affix_markers
 from .write import write_analyses, writable_plans, chunk_plans, analysis_result, BATCH_OP_BUDGET
 from .tagsets import (
@@ -62,7 +62,7 @@ __all__ = [
     'joined_pieces', 'pieces_said', 'in_pieces',
     'TIMING_KEY', 'read_timing', 'is_current_timing', 'current_timing', 'new_timing', 'placed_timing',
     'confirmed_timing', 'respelled_timing', 'merged_timing', 'trimmed_timing', 'timing_patch',
-    'timing_problem', 'words_by_segment', 'check_timings',
+    'timing_problem', 'words_by_segment', 'check_timings', 'usable_timings',
     'entry_types_of', 'project_entry_types', 'linked_entry_type', 'morph_type', 'gloss_of',
     'ParsedWord', 'parse_interleaved', 'align_words', 'analysis_for', 'similarity',
     'clitic_side_of_boundary', 'clitic_types', 'ALIGN_THRESHOLD',

@@ -86,14 +86,14 @@ export const confirmedTiming = (timing, writer) => {
 
 /**
  * The time of a word respelled from `was` to `text`: a current one stays
- * current, and one that was out of date is left so, since nobody looked at it.
- * Null for an out-of-date one set on the very text now typed, which would read
- * as current: it may be the time of a longer word this one is a part of.
+ * current, and one that was out of date is left as it is, neither cleared nor
+ * made current, since nobody looked at it. Typed back to the text it was set
+ * on, it reads as current again.
  */
 export const respelledTiming = (timing, was, text) => {
   if (!timing || sameStoredValue(was, text)) return timing;
   if (isCurrentTiming(timing, was)) return { ...timing, of: text };
-  return isCurrentTiming(timing, text) ? null : timing;
+  return timing;
 };
 
 // A time without the producer's probability, which was for another stretch.
@@ -204,4 +204,21 @@ export const checkTimings = (words, segment) => {
     if (problem !== 'reversed') reached = Math.max(reached, timing.end);
   });
   return { problems, outOfDate };
+};
+
+/**
+ * The times of one segment's `words`, in the order of the text, that an export
+ * may write and an import may keep: for each word its time where that is
+ * current, lies inside `segment` and does not meet the one kept before it,
+ * else null. Of two that overlap the later word's is not used, and one that is
+ * not used takes no room from the next.
+ */
+export const usableTimings = (words, segment) => {
+  let reached = -Infinity;
+  return words.map(({ text, timing }) => {
+    const good = currentTiming({ [TIMING_KEY]: timing }, text);
+    if (!good || timingProblem([], 0, good, segment) || good.begin < reached) return null;
+    reached = good.end;
+    return good;
+  });
 };

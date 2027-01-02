@@ -19,11 +19,18 @@
 // length, `points` on the tier: a value on the sentence, word or morpheme
 // it falls in, once that is set.
 //
+// THE TIMES OF WORDS that our own export wrote stand on a tier known by its
+// place, right after the Sentence tier of its speaker
+// (domain/textGridWordTimes.js). They are times and no tier to import. Each
+// goes with the sentence it lies in, and the writer finds its word there.
+//
 // SPEAKERS. A tier named "base@speaker" has that speaker, by the one name
 // rule (settings.js tierName), which is also how the TextGrid export names
 // a speaker's tiers.
 
 import { EafError, speakerOfName } from './readEaf.js';
+import { placeAmong } from './place.js';
+import { TEXTGRID_SENTENCE, TEXTGRID_WORD_TIME } from '../../domain/textGridWordTimes.js';
 import { decodeText } from '../../../ui/lib/textFile.js';
 import { message, msg } from '../../../messages.js';
 
@@ -187,6 +194,46 @@ export function readTextGrid(text, fileName = 'file.TextGrid') {
   // export writes them.
   let seq = 0;
   const micro = (x) => Math.round(x * 1e6) / 1e6;
+  const read = tiers.map((tier) => ({
+    id: tier.id,
+    participant: '',
+    annotator: '',
+    typeRef: TYPE_TOP,
+    parentRef: null,
+    ...(tier.points ? { points: true } : {}),
+    annotations: tier.intervals.map((iv) => ({
+      id: `a${++seq}`,
+      kind: 'alignable',
+      value: iv.value.normalize('NFC'),
+      ref: null,
+      previous: null,
+      slotIndex: null,
+      beginMs: Math.round(iv.begin * 1000),
+      endMs: Math.round(iv.end * 1000),
+      beginSeconds: micro(iv.begin),
+      endSeconds: micro(iv.end),
+    })),
+  }));
+  const named = (tier, base) => {
+    const { base: own, speaker } = speakerOfName(tier.id) ?? { base: tier.id, speaker: '' };
+    return !tier.points && own === base ? speaker : null;
+  };
+  const sentencesOf = new Map();
+  read.forEach((tier, i) => {
+    const speaker = i ? named(tier, TEXTGRID_WORD_TIME) : null;
+    if (speaker != null && named(read[i - 1], TEXTGRID_SENTENCE) === speaker)
+      sentencesOf.set(tier, read[i - 1]);
+  });
+  const wordTimes = [...sentencesOf].flatMap(([tier, sentences]) => {
+    const timesIn = (a) => ({ begin: a.beginSeconds, end: a.endSeconds });
+    const place = placeAmong(sentences.annotations.map((ann) => ({ ann, ...timesIn(ann) })));
+    return tier.annotations.map((time) => ({
+      ...time,
+      tier: tier.id,
+      word: null,
+      sentence: place(timesIn(time)).unit?.id ?? null,
+    }));
+  });
   return {
     fileName,
     documentName:
@@ -199,25 +246,7 @@ export function readTextGrid(text, fileName = 'file.TextGrid') {
     // A TextGrid's tiers are all top tiers, placed by their times.
     textGrid: true,
     linguisticTypes: { ...LINGUISTIC_TYPES },
-    tiers: tiers.map((tier) => ({
-      id: tier.id,
-      participant: '',
-      annotator: '',
-      typeRef: TYPE_TOP,
-      parentRef: null,
-      ...(tier.points ? { points: true } : {}),
-      annotations: tier.intervals.map((iv) => ({
-        id: `a${++seq}`,
-        kind: 'alignable',
-        value: iv.value.normalize('NFC'),
-        ref: null,
-        previous: null,
-        slotIndex: null,
-        beginMs: Math.round(iv.begin * 1000),
-        endMs: Math.round(iv.end * 1000),
-        beginSeconds: micro(iv.begin),
-        endSeconds: micro(iv.end),
-      })),
-    })),
+    tiers: read.filter((tier) => !sentencesOf.has(tier)),
+    wordTimes,
   };
 }

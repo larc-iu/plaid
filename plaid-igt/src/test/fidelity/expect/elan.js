@@ -33,6 +33,7 @@ import {
   tokensIn,
 } from './snap.js';
 import { MEDIA_FILE_FIELD } from '../../../domain/igtConfig.js';
+import { TIMING_KEY } from '../../../domain/wordTimes.js';
 import { coveredBy, isIgnored } from './strips.js';
 
 // ---- reading a snapshot ------------------------------------------------------------
@@ -427,6 +428,41 @@ const alignmentSteps = [
             if (speaker == null) delete a.metadata.speaker;
             else a.metadata.speaker = speaker;
           }
+        }
+      }
+    },
+  },
+  {
+    keys: ['token.wordTime'],
+    // A word's time is written in whole milliseconds where it lies inside its
+    // sentence's and meets no other word's under the same speaker. The
+    // sentence's is read from the source, as alignment.times does, and one
+    // that overlaps an earlier sentence of its speaker has none.
+    apply(expected, actual, ctx) {
+      for (const d of docs(expected)) {
+        const src = sourceDoc(ctx, d);
+        const timed = [];
+        const kept = new Map();
+        for (const sentence of tokensIn(src, 'sentence').sort(byBegin)) {
+          const segs = segmentsIn(src, sentence).filter(hasTimes);
+          if (!segs.length) continue;
+          const filing = sentenceSpeaker(segmentsIn(src, sentence)) ?? '';
+          const begin = toMs(Math.min(...segs.map((a) => a.metadata.timeBegin)));
+          const end = toMs(Math.max(...segs.map((a) => a.metadata.timeEnd)));
+          const meets = timed.some((t) => t.filing === filing && begin < t.end && t.begin < end);
+          if (!meets) timed.push({ sentence, filing, begin, end });
+        }
+        for (const word of tokensIn(d, 'word')) {
+          const timing = word.metadata[TIMING_KEY];
+          if (!timing) continue;
+          const t = timed.find((x) => inside(word, x.sentence));
+          const [begin, end] = [toMs(timing.begin), toMs(timing.end)];
+          if (t && begin < end && begin >= t.begin && end <= t.end)
+            kept.set(word, { ...timing, begin: begin / 1000, end: end / 1000 });
+        }
+        for (const word of tokensIn(d, 'word')) {
+          if (kept.has(word)) word.metadata[TIMING_KEY] = kept.get(word);
+          else delete word.metadata[TIMING_KEY];
         }
       }
     },

@@ -34,8 +34,33 @@ const LINE = {
       '{n, plural, one {# sentence without a time of its own} other {# sentences without times of their own}}',
       { n },
     ),
+  [CHANGE.WORD_TIMES_REVERSED]: (n) =>
+    t(
+      '{n, plural, one {# reversed or empty word time not kept} other {# reversed or empty word times not kept}}',
+      { n },
+    ),
+  [CHANGE.WORD_TIMES_UNTIMED]: (n) =>
+    t(
+      '{n, plural, one {# word time in a sentence without a time not kept} other {# word times in sentences without times not kept}}',
+      { n },
+    ),
+  [CHANGE.WORD_TIMES_OUTSIDE]: (n) =>
+    t(
+      "{n, plural, one {# word time outside its sentence's time not kept} other {# word times outside their sentences' times not kept}}",
+      { n },
+    ),
+  [CHANGE.WORD_TIMES_OVERLAP]: (n) =>
+    t(
+      '{n, plural, one {# overlapping word time not kept} other {# overlapping word times not kept}}',
+      { n },
+    ),
+  [CHANGE.WORD_TIMES_NO_WORD]: (n) =>
+    t(
+      '{n, plural, one {# word time without an imported word not kept} other {# word times without an imported word not kept}}',
+      { n },
+    ),
   [CHANGE.WORD_TIMES]: (n) =>
-    t('{n, plural, one {# word time not kept} other {# word times not kept}}', { n }),
+    t('{n, plural, one {# word time kept} other {# word times kept}}', { n }),
   [CHANGE.MORPHEME_TIMES]: (n) =>
     t('{n, plural, one {# morpheme time not kept} other {# morpheme times not kept}}', { n }),
   [CHANGE.BAD_TIMES]: (n) =>

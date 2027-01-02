@@ -14,6 +14,7 @@ import {
   timingPatch,
   timingProblem,
   trimmedTiming,
+  usableTimings,
   wordsBySegment,
 } from './wordTimes.js';
 
@@ -60,8 +61,11 @@ describe('word times, by the cases both clients are held to', () => {
     expect(groups.at(-1).segment).toBeNull();
   });
 
-  it.each(cases.checks)('check: $about', ({ words, segment, problems, outOfDate }) => {
+  it.each(cases.checks)('check: $about', ({ words, segment, problems, outOfDate, usable }) => {
     expect(checkTimings(words, segment)).toEqual({ problems, outOfDate });
+    expect(usableTimings(words, segment)).toEqual(
+      words.map(({ timing }, i) => (usable.includes(i) ? timing : null)),
+    );
   });
 });
 

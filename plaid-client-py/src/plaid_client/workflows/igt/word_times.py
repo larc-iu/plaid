@@ -96,14 +96,14 @@ def confirmed_timing(timing, writer) -> Dict[str, Any]:
 
 def respelled_timing(timing, was, text) -> Timing:
     """The time of a word respelled from ``was`` to ``text``: a current one
-    stays current, and one that was out of date is left so. None for an
-    out-of-date one set on the very text now typed, which would read as
-    current: it may be the time of a longer word this one is a part of."""
+    stays current, and one that was out of date is left as it is, neither
+    cleared nor made current. Typed back to the text it was set on, it reads
+    as current again."""
     if not timing or same_stored_value(was, text):
         return timing
     if is_current_timing(timing, was):
         return {**timing, 'of': text}
-    return None if is_current_timing(timing, text) else timing
+    return timing
 
 
 def _without_prob(timing) -> Dict[str, Any]:
@@ -203,3 +203,21 @@ def check_timings(words: Sequence[Dict[str, Any]], segment) -> Dict[str, Any]:
         if problem != 'reversed':
             reached = max(reached, timing['end'])
     return {'problems': problems, 'outOfDate': out_of_date}
+
+
+def usable_timings(words: Sequence[Dict[str, Any]], segment) -> List[Optional[Dict[str, Any]]]:
+    """The times of one segment's ``words``, in the order of the text, that an
+    export may write and an import may keep: for each word its time where that
+    is current, lies inside ``segment`` and does not meet the one kept before
+    it, else None. Of two that overlap the later word's is not used, and one
+    that is not used takes no room from the next."""
+    reached = -math.inf
+    out: List[Optional[Dict[str, Any]]] = []
+    for w in words:
+        good = current_timing({TIMING_KEY: w.get('timing')}, w['text'])
+        if not good or timing_problem([], 0, good, segment) or good['begin'] < reached:
+            out.append(None)
+            continue
+        reached = good['end']
+        out.append(good)
+    return out

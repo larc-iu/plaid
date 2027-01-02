@@ -41,6 +41,8 @@ import {
   orthographyName,
   TRAINED_MODELS_SIDES,
 } from '../domain/igtConfig.js';
+import { TIMING_KEY } from '../domain/wordTimes.js';
+import { wordTimesOf } from '../export/wordTimes.js';
 import { CORE_VOCAB_FIELDS, RESERVED_ITEM_KEYS } from '../domain/vocabFields.js';
 
 // ---- snapshot helpers ---------------------------------------------------------
@@ -135,6 +137,21 @@ const morphemesByKeptWord = (s, d) => {
     if (skipped(begin, end)) out.delete(k);
   }
   return out;
+};
+// The times of words an export may write, by the word's key.
+export const usableTimesIn = (d) => {
+  const body = cps(baseline(d));
+  const tokens = tokensIn(d, 'word').map((t) => ({
+    id: t.key,
+    begin: t.begin,
+    end: t.end,
+    content: body.slice(t.begin, t.end).join(''),
+    metadata: t.metadata,
+  }));
+  return wordTimesOf({
+    sortedSentences: [{ tokens }],
+    alignmentTokens: tokensIn(d, 'time-alignment'),
+  }).times;
 };
 const sentenceOfExtent = (d, begin, end) =>
   tokensIn(d, 'sentence').find((s) => s.begin <= begin && end <= s.end);
@@ -1036,12 +1053,39 @@ export const FEATURES = [
   },
   {
     key: 'token.wordExtraMetadata',
-    what: 'a word carrying metadata the app does not define',
+    what: 'a word carrying metadata the app does not define, its time (timing) apart',
     detect: (s) =>
       sum(s, (d) =>
         count(tokensIn(d, 'word'), (t) =>
-          Object.keys(t.metadata).some((k) => !isOrthographyKey(k) && !isProvKey(k)),
+          Object.keys(t.metadata).some(
+            (k) => !isOrthographyKey(k) && !isProvKey(k) && k !== TIMING_KEY,
+          ),
         ),
+      ),
+  },
+  {
+    key: 'token.wordTime',
+    what: 'a word with a time on the recording: set on its present text, inside its segment and over no other word’s',
+    detect: (s) => sum(s, (d) => usableTimesIn(d).size),
+  },
+  {
+    key: 'token.wordTimeUnusable',
+    what: 'a word whose time is out of date, outside its segment or over another word’s',
+    detect: (s) =>
+      sum(s, (d) => {
+        const usable = usableTimesIn(d);
+        return count(
+          tokensIn(d, 'word'),
+          (t) => t.metadata[TIMING_KEY] != null && !usable.has(t.key),
+        );
+      }),
+  },
+  {
+    key: 'token.wordTimeProvenance',
+    what: 'provenance on the time of a word (an aligner set it)',
+    detect: (s) =>
+      sum(s, (d) =>
+        count(tokensIn(d, 'word'), (t) => hasProv(t.metadata[TIMING_KEY] ?? {}, PROV.key)),
       ),
   },
   {

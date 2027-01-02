@@ -63,6 +63,17 @@ changes nothing. A file where a time was moved or a sentence added at other
 times keeps all its times. TextGrid has no such mark, since a TextGrid holds
 only what has a time.
 
+A word read from a tier with times of its own keeps them. An ELAN export
+writes them on tiers of the type `Word time` under the sentences, and pairs
+each annotation with its word's in the HEADER property `plaid-igt:wordTimes`.
+A TextGrid export writes them as the intervals of a `Word time` tier, right
+after the `Sentence` tier of the same speaker. Read back from that place, and
+from no other, each goes to the next word of its sentence with the same text.
+A time that would go to another word so is not written, and is counted. The
+native archive keeps them all, and every other format leaves them out and
+counts them. A time outside its sentence's or over the word before is not read,
+and the warnings count it.
+
 An SRT export writes no speaker unless `options.speaker` is `true`: SubRip has
 no place for one, and the name written before the text reads back as part of
 it. A VTT export writes each speaker as a voice, `<v Ana>`, unless

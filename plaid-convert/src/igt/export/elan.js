@@ -21,7 +21,15 @@
 //       <word field>   Symbolic_Association
 //       Morph    Symbolic_Subdivision  morphemes, chained
 //         <morph field> Symbolic_Association
+//     Word time  Included_In           the times of words, only when there are any
 //     <sentence field> Symbolic_Association
+//
+// THE TIMES OF WORDS stand on a tier of their own and the Word tier stays
+// symbolic, so an untimed word stays tied to its sentence in ELAN. The tier is
+// written only in a document with a word time to write, and a document without
+// one is written as if there were no such tier. Each annotation holds its
+// word's text, and the HEADER pairs it with its word by id
+// (ELAN_WORD_TIMES_PROPERTY).
 //
 // WHY SENTENCES ARE THE ROOT, not the alignment layer: sentences always exist
 // and always partition the baseline, while alignment tokens are an independent
@@ -79,9 +87,13 @@ import {
   ELAN_FIELD_NAMES_PROPERTY,
   ELAN_PLACEHOLDER_TIMES_PROPERTY,
   ELAN_NO_WORDS_PROPERTY,
+  ELAN_WORD_TIME_TYPE,
+  ELAN_WORD_TIMES_PROPERTY,
   placeholderSpan,
   writeElanFieldNames,
+  writeElanWordTimes,
 } from '../domain/elanFieldNames.js';
+import { placedWordTimes, warnWordTimes, wordTimesOf } from './wordTimes.js';
 import { message } from '../../messages.js';
 import { userMetadata } from '../../ui/domain/textDirection.js';
 
@@ -114,6 +126,9 @@ const TYPE_WORD = 'Word';
 const TYPE_MORPH = 'Morph';
 const TYPE_ASSOCIATION = 'Annotation';
 
+// The type of a tier that a document without word times does not have.
+const WORD_TIME_TYPE = { id: ELAN_WORD_TIME_TYPE, constraint: 'Included_In', alignable: true };
+
 const LINGUISTIC_TYPES = [
   { id: TYPE_SENTENCE, constraint: null, alignable: true },
   { id: TYPE_SEGMENT, constraint: 'Included_In', alignable: true },
@@ -122,12 +137,13 @@ const LINGUISTIC_TYPES = [
   { id: TYPE_ASSOCIATION, constraint: 'Symbolic_Association', alignable: false },
 ];
 
-/** Default tier names for the four structural tiers. */
+/** Default tier names for the structural tiers. */
 const DEFAULT_TIER_NAMES = Object.freeze({
   sentence: 'Sentence',
   segment: 'Segment',
   word: 'Word',
   morph: 'Morph',
+  wordTime: 'Word time',
 });
 
 // ---- helpers ---------------------------------------------------------------
@@ -337,6 +353,24 @@ function buildModel(igtDoc, options, nextAnn) {
     }
   }
 
+  // The times of words, on a tier for each speaker. None lies in a
+  // placeholder time.
+  const timesOfWords = wordTimesOf(igtDoc);
+  const wordTimes = new Map(
+    speakers.flatMap((speaker) => [
+      ...placedWordTimes(
+        prelim
+          .filter((p) => groupOf(p) === speaker)
+          .map(({ sentence, timing }) => ({
+            tokens: sentence.tokens,
+            span: !placeholder && timing && { begin: timing.beginMs, end: timing.endMs },
+          })),
+        timesOfWords.times,
+        toMs,
+      ),
+    ]),
+  );
+
   const sentences = prelim.map(({ sentence, speaker, timing, inside }) => {
     const beginSlot = nextSlot(timing ? timing.beginMs : null);
     const segments = (wantSegmentTier ? inside : []).map((t) => ({
@@ -345,12 +379,23 @@ function buildModel(igtDoc, options, nextAnn) {
       endSlot: nextSlot(toMs(t.metadata.timeEnd)),
       value: slice(t.begin, t.end),
     }));
+    const wordSlots = new Map(
+      (sentence.tokens || [])
+        .filter((token) => wordTimes.has(token.id))
+        .map(({ id }) => {
+          const { begin, end } = wordTimes.get(id);
+          return [id, { beginSlot: nextSlot(begin), endSlot: nextSlot(end) }];
+        }),
+    );
     const endSlot = nextSlot(timing ? timing.endMs : null);
 
     const words = (sentence.tokens || []).map((token) => {
       const pieces = piecesInOrder(wantMorphs ? token.morphemes || [] : []);
+      const annId = nextAnn();
+      const slots = wordSlots.get(token.id);
       return {
-        annId: nextAnn(),
+        annId,
+        time: slots ? { annId: `${annId}t`, ...slots } : null,
         value: token.content ?? '',
         orthographies: token.orthographies || {},
         annotations: token.annotations || {},
@@ -388,6 +433,8 @@ function buildModel(igtDoc, options, nextAnn) {
     overlappedSegments,
     straddling,
     placeholder,
+    timesOfWords,
+    wordTimes: wordTimes.size,
   };
 }
 
@@ -446,7 +493,7 @@ const associationTier = (id, parentTier, participant, rows) =>
  *   affixMarkers      bool: prefix non-initial morphs with their -/= joint
  *   perSpeaker        bool: one tier set per speaker, suffixed "@Speaker", an
  *       "@" in the speaker's name written as brackets
- *   tierNames         {sentence, segment, word, morph}: structural tier names
+ *   tierNames         {sentence, segment, word, morph, wordTime}: structural tier names
  *
  * context: { exportedAt, author, mediaHref, mediaType, onWarning, onPlaceholderTimes }
  *
@@ -498,6 +545,8 @@ export function buildEafDocument(igtDoc, options = {}, context = {}) {
     );
   }
 
+  warnWordTimes(model.timesOfWords, model.wordTimes, onWarning);
+
   // Tier names are allocated once, before the speaker suffix, so every
   // speaker's copy of a tier is named consistently.
   const alloc = nameAllocator();
@@ -534,6 +583,7 @@ export function buildEafDocument(igtDoc, options = {}, context = {}) {
   const segmentName = alloc(names.segment, 'Segment');
   const wordName = alloc(names.word, 'Word');
   const morphName = wantMorphTier ? alloc(names.morph, 'Morph') : null;
+  const wordTimeName = model.wordTimes ? alloc(names.wordTime, 'Word time') : null;
 
   const lines = [];
   // A tier can be longer than a spread's argument limit, so it is appended by hand.
@@ -585,6 +635,20 @@ export function buildEafDocument(igtDoc, options = {}, context = {}) {
         ),
       }),
     );
+
+    if (wordTimeName) {
+      emit(
+        tier(t(wordTimeName), ELAN_WORD_TIME_TYPE, {
+          parent: t(sentenceName),
+          participant: speaker,
+          annotations: words
+            .filter((w) => w.time)
+            .flatMap((w) =>
+              alignable('    ', w.time.annId, w.time.beginSlot, w.time.endSlot, w.value),
+            ),
+        }),
+      );
+    }
 
     for (const [field, tierName] of orthNames) {
       emit(
@@ -693,7 +757,8 @@ export function buildEafDocument(igtDoc, options = {}, context = {}) {
     if (
       key === ELAN_FIELD_NAMES_PROPERTY ||
       key === ELAN_PLACEHOLDER_TIMES_PROPERTY ||
-      key === ELAN_NO_WORDS_PROPERTY
+      key === ELAN_NO_WORDS_PROPERTY ||
+      key === ELAN_WORD_TIMES_PROPERTY
     )
       continue;
     header.push(`    <PROPERTY NAME="${xmlEscape(key)}">${xmlEscape(value)}</PROPERTY>`);
@@ -709,6 +774,15 @@ export function buildEafDocument(igtDoc, options = {}, context = {}) {
   }
   if (model.sentences.length && model.sentences.every((s) => !s.words.length)) {
     header.push(`    <PROPERTY NAME="${ELAN_NO_WORDS_PROPERTY}">true</PROPERTY>`);
+  }
+  if (model.wordTimes) {
+    const pairs = model.sentences
+      .flatMap((s) => s.words)
+      .filter((w) => w.time)
+      .map((w) => ({ time: w.time.annId, word: w.annId }));
+    header.push(
+      `    <PROPERTY NAME="${ELAN_WORD_TIMES_PROPERTY}">${xmlEscape(writeElanWordTimes(pairs))}</PROPERTY>`,
+    );
   }
   header.push('  </HEADER>');
 
@@ -726,7 +800,7 @@ export function buildEafDocument(igtDoc, options = {}, context = {}) {
     ),
     '  </TIME_ORDER>',
     ...lines,
-    ...LINGUISTIC_TYPES.map(
+    ...[...LINGUISTIC_TYPES, ...(model.wordTimes ? [WORD_TIME_TYPE] : [])].map(
       (t) =>
         `  <LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="${t.id}" TIME_ALIGNABLE="${t.alignable}"` +
         `${attr('CONSTRAINTS', t.constraint)} GRAPHIC_REFERENCES="false"/>`,

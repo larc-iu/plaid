@@ -105,7 +105,10 @@ export function sumsOf(files, build, settings, options = {}) {
     }
   });
   const own = (to) => build.outcomes.filter((o) => o.to === to && o.ownTimes).length;
-  if (build.stats.wordTimes !== own('word')) gaps.push('word times');
+  const onWords = build.documents.flatMap((d) => d.words).filter((w) => w.timing).length;
+  if (build.stats.wordTimes !== onWords) gaps.push('word times');
+  if (build.stats.wordTimes + build.stats.wordTimesNotKept !== own('word'))
+    gaps.push('word times not kept');
   if (build.stats.morphTimes !== own('morpheme')) gaps.push('morpheme times');
   return gaps;
 }

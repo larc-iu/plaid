@@ -513,6 +513,21 @@ export default {
       why: 'Word metadata other than orthography values is not written.',
       ruling: 'user, 2026-09-17: metadata no field declares is exported by the native archive only',
     },
+    'token.wordTime': {
+      carried: false,
+      kind: 'inherent',
+      why: 'CLDF examples carry no times.',
+    },
+    'token.wordTimeUnusable': {
+      carried: false,
+      kind: 'inherent',
+      why: 'CLDF examples carry no times.',
+    },
+    'token.wordTimeProvenance': {
+      carried: false,
+      kind: 'inherent',
+      why: 'CLDF examples carry no times.',
+    },
     'token.segmentedWord': {
       carried: 'changed',
       drops: true,

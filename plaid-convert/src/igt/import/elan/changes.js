@@ -30,11 +30,18 @@ export const CHANGE = Object.freeze({
   OVERLAPPING_TIMES: 'overlappingTimes',
   // Sentences that divide one timed annotation, none with times of its own.
   SHARED_TIMES: 'sharedTimes',
-  WORD_TIMES: 'wordTimes',
+  // Times of words not kept, by reason (writeDocuments.js keepWordTimes).
+  WORD_TIMES_REVERSED: 'wordTimesReversed',
+  WORD_TIMES_UNTIMED: 'wordTimesUntimed',
+  WORD_TIMES_OUTSIDE: 'wordTimesOutside',
+  WORD_TIMES_OVERLAP: 'wordTimesOverlap',
+  WORD_TIMES_NO_WORD: 'wordTimesNoWord',
   MORPHEME_TIMES: 'morphemeTimes',
   BAD_TIMES: 'badTimes',
   PLACEHOLDER_TIMES: 'placeholderTimes',
   ANNOTATORS: 'annotators',
+  // Times of words kept.
+  WORD_TIMES: 'wordTimes',
   // A tier set to Document Field: its values in one field, a line each.
   DOCUMENT_JOINED: 'documentJoined',
   NO_RECORDING: 'noRecording',
@@ -46,6 +53,7 @@ const ORDER = Object.values(CHANGE);
 
 /** The kinds that drop or alter nothing, said after the changes. */
 export const NOTES = new Set([
+  CHANGE.WORD_TIMES,
   CHANGE.DOCUMENT_JOINED,
   CHANGE.NO_RECORDING,
   CHANGE.RECORDINGS_NOT_CHOSEN,
@@ -116,9 +124,10 @@ const OF_REASON = {
 /**
  * The changes an import from outcomes makes (writeDocuments.js
  * buildFromOutcomes), one for each kind (changesOf): the values not
- * imported by reason, the sentences made of their words, the times of words
- * and morphemes not kept and the values on the document, each summed over
- * the outcomes by tier key, then the build's own lines.
+ * imported by reason, the sentences made of their words, the times of
+ * morphemes not kept and the values on the document, each summed over the
+ * outcomes by tier key, then the times of words kept and the build's own
+ * lines.
  */
 export function importChanges(build) {
   if (!build) return [];
@@ -131,10 +140,11 @@ export function importChanges(build) {
       add(kind, c.why[why], key, c.whyFiles[why]);
     add(CHANGE.TEXT_FROM_WORDS, c.fromWords, key, c.kindFiles.fromWords);
     add(CHANGE.TOO_LONG, c.linesTooLong, key, c.kindFiles.linesTooLong);
-    add(CHANGE.WORD_TIMES, c.wordTimes, key, c.kindFiles.wordTimes);
     add(CHANGE.MORPHEME_TIMES, c.morphemeTimes, key, c.kindFiles.morphemeTimes);
     add(CHANGE.DOCUMENT_JOINED, c.to.document, key, c.kindFiles.document);
   }
+  for (const doc of build.documents)
+    for (const { key, n } of doc.wordTimes) add(CHANGE.WORD_TIMES, n, key, [doc.id]);
   return changesOf([
     ...entries,
     ...build.warnings.map((text) => ({ text, documents: null })),
