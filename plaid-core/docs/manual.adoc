@@ -1460,6 +1460,11 @@ A contributor's merge then marks the joined value contributed, as any edit of th
 
 Words that a text save joins (see <<Words>>) and their values take their marks the same way, but a save confirms nothing.
 
+Changing the words of a time-aligned segment changes the segment's value, wherever the words are typed or respelled.
+A verifier who retypes or respells a machine segment's words in Plaid IGT makes the segment their own, as the same edit on the Media tab does, and a contributor's edit marks it contributed.
+A lexicon entry or a treebank's syntactic word that a person makes, directly or through an assistant, carries no mark.
+The links and annotations on it carry their own.
+
 === Times of words
 
 The time of a word on the recording is one metadata key of its token, `timing`:
@@ -1483,11 +1488,6 @@ The times of the words of one segment follow the text and do not overlap.
 A word can have no time.
 
 The Python client has these rules in `plaid_client.workflows.igt`: `new_timing` makes a time, `current_timing` reads one that is valid, and `timing_problem` says why a word may not have a time.
-
-Changing the words of a time-aligned segment changes the segment's value, wherever the words are typed or respelled.
-A verifier who retypes or respells a machine segment's words in Plaid IGT makes the segment their own, as the same edit on the Media tab does, and a contributor's edit marks it contributed.
-A lexicon entry or a treebank's syntactic word that a person makes, directly or through an assistant, carries no mark.
-The links and annotations on it carry their own.
 
 == Reconciliation Across Apps
 
