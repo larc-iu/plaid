@@ -25,7 +25,7 @@ export const SPECTROGRAM_ROOM = WINDOW / 2 / SOUND_RATE + 2 / SOUND_RATE;
 const EMPHASIS = Math.exp((-2 * Math.PI * 50) / SOUND_RATE);
 // Black from this many dB over a tone at 1 kHz as loud as the level, white
 // from SHOWN_DB under that.
-const BLACK_DB = 4;
+const BLACK_DB = -2;
 const SHOWN_DB = 50;
 
 const hopOf = SOUND_RATE / COLUMNS_PER_SECOND;
