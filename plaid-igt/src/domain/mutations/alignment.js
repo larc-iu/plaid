@@ -665,6 +665,10 @@ const NOT_SAVED = {
     msg('Replaced elsewhere. Segment times not saved.'),
     msg('Deleted elsewhere. Segment times not saved.'),
   ],
+  'Word times': [
+    msg('Replaced elsewhere. Word times not saved.'),
+    msg('Deleted elsewhere. Word times not saved.'),
+  ],
   'Segment split': [
     msg('Replaced elsewhere. Segment split not saved.'),
     msg('Deleted elsewhere. Segment split not saved.'),

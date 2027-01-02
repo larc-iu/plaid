@@ -512,6 +512,10 @@ const TABLE = {
   segmentMergePlan: { exempt: 'a read: what a merge would join' },
   mergeSegment: { run: (d) => d.mergeSegment('a-1'), contributor: C, verifier: CONFIRMED },
   clearAlignments: { run: (d) => d.clearAlignments(), contributor: NONE, verifier: NONE },
+  // wordTiming.js
+  placeWordTimes: { exempt: 'a time has a mark of its own, inside `timing` (wordTimes.test.js)' },
+  clearWordTime: { exempt: 'a time has a mark of its own, inside `timing` (wordTimes.test.js)' },
+  confirmWordTimes: { exempt: 'a time has a mark of its own, inside `timing` (wordTimes.test.js)' },
   watchRecording: { exempt: 'a read: the recording the page plays' },
   takeRecordingRefusal: { exempt: 'a read: a refusal the recording check kept' },
 
