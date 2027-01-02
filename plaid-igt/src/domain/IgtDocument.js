@@ -31,6 +31,8 @@ import { analysisCopyMutations } from './mutations/analysisCopy.js';
 import { pendingMutations } from './mutations/pending.js';
 import { pieceMutations, pieceReaders } from './mutations/morphemePieces.js';
 import { sentenceLinkMutations } from './mutations/sentenceLinks.js';
+import { wordTimingMutations } from './mutations/wordTiming.js';
+import { alignSegmentsOf } from './alignRow.js';
 import { sentenceLinksOf } from './sentenceLinks.js';
 import { linkFootprint, linksUntouched, tokenIdsOf } from './linkRebase.js';
 import { linkChangedTo } from '@ui/lib/cellConflict.js';
@@ -52,6 +54,7 @@ const MIXINS = [
   alignmentMutations,
   analysisCopyMutations,
   sentenceLinkMutations,
+  wordTimingMutations,
 ];
 
 // A patch's own copy of the vocabularies, made as the patch reads it, as the
@@ -379,6 +382,12 @@ export class IgtDocument extends DocumentModel {
 
   get alignmentTokens() {
     return this._derived('alignmentTokens', () => alignmentOf(this.layerInfo));
+  }
+
+  // The timed segments in the order of the recording, each with its words, as
+  // the Align view shows them (alignRow.js).
+  get alignSegments() {
+    return this._derived('alignSegments', () => alignSegmentsOf(this.layerInfo, this.body));
   }
 
   // Speaker-label suggestions for the diarization autocomplete: every speaker

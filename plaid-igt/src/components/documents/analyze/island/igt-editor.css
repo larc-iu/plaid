@@ -423,6 +423,7 @@
 /* As high as the room over the grid, where a word's check mark begins. The
    ring is drawn inside, since the card's edge cuts it off. */
 .igt-sentence__toolrow > button,
+.igt-sentence__toolrow > a,
 .igt-copy > button {
   height: 20px;
   --tw-ring-inset: inset;

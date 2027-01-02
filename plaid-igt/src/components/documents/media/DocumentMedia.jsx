@@ -2,13 +2,18 @@ import React from 'react';
 import { useDocumentCtx } from '../contexts/DocumentContext.jsx';
 import { useDocumentModel } from '@ui/domain/useDocumentModel.js';
 import { useMediaOperations } from './useMediaOperations.js';
+import { useSoundView } from './useSoundView.js';
 import { MediaPlayer } from './MediaPlayer.jsx';
+import { AlignView } from './align/AlignView.jsx';
 import { Timeline } from './Timeline.jsx';
 import { TranscriptList } from './TranscriptList.jsx';
 import { useServerLimits } from '@/hooks/useServerLimits';
 import { MediaUpload } from './MediaUpload.jsx';
 import { TranscribeDialog } from './TranscribeDialog.jsx';
+import { useLocation } from 'react-router-dom';
 import { Button } from '@ui/components/ui/button';
+import { Tabs, TabsList, TabsTrigger } from '@ui/components/ui/tabs';
+import { useTabParam } from '@ui/hooks/useTabParam.js';
 import { DELETE_BUTTON_CLASS } from '@ui/lib/destructive.js';
 import { DeleteSegmentsDialog } from './DeleteSegmentsDialog.jsx';
 import { useFillWindow } from './useFillWindow.js';
@@ -40,15 +45,26 @@ const VIDEO_SLOT = cn(
   'min-[1280px]:[&>video]:h-auto min-[1280px]:[&>video]:max-h-full min-[1280px]:[&>video]:w-full',
 );
 
-// A press on one of the tab's own buttons, switches or toggles leaves the
-// focus where it was, so Space goes on playing and pausing after a click and
-// never presses the clicked control again. The keyboard still reaches them by
+// The two views of the recording, in the address (`?view=`): the transcript
+// under the timeline, and one segment with its words at their times. Which
+// segment is Align's own (`?segment=`).
+const VIEWS = ['transcript', 'align'];
+const VIEW_CLEARS = ['segment'];
+
+// A press on one of the tab's own buttons, links, switches or toggles leaves
+// the focus where it was, so Space goes on playing and pausing after a click
+// and never presses the clicked control again, nor do Enter and the arrows act
+// on a link or on Transcript | Align. The keyboard still reaches them by
 // Tab. A dialog the tab opens is not in its box and keeps its own behaviour,
 // and so does a transcript row, whose buttons act on the row being typed in.
+// Any press in the tab takes the focus off the document's own tabs, which
+// would go on taking the arrows.
 const keepFocusOnPress = (e) => {
   if (e.button !== 0 || !e.currentTarget.contains(e.target)) return;
+  const held = document.activeElement;
+  if (held?.getAttribute('role') === 'tab' && !e.currentTarget.contains(held)) held.blur();
   if (e.target.closest('[data-segment-id]')) return;
-  if (e.target.closest('button, [role="switch"], [role="checkbox"]')) e.preventDefault();
+  if (e.target.closest('a, button, [role="switch"], [role="checkbox"]')) e.preventDefault();
 };
 
 export function DocumentMedia() {
@@ -59,8 +75,15 @@ export function DocumentMedia() {
   // Where the player puts its video element: a box of the layout's own.
   const [videoSlot, setVideoSlot] = React.useState(null);
 
+  const [view, setView, viewHref] = useTabParam(VIEWS, 'transcript', {
+    param: 'view',
+    clears: VIEW_CLEARS,
+  });
+  const { pathname } = useLocation();
+
   // Use media operations hook
-  const mediaOps = useMediaOperations();
+  const mediaOps = useMediaOperations({ transcriptKeys: view === 'transcript' });
+  const sound = useSoundView(mediaOps, view);
   const limits = useServerLimits();
 
   // The player's run opener and the transcript's header, made
@@ -77,6 +100,21 @@ export function DocumentMedia() {
       // document.
       !canWrite ? null : <TranscribeDialog mediaOps={mediaOps} />,
     [canWrite, mediaOps],
+  );
+  const viewSwitch = React.useMemo(
+    () => (
+      <Tabs value={view} onValueChange={setView} className="mr-1 shrink-0">
+        <TabsList aria-label={t('View')}>
+          <TabsTrigger value="transcript" to={viewHref(pathname, 'transcript')}>
+            {t('Transcript')}
+          </TabsTrigger>
+          <TabsTrigger value="align" to={viewHref(pathname, 'align')}>
+            {t('Align')}
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
+    ),
+    [view, setView, viewHref, pathname],
   );
   const headerActions = React.useMemo(
     () =>
@@ -136,29 +174,38 @@ export function DocumentMedia() {
           readOnly={readOnly}
           past={!!asOf}
           videoSlot={videoSlot}
+          leading={viewSwitch}
           actions={playerActions}
         />
       </div>
 
-      {/* Timeline: the one panel that runs the window's width. */}
-      <div className="relative mb-2 [grid-area:timeline]">
-        <Timeline mediaOps={mediaOps} readOnly={readOnly} />
-      </div>
+      {view === 'align' ? (
+        <div className="min-h-0 [grid-column:transcript] [grid-row:timeline-start/transcript-end]">
+          <AlignView mediaOps={mediaOps} sound={sound} readOnly={readOnly} />
+        </div>
+      ) : (
+        <>
+          {/* Timeline: the one panel that runs the window's width. */}
+          <div className="relative mb-2 [grid-area:timeline]">
+            <Timeline mediaOps={mediaOps} sound={sound} readOnly={readOnly} />
+          </div>
 
-      {/* Transcript: the segments as rows, for transcribing by ear. Delete
+          {/* Transcript: the segments as rows, for transcribing by ear. Delete
           segments lives in its header, beside what it changes. */}
-      <div className={cn('min-h-0 [grid-area:transcript]', READING_WIDTH)}>
-        <TranscriptList mediaOps={mediaOps} readOnly={readOnly} headerActions={headerActions} />
-        <DeleteSegmentsDialog
-          open={deleteOpen}
-          onOpenChange={setDeleteOpen}
-          doc={doc}
-          alignmentTokens={mediaOps.alignmentTokens}
-          proposals={mediaOps.vad?.proposals}
-          onDiscardProposals={mediaOps.vad?.clear}
-          detecting={mediaOps.vad?.status === 'running'}
-        />
-      </div>
+          <div className={cn('min-h-0 [grid-area:transcript]', READING_WIDTH)}>
+            <TranscriptList mediaOps={mediaOps} readOnly={readOnly} headerActions={headerActions} />
+            <DeleteSegmentsDialog
+              open={deleteOpen}
+              onOpenChange={setDeleteOpen}
+              doc={doc}
+              alignmentTokens={mediaOps.alignmentTokens}
+              proposals={mediaOps.vad?.proposals}
+              onDiscardProposals={mediaOps.vad?.clear}
+              detecting={mediaOps.vad?.status === 'running'}
+            />
+          </div>
+        </>
+      )}
     </div>
   );
 }

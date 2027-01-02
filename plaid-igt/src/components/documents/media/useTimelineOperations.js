@@ -6,6 +6,7 @@ import { clampProposalEdge, retimeRegion } from './proposalReshape.js';
 import { proposalId } from '../../../domain/media/keptProposals.js';
 import { proposalSelection } from './selectionRow.js';
 import { anchorScroll, anchorTime } from './zoomAnchor.js';
+import { CLICK_SLOP_PX, leaveTextBox, useDragListeners, usePerFrame } from './edgeDrag.js';
 
 // Constants
 const TIMELINE_HEIGHT = 100;
@@ -13,15 +14,8 @@ const TIMELINE_HEIGHT = 100;
 // pixels. Roughly one text line.
 const WHEEL_LINE_HEIGHT = 16;
 // The pixels in one unit of a wheel event's deltas, over `box`.
-const wheelScale = ({ deltaMode }, box) =>
+export const wheelScale = ({ deltaMode }, box) =>
   deltaMode === 1 ? WHEEL_LINE_HEIGHT : deltaMode === 2 ? box.clientWidth : 1;
-
-// The caret out of whatever box held it, as a press on a part of the page that
-// takes no focus moves it.
-const leaveTextBox = () => {
-  const el = document.activeElement;
-  if (el && el !== document.body) el.blur?.();
-};
 
 // How far the zoom can go, named once: the wheel, the buttons and Fit all read
 // the same bounds. Below MIN_ZOOM a segment is thinner than its own border.
@@ -36,12 +30,10 @@ const WHEEL_ZOOM_STEP = 1.1;
 // a trackpad comes as such events, many a second, and Chrome reports the
 // fingers' spread in each as 100 * ln(scale): a pinch zooms by that scale. A
 // notch of a mouse wheel reports far more (100 or 120) and is one step.
-const wheelZoom = (delta) =>
+export const wheelZoom = (delta) =>
   Math.min(WHEEL_ZOOM_STEP, Math.max(1 / WHEEL_ZOOM_STEP, Math.exp(-delta / 100)));
 // How long a zoom or a scroll rests before the view is kept.
 const VIEW_SAVE_DELAY_MS = 400;
-// How far a press may move and still be a click on the track.
-const CLICK_SLOP_PX = 3;
 
 // The drawn stretch is let grow to this many screens before it is cut back.
 const DRAWN_SCREENS_MAX = 3;
@@ -613,43 +605,20 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
     ],
   );
 
-  // Global mouse event listeners for resize
-  useEffect(() => {
-    if (!isResizing) return;
-
-    const handleGlobalMouseMove = (event) => {
-      handleResizeMove(event);
-    };
-
-    const handleGlobalMouseUp = () => {
-      handleResizeEnd();
-    };
-
-    // Esc mid-drag puts the edge back and writes nothing (REV N5). Caught
-    // before the tab's own Esc, which would clear the selection too.
-    const handleEscape = (event) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      event.stopPropagation();
-      resizeRef.current = { id: null, handle: null, bounds: null, offset: 0 };
-      setIsResizing(false);
-      setResizingId(null);
-      cancelTempTokenBounds();
-      setTempTokenBounds(null);
-    };
-
-    // Add global listeners
-    document.addEventListener('mousemove', handleGlobalMouseMove);
-    document.addEventListener('mouseup', handleGlobalMouseUp);
-    document.addEventListener('keydown', handleEscape, true);
-
-    // Cleanup
-    return () => {
-      document.removeEventListener('mousemove', handleGlobalMouseMove);
-      document.removeEventListener('mouseup', handleGlobalMouseUp);
-      document.removeEventListener('keydown', handleEscape, true);
-    };
-  }, [isResizing, handleResizeMove, handleResizeEnd, cancelTempTokenBounds]);
+  // A resize goes on over the whole page. Esc puts the edge back and writes
+  // nothing (REV N5).
+  const handleResizeCancel = useCallback(() => {
+    resizeRef.current = { id: null, handle: null, bounds: null, offset: 0 };
+    setIsResizing(false);
+    setResizingId(null);
+    cancelTempTokenBounds();
+    setTempTokenBounds(null);
+  }, [cancelTempTokenBounds]);
+  useDragListeners(isResizing, {
+    onMove: handleResizeMove,
+    onEnd: handleResizeEnd,
+    onCancel: handleResizeCancel,
+  });
 
   // Handle wheel events with proper passive listener setup. Keyed on the
   // scrolling box itself, so a box that mounts after this hook first runs gets
@@ -848,28 +817,3 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
     TIMELINE_HEIGHT,
   };
 };
-
-// A state setter that sets at the next animation frame, the last value asked
-// for before it, and a cancel for a value that must not land (the drag or
-// resize has ended and cleared it).
-function usePerFrame(set) {
-  const frame = useRef(0);
-  const latest = useRef(null);
-  const cancel = useCallback(() => {
-    if (frame.current) cancelAnimationFrame(frame.current);
-    frame.current = 0;
-  }, []);
-  const schedule = useCallback(
-    (value) => {
-      latest.current = value;
-      if (frame.current) return;
-      frame.current = requestAnimationFrame(() => {
-        frame.current = 0;
-        set(latest.current);
-      });
-    },
-    [set],
-  );
-  useEffect(() => cancel, [cancel]);
-  return [schedule, cancel];
-}

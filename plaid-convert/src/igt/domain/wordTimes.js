@@ -15,7 +15,8 @@
 //
 // A word's time lies inside the time of the segment that covers the word. The
 // current times of one segment's words follow the text and do not overlap.
-// Gaps are fine, and every time is optional.
+// Gaps are fine, and every time is optional. Two edges up to TOLERANCE on the
+// wrong side of each other are the same moment.
 //
 // Pure, over plain values. A word here is `{ text, timing }` and a segment's
 // time `{ timeBegin, timeEnd }` (alignmentTimes.js has the rules for
@@ -29,8 +30,17 @@ import { MIN_SEGMENT } from './alignmentTimes.js';
 /** The key of a word's time in its token's metadata. */
 export const TIMING_KEY = 'timing';
 
-// Half a billionth of a second: 0.11 - 0.1 is a little under 0.01.
-const ROUNDING = 5e-10;
+/**
+ * How far one edge may pass another and still be on it, in seconds. Times made
+ * by adding floats (a begin and a length) miss each other by about 1e-15, and
+ * nobody hears a millionth of a second.
+ */
+export const TOLERANCE = 1e-6;
+
+// Whether `a` is no later than `b`. False when either is no number.
+const reaches = (a, b) => a - b <= TOLERANCE;
+const isInside = ({ begin, end }, { timeBegin, timeEnd }) =>
+  reaches(timeBegin, begin) && reaches(end, timeEnd);
 
 /** A word's time as stored, or null when it has none that can be read. */
 export const readTiming = (metadata) => {
@@ -128,11 +138,11 @@ export const mergedTiming = (words, text) => {
  * Its mark stays, without the probability of the time it was: who moves a
  * segment's edge says nothing about its words.
  */
-export const trimmedTiming = (timing, { timeBegin, timeEnd }) => {
-  const begin = Math.max(timing.begin, timeBegin);
-  const end = Math.min(timing.end, timeEnd);
-  if (begin === timing.begin && end === timing.end) return timing;
-  return end - begin < MIN_SEGMENT - ROUNDING ? null : { ...withoutProb(timing), begin, end };
+export const trimmedTiming = (timing, segment) => {
+  if (isInside(timing, segment)) return timing;
+  const begin = Math.max(timing.begin, segment.timeBegin);
+  const end = Math.min(timing.end, segment.timeEnd);
+  return end - begin < MIN_SEGMENT - TOLERANCE ? null : { ...withoutProb(timing), begin, end };
 };
 
 /**
@@ -154,10 +164,10 @@ export const timingPatch = (metadata, timing) => {
  */
 export const timingProblem = (words, index, { begin, end }, segment) => {
   if (!(begin < end)) return 'reversed';
-  if (!segment || !(begin >= segment.timeBegin && end <= segment.timeEnd)) return 'outside';
+  if (!segment || !isInside({ begin, end }, segment)) return 'outside';
   const clash = words.some((w, i) => {
     const other = i === index ? null : currentTiming({ [TIMING_KEY]: w.timing }, w.text);
-    return !!other && (i < index ? other.end > begin : other.begin < end);
+    return !!other && !(i < index ? reaches(other.end, begin) : reaches(end, other.begin));
   });
   return clash ? 'overlap' : null;
 };
@@ -199,7 +209,8 @@ export const checkTimings = (words, segment) => {
       return;
     }
     const problem =
-      timingProblem([], index, timing, segment) ?? (timing.begin < reached ? 'overlap' : null);
+      timingProblem([], index, timing, segment) ??
+      (reaches(reached, timing.begin) ? null : 'overlap');
     if (problem) problems.push({ index, problem });
     if (problem !== 'reversed') reached = Math.max(reached, timing.end);
   });
@@ -217,7 +228,7 @@ export const usableTimings = (words, segment) => {
   let reached = -Infinity;
   return words.map(({ text, timing }) => {
     const good = currentTiming({ [TIMING_KEY]: timing }, text);
-    if (!good || timingProblem([], 0, good, segment) || good.begin < reached) return null;
+    if (!good || timingProblem([], 0, good, segment) || !reaches(reached, good.begin)) return null;
     reached = good.end;
     return good;
   });

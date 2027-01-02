@@ -17,6 +17,9 @@ export const APP_ROUTES = {
   // A document's Media tab, where its segments are heard. It takes no segment
   // or time to land on.
   media: (projectId, documentId) => `/projects/${projectId}/documents/${documentId}?tab=media`,
+  // One segment in the Media tab's Align view.
+  align: (projectId, documentId, segmentId) =>
+    `/projects/${projectId}/documents/${documentId}?tab=media&view=align&segment=${encodeURIComponent(segmentId)}`,
   // A sentence is reached on the tab that draws it, which is the grid, and
   // `word` (a word's begin offset) puts the caret on that word, and with it
   // `morpheme` (an id) on that morpheme of the word. With no

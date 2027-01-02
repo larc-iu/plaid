@@ -62,3 +62,15 @@ export const readPitchRanges = (documentId) =>
 
 /** Keep `ranges` as `documentId`'s. */
 export const writePitchRanges = (documentId, ranges) => pitchRanges.write(documentId, ranges);
+
+const alignSegments = perDocument(
+  'plaid_igt_align_segment',
+  (kept) => typeof kept?.segmentId === 'string',
+);
+
+/** The segment last shown in the Align view of `documentId`, by id, or null. */
+export const readAlignSegment = (documentId) => alignSegments.read(documentId)?.segmentId ?? null;
+
+/** Keep `segmentId` as `documentId`'s. */
+export const writeAlignSegment = (documentId, segmentId) =>
+  alignSegments.write(documentId, { segmentId });

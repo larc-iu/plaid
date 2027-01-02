@@ -17,7 +17,8 @@ again or says it is still right.
 
 A word's time lies inside the time of the segment that covers the word. The
 current times of one segment's words follow the text and do not overlap. Gaps
-are fine, and every time is optional.
+are fine, and every time is optional. Two edges up to ``TOLERANCE`` on the
+wrong side of each other are the same moment.
 
 A word here is ``{'text', 'timing'}`` and a segment's time ``{'timeBegin',
 'timeEnd'}``.
@@ -36,8 +37,10 @@ TIMING_KEY = 'timing'
 #: MIN_SEGMENT, alignmentTimes.js).
 MIN_SEGMENT = 0.01
 
-# Half a billionth of a second: 0.11 - 0.1 is a little under 0.01.
-_ROUNDING = 5e-10
+#: How far one edge may pass another and still be on it, in seconds. Times made
+#: by adding floats (a begin and a length) miss each other by about 1e-15, and
+#: nobody hears a millionth of a second.
+TOLERANCE = 1e-6
 
 Timing = Optional[Dict[str, Any]]
 
@@ -45,6 +48,15 @@ Timing = Optional[Dict[str, Any]]
 def _is_time(n) -> bool:
     # A bool is an int in Python and not in JSON.
     return isinstance(n, (int, float)) and not isinstance(n, bool) and math.isfinite(n)
+
+
+def _reaches(a, b) -> bool:
+    """Whether ``a`` is no later than ``b``."""
+    return a - b <= TOLERANCE
+
+
+def _is_inside(time, segment) -> bool:
+    return _reaches(segment['timeBegin'], time['begin']) and _reaches(time['end'], segment['timeEnd'])
 
 
 def read_timing(metadata) -> Timing:
@@ -129,11 +141,11 @@ def trimmed_timing(timing, segment) -> Timing:
     """``timing`` inside its segment's time, current or not: as it is when it
     lies there already, trimmed, or None when less than MIN_SEGMENT of it is
     left. Its mark stays, without the probability of the time it was."""
+    if _is_inside(timing, segment):
+        return timing
     begin = max(timing['begin'], segment['timeBegin'])
     end = min(timing['end'], segment['timeEnd'])
-    if begin == timing['begin'] and end == timing['end']:
-        return timing
-    return None if end - begin < MIN_SEGMENT - _ROUNDING else {**_without_prob(timing), 'begin': begin, 'end': end}
+    return None if end - begin < MIN_SEGMENT - TOLERANCE else {**_without_prob(timing), 'begin': begin, 'end': end}
 
 
 def timing_patch(metadata, timing) -> Dict[str, Any]:
@@ -154,11 +166,11 @@ def timing_problem(words: Sequence[Dict[str, Any]], index: int, time, segment) -
     begin, end = time['begin'], time['end']
     if not begin < end:
         return 'reversed'
-    if not segment or not (begin >= segment['timeBegin'] and end <= segment['timeEnd']):
+    if not segment or not _is_inside(time, segment):
         return 'outside'
     for i, w in enumerate(words):
         other = None if i == index else current_timing({TIMING_KEY: w.get('timing')}, w['text'])
-        if other and (other['end'] > begin if i < index else other['begin'] < end):
+        if other and not (_reaches(other['end'], begin) if i < index else _reaches(end, other['begin'])):
             return 'overlap'
     return None
 
@@ -197,7 +209,7 @@ def check_timings(words: Sequence[Dict[str, Any]], segment) -> Dict[str, Any]:
         if not is_current_timing(timing, w['text']):
             out_of_date.append(index)
             continue
-        problem = timing_problem([], index, timing, segment) or ('overlap' if timing['begin'] < reached else None)
+        problem = timing_problem([], index, timing, segment) or (None if _reaches(reached, timing['begin']) else 'overlap')
         if problem:
             problems.append({'index': index, 'problem': problem})
         if problem != 'reversed':
@@ -215,7 +227,7 @@ def usable_timings(words: Sequence[Dict[str, Any]], segment) -> List[Optional[Di
     out: List[Optional[Dict[str, Any]]] = []
     for w in words:
         good = current_timing({TIMING_KEY: w.get('timing')}, w['text'])
-        if not good or timing_problem([], 0, good, segment) or good['begin'] < reached:
+        if not good or timing_problem([], 0, good, segment) or not _reaches(reached, good['begin']):
             out.append(None)
             continue
         reached = good['end']

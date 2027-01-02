@@ -489,5 +489,7 @@
   "Clearing the morphemes deletes {items}.": "Effacer les morphèmes supprime {items}.",
   "the link to “{entry}”": "le lien vers « {entry} »",
   "{field} “{value}”": "{field} « {value} »",
-  "Replace the morphemes of “{form}” with one, without their links and values": "Remplacer les morphèmes de « {form} » par un seul, sans leurs liens ni leurs valeurs"
+  "Replace the morphemes of “{form}” with one, without their links and values": "Remplacer les morphèmes de « {form} » par un seul, sans leurs liens ni leurs valeurs",
+  "Open sentence {n} in Align": "Ouvrir la phrase {n} dans Aligner",
+  "Open in Align": "Ouvrir dans Aligner"
 }

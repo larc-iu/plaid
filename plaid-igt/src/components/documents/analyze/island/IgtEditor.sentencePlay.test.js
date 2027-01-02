@@ -183,6 +183,18 @@ describe('which sentences have a play button', () => {
     expect(buttons()).toHaveLength(2);
   });
 
+  it('links each of them to its first segment in Align, a reader’s too', () => {
+    mount({ readOnly: true, segments: [segment('a-2', 4, 11, 3, 5)] });
+    const links = [...host.querySelectorAll('.igt-align')].map((a) => a.getAttribute('href'));
+    const to = '#/projects/proj-1/documents/doc-1?tab=media&view=align&segment=a-2';
+    expect(links).toEqual([to, to]);
+  });
+
+  it('links nothing without a recording', () => {
+    mount({ recording: false });
+    expect(host.querySelectorAll('.igt-align')).toHaveLength(0);
+  });
+
   it('is never one of the grid keys’ stops', () => {
     mount();
     expect(buttonOf('s-1').classList.contains('igt-field')).toBe(false);
