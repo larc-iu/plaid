@@ -582,7 +582,7 @@ It is where the time of each word is set and checked.
 The bar over the sound has the previous and next segment, the segment's number, its speaker, **Play segment**, half speed, and its text.
 The sound is drawn with a quarter of a second of the recording either side of the segment, those parts pale.
 **Spectrogram** and **Pitch** are both on at first and are remembered apart from those of the timeline (see <<_spectrogram_and_pitch>>).
-In a recording with a speaker on each channel, the sound is the channel of the segment's speaker.
+In a recording with a speaker on each channel, the sound drawn is the channel of the segment's speaker. What plays is set by **Mute** and **Solo**, as in the transcript.
 A click on the sound moves playback there.
 The zoom buttons, or the wheel with Ctrl or Cmd, zoom in on a part of the segment, and **Fit** shows the whole of it again.
 
@@ -604,7 +604,7 @@ Drag an edge of a block to move it.
 Two timed words that touch share the edge, so both change. Hold **Shift** to move the edge of the one word alone.
 An edge stops at the segment's own, at the next timed word, and where a word would be shorter than 20 milliseconds.
 **Esc** during the drag puts it back.
-Moving an edge of a word with no time gives it its time, and its neighbours with no time share the room that is left.
+Moving an edge of a word with no time gives it its time, and its neighbours with no time share the room that is left. Where that edge stands on a timed word's, the timed word's edge moves too, unless you hold **Shift**.
 
 The chosen word has these buttons, as they apply:
 
@@ -4314,7 +4314,7 @@ Which members' work is reviewed is not carried, since it names people.
 
 **Times of words.**
 
-* A word from a tier with times of its own, such as a forced aligner's, keeps its begin and end. No screen shows them yet. An export to ELAN, to Praat or to the native archive writes them.
+* A word from a tier with times of its own, such as a forced aligner's, keeps its begin and end. The **Align** view of the **Media** tab shows them (see <<_align>>). An export to ELAN, to Praat or to the native archive writes them.
 * A time is not kept when it ends before it starts or has no length, when its sentence has no time, when it lies partly outside its sentence's time, or when it overlaps the time of the word before. The word itself is imported. **Changes on import** counts the times kept, and those not kept by reason.
 * In an ELAN file exported from Plaid, the times are on the **Word time** tiers (see <<_ref_exporting>>). These are not listed among the tiers to assign. A time moved in ELAN comes back moved. When a word is retyped on its **Word** tier only, its time comes back as set on the old spelling, and no export writes it. An annotation added to a **Word time** tier in ELAN belongs to no word, and is not imported.
 * A TextGrid exported from Plaid has such tiers too. See <<_exporting_to_praat>> for how a time finds its word.
