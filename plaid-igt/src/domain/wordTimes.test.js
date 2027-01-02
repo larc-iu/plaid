@@ -78,12 +78,12 @@ describe('a word respelled in Analyze', () => {
     expect(times.w1).toEqual(at(1, 1.5, 'alphabet'));
   });
 
-  // An app that knows nothing of word times split "alphabet": the first part
-  // has the time of the whole, which the spelling typed now would make good.
-  it('clears an out-of-date time the new spelling would make current', async () => {
+  // An out-of-date time is kept for "Still right" in Align, never cleared by
+  // a respell. Typed back to the text it was set on, it reads as current again.
+  it('leaves an out-of-date time alone when the word is typed back to its text', async () => {
     const words = [word('w1', 0, 5, at(1, 1.5, 'alphabet')), ...WORDS.slice(1)];
     const { times, shown } = await after((doc) => doc.respellWord('w1', 'alphabet'), { words });
-    expect(times).toEqual({ ...were, w1: null });
+    expect(times).toEqual({ ...were, w1: at(1, 1.5, 'alphabet') });
     expect(shown).toEqual(times);
   });
 });

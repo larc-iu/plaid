@@ -86,14 +86,14 @@ export const confirmedTiming = (timing, writer) => {
 
 /**
  * The time of a word respelled from `was` to `text`: a current one stays
- * current, and one that was out of date is left so, since nobody looked at it.
- * Null for an out-of-date one set on the very text now typed, which would read
- * as current: it may be the time of a longer word this one is a part of.
+ * current, and one that was out of date is left as it is, neither cleared nor
+ * made current, since nobody looked at it. Typed back to the text it was set
+ * on, it reads as current again.
  */
 export const respelledTiming = (timing, was, text) => {
   if (!timing || sameStoredValue(was, text)) return timing;
   if (isCurrentTiming(timing, was)) return { ...timing, of: text };
-  return isCurrentTiming(timing, text) ? null : timing;
+  return timing;
 };
 
 // A time without the producer's probability, which was for another stretch.

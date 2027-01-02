@@ -96,14 +96,14 @@ def confirmed_timing(timing, writer) -> Dict[str, Any]:
 
 def respelled_timing(timing, was, text) -> Timing:
     """The time of a word respelled from ``was`` to ``text``: a current one
-    stays current, and one that was out of date is left so. None for an
-    out-of-date one set on the very text now typed, which would read as
-    current: it may be the time of a longer word this one is a part of."""
+    stays current, and one that was out of date is left as it is, neither
+    cleared nor made current. Typed back to the text it was set on, it reads
+    as current again."""
     if not timing or same_stored_value(was, text):
         return timing
     if is_current_timing(timing, was):
         return {**timing, 'of': text}
-    return None if is_current_timing(timing, text) else timing
+    return timing
 
 
 def _without_prob(timing) -> Dict[str, Any]:

@@ -520,7 +520,7 @@
       }
     },
     {
-      "about": "an out-of-date time the new spelling happens to fit",
+      "about": "an out-of-date time typed back to the text it was set on is left alone, and reads as current again",
       "timing": {
         "begin": 1,
         "end": 2,
@@ -528,7 +528,11 @@
       },
       "was": "a",
       "text": "ab",
-      "gives": null
+      "gives": {
+        "begin": 1,
+        "end": 2,
+        "of": "ab"
+      }
     },
     {
       "about": "the same spelling in another Unicode form",
