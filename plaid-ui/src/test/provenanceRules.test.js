@@ -121,6 +121,7 @@ describe('the provenance rules have one home', () => {
 // Provenance chapter). Counted per file, so a second use in the same file is
 // named too.
 const RESHAPE = {
+  'plaid-convert/src/igt/domain/wordTimes.js': 1, // the time of a merged word, of its parts' times
   'plaid-igt/src/domain/tokenReshape.js': 2, // the reshape helpers themselves
   'plaid-igt/src/domain/mutations/tokens.js': 1, // a word merge's survivor
   'plaid-igt/src/domain/mutations/sentences.js': 2, // a sentence merge, Reset to single sentence
