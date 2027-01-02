@@ -51,15 +51,20 @@ const VIDEO_SLOT = cn(
 const VIEWS = ['transcript', 'align'];
 const VIEW_CLEARS = ['segment'];
 
-// A press on one of the tab's own buttons, switches or toggles leaves the
-// focus where it was, so Space goes on playing and pausing after a click and
-// never presses the clicked control again. The keyboard still reaches them by
+// A press on one of the tab's own buttons, links, switches or toggles leaves
+// the focus where it was, so Space goes on playing and pausing after a click
+// and never presses the clicked control again, nor do Enter and the arrows act
+// on a link or on Transcript | Align. The keyboard still reaches them by
 // Tab. A dialog the tab opens is not in its box and keeps its own behaviour,
 // and so does a transcript row, whose buttons act on the row being typed in.
+// Any press in the tab takes the focus off the document's own tabs, which
+// would go on taking the arrows.
 const keepFocusOnPress = (e) => {
   if (e.button !== 0 || !e.currentTarget.contains(e.target)) return;
+  const held = document.activeElement;
+  if (held?.getAttribute('role') === 'tab' && !e.currentTarget.contains(held)) held.blur();
   if (e.target.closest('[data-segment-id]')) return;
-  if (e.target.closest('button, [role="switch"], [role="checkbox"]')) e.preventDefault();
+  if (e.target.closest('a, button, [role="switch"], [role="checkbox"]')) e.preventDefault();
 };
 
 export function DocumentMedia() {
