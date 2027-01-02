@@ -208,6 +208,28 @@ test('an edge is moved with the mouse, and a shared one with its neighbour', asy
   await page.keyboard.press('Escape');
   await page.mouse.up();
   await near('alpha', 2, 3.5);
+
+  // A drag plays nothing, and a key after it moves the edge and stores it.
+  await expect(button(page, 'Play')).toBeVisible();
+  await page.keyboard.press('.');
+  await near('alpha', 2.01, 3.5);
+  await expect.poll(async () => (await timing('alpha')).begin).toBe(2.01);
+});
+
+test('a press on a link of the tab leaves the keys to the words', async ({ page }) => {
+  await seedAuth(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=baseline`);
+  await page.getByRole('tab', { name: 'Media', exact: true }).click();
+  await page.getByRole('tab', { name: 'Align', exact: true }).click();
+  await shows(page, 0);
+  await page.keyboard.press('ArrowRight');
+  await expect(word(page, 'alpha')).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('link', { name: 'Next segment' }).click();
+  await shows(page, 1);
+  await page.keyboard.press('Enter');
+  await expect(word(page, 'delta')).toHaveAttribute('aria-selected', 'true');
+  await shows(page, 1);
 });
 
 test('keys move an edge, in one write for a held key', async ({ page }) => {

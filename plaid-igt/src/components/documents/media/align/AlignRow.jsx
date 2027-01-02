@@ -39,6 +39,9 @@ const Block = React.memo(function Block({
   onEdge,
 }) {
   const wide = cramped ? CRAMPED_PX : Math.max(1, width);
+  // Whether the last press was on a grip, which has its own release: the click
+  // the browser makes of it is none on the word.
+  const gripped = React.useRef(false);
   const grip = (side, touching) =>
     onEdge &&
     !cramped && (
@@ -49,7 +52,9 @@ const Block = React.memo(function Block({
         touching={touching}
         blockPx={wide}
         onMouseDown={(e) => {
-          if (e.button === 0) onEdge(e, id, side === 'left' ? 'begin' : 'end');
+          if (e.button !== 0) return;
+          gripped.current = true;
+          onEdge(e, id, side === 'left' ? 'begin' : 'end');
         }}
       />
     );
@@ -73,9 +78,13 @@ const Block = React.memo(function Block({
       )}
       style={{ left: `${cramped ? left - CRAMPED_PX / 2 : left}px`, width: `${wide}px` }}
       onMouseDown={(e) => {
+        gripped.current = false;
         if (e.button === 0) e.preventDefault();
       }}
-      onClick={() => onPress(id)}
+      onClick={() => {
+        if (!gripped.current) onPress(id);
+        gripped.current = false;
+      }}
     >
       {wide >= LABEL_MIN_PX && (
         <div className="flex h-full items-center justify-center overflow-hidden px-1">

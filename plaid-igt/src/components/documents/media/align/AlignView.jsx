@@ -183,11 +183,15 @@ function AlignSegment({
   };
 
   // ----- moving an edge -----
-  // The times an edit was made on, to drop it when somebody changed them since.
-  const timesOf = (changes) => [
+  // What an edit was made on, to drop it when somebody changed that since:
+  // the segment's times, and each word's letters and time.
+  const madeOn = (changes) => [
     now.current.entry.segment.timeBegin,
     now.current.entry.segment.timeEnd,
-    changes.map(({ index: i }) => now.current.entry.words[i]?.metadata?.timing ?? null),
+    changes.map(({ index: i }) => {
+      const word = now.current.entry.words[i];
+      return word ? [settledId(word.id), word.text, word.metadata?.timing ?? null] : null;
+    }),
   ];
   const moveTo = (wordId, side, time, alone) => {
     const at = now.current.standing.findIndex((b) => b.id === wordId);
@@ -202,7 +206,7 @@ function AlignSegment({
       wordId,
       side,
       changes,
-      was: timesOf(changes),
+      was: madeOn(changes),
     };
     now.current.edit = next;
     setEdit(next);
@@ -216,7 +220,7 @@ function AlignSegment({
     if (!done) return;
     letGo();
     if (!done.changes.length || !sameId(done.segmentId, now.current.entry.id)) return;
-    if (!same(done.was, timesOf(done.changes))) return;
+    if (!same(done.was, madeOn(done.changes))) return;
     doc.placeWordTimes(
       done.segmentId,
       done.changes.map(({ index: i, begin, end }) => ({
@@ -227,6 +231,7 @@ function AlignSegment({
     );
   };
 
+  // The mouse's hold on an edge, null once it is let go.
   const dragRef = React.useRef(null);
   const [dragging, setDragging] = React.useState(false);
   const startDrag = (e, wordId, side) => {
@@ -249,12 +254,14 @@ function AlignSegment({
     },
     onEnd: () => {
       const held = dragRef.current;
+      dragRef.current = null;
       setDragging(false);
       // A press on the grip that did not move is a click on the word.
       if (held.moved) store();
       else pressWord(held.wordId);
     },
     onCancel: () => {
+      dragRef.current = null;
       setDragging(false);
       letGo();
     },
@@ -328,12 +335,14 @@ function AlignSegment({
     if (keys.is('media.playSegment', e)) {
       e.preventDefault();
       if (!e.repeat) playChosen();
+    } else if (dragRef.current) {
+      // The mouse holds an edge: what it does ends first.
     } else if (nudge && !readOnly) {
       e.preventDefault();
       const [side, by] = NUDGES[nudge];
       const held = now.current.edit;
       const wordId = now.current.chosen;
-      if (!wordId || dragging) return;
+      if (!wordId) return;
       const going = held && held.wordId === wordId && held.side === side;
       if (!going) store();
       const all = now.current.standing;
@@ -342,6 +351,7 @@ function AlignSegment({
       moveTo(wordId, side, edge + by, false);
     } else if (row) {
       e.preventDefault();
+      store();
       const next = segments[now.current.index + row];
       if (next) onShow(next.id);
     } else if (plain && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
@@ -364,9 +374,10 @@ function AlignSegment({
   React.useLayoutEffect(() => {
     const down = (e) => handlers.current.onKey(e);
     // A held key's move is stored when it is let go, in one write. Also when
-    // the page is left with it down, which sends no release.
+    // the page is left with it down, which sends no release. What the mouse
+    // holds is stored at its own release.
     const up = () => {
-      if (!dragRef.current?.moved || !now.current.edit) handlers.current.store();
+      if (!dragRef.current) handlers.current.store();
     };
     const keyUp = (e) => {
       if (e.key !== 'Shift') up();
@@ -378,7 +389,7 @@ function AlignSegment({
       document.removeEventListener('keydown', down);
       document.removeEventListener('keyup', keyUp);
       window.removeEventListener('blur', up);
-      handlers.current.store();
+      up();
     };
   }, []);
 
