@@ -467,7 +467,7 @@ With **Transcribe** ticked, the proposals and their speakers are transcribed.
 
 == Timeline
 
-The timeline shows the same segments against the waveform.
+The timeline shows the same segments against the waveform, or the spectrogram.
 You work on it with the mouse:
 
 * Click a segment or a proposal to select it. Its row is marked and scrolled into view, and playback moves to where you clicked, or the segment plays when **Play segment on entry** is on.
@@ -499,6 +499,23 @@ After that it opens where you left it, at the zoom you left it at, and playback 
 The zoom buttons halve and double the zoom, and **Fit** shows the whole recording across the width.
 A recording longer than about five minutes does not fit, and **Fit** shows it at 4 pixels a second, the furthest the timeline zooms out.
 Both are kept per document, in this browser.
+
+=== Spectrogram and pitch
+
+**Spectrogram** and **Pitch**, beside the zoom buttons, draw the sound in place of the waveform and its pitch as a blue line over it.
+Both are off at first, and this browser remembers how you left them.
+They are drawn at 100 pixels a second and closer. Further out the waveform is shown.
+
+The spectrogram runs from 0 to 5,000 Hz, darker where the sound is louder.
+The numbers at the left are the pitch in Hz, spaced evenly by semitone.
+The sliders button beside **Pitch** sets the lowest and highest pitch to look for, for each speaker in the document: 75 to 500 Hz unless you change it, kept in this browser.
+A segment's line is found in its speaker's range, and the line outside any segment in the range of **No speaker**.
+Where two segments overlap, the one that starts first has the line.
+A recording with a speaker on each channel has a lane for each, as its waveform does.
+
+Any recording in PCM WAV has both, and so does an MP3 of up to 200 MB.
+Another format has them up to 20 minutes and 200 MB.
+For a longer one the switches say that pitch and spectrogram are not available: convert it to MP3 and upload it again.
 
 === New segments from the timeline
 
