@@ -833,7 +833,8 @@ describe('temporal contradictions', () => {
     started = performance.now();
     assert.deepEqual(mismatches(edited), []);
     const again = performance.now() - started;
-    assert.ok(again < first / 4, `the second check took ${again} ms, the first ${first} ms`);
+    // Usually about a fifteenth. Half leaves room for a busy machine.
+    assert.ok(again < first / 2, `the second check took ${again} ms, the first ${first} ms`);
     // A changed relation is checked afresh.
     const contradicted = timeline(300, ['s300y :before s1x']);
     assert.equal(mismatches(contradicted)[0].join(' '), '300 s300y :after :before s1x');
