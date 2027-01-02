@@ -17,12 +17,35 @@
 // Pure function. Returns findings [{severity, code, message, context}]; the
 // caller logs the lot and surfaces one consolidated toast. Never throws.
 
-import { conflictingPairs } from './alignmentTimes.js';
+import { conflictingPairs, hasValidTimes } from './alignmentTimes.js';
+import { checkTimings, readTiming, wordsBySegment } from './wordTimes.js';
 import { collectMweLinks } from './mwe.js';
 import { pieceGapsOf, separatorsIn } from '@ui/domain/pieces.js';
-import { t } from '@ui/lib/i18n.js';
+import { msg, t } from '@ui/lib/i18n.js';
 
-const SEVERITY = { ERROR: 'error', WARNING: 'warning' };
+const SEVERITY = { ERROR: 'error', WARNING: 'warning', NOTE: 'note' };
+
+// What is said of the words whose time is wrong, by `checkTimings`' problem.
+const WORD_TIME_PROBLEMS = {
+  reversed: [
+    'word-time-reversed',
+    msg(
+      '{n, plural, one {# word has a time that does not end after it starts.} other {# words have a time that does not end after it starts.}}',
+    ),
+  ],
+  outside: [
+    'word-time-outside',
+    msg(
+      '{n, plural, one {# word has a time outside the time of its segment.} other {# words have a time outside the time of their segment.}}',
+    ),
+  ],
+  overlap: [
+    'word-time-overlap',
+    msg(
+      '{n, plural, one {# word has a time that overlaps another word in its segment.} other {# words have a time that overlaps another word in their segment.}}',
+    ),
+  ],
+};
 
 export function validateIgtDocument(
   layerInfo,
@@ -132,6 +155,43 @@ export function validateIgtDocument(
       );
     }
   });
+
+  // The times of words (wordTimes.js), one finding for each kind of fault with
+  // the words that have it. A time out of date is no fault: the count of them
+  // is a note, which shows no notice (plaid-ui integrityToast.js).
+  const timed = (sentences || [])
+    .flatMap((s) => s.tokens || [])
+    .filter((word) => readTiming(word.metadata));
+  if (timed.length) {
+    const faults = new Map();
+    let outOfDate = 0;
+    for (const { segment, words } of wordsBySegment(timed, alignmentTokens || [])) {
+      const checked = checkTimings(
+        words.map((word) => ({ text: word.content, timing: readTiming(word.metadata) })),
+        segment && hasValidTimes(segment) ? segment.metadata : null,
+      );
+      outOfDate += checked.outOfDate.length;
+      for (const { index, problem } of checked.problems) {
+        if (!faults.has(problem)) faults.set(problem, []);
+        faults.get(problem).push(words[index].id);
+      }
+    }
+    for (const [problem, [code, message]] of Object.entries(WORD_TIME_PROBLEMS)) {
+      const ids = faults.get(problem);
+      if (ids) add(SEVERITY.WARNING, code, t(message, { n: ids.length }), { ids });
+    }
+    if (outOfDate) {
+      add(
+        SEVERITY.NOTE,
+        'word-time-out-of-date',
+        t(
+          '{n, plural, one {# word has a time that was set on another spelling of it.} other {# words have a time that was set on another spelling of them.}}',
+          { n: outOfDate },
+        ),
+        { count: outOfDate },
+      );
+    }
+  }
 
   return findings;
 }

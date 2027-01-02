@@ -308,5 +308,9 @@
   "Edit the text of the sentence": "Modifier le texte de la phrase",
   "Failed to join words": "Échec de la fusion des mots",
   "The saved text could not be read. Reload the page.": "Le texte enregistré n’a pas pu être lu. Rechargez la page.",
-  "“{word}” was changed elsewhere. Not joined.": "« {word} » a été modifié ailleurs. Mots non fusionnés."
+  "“{word}” was changed elsewhere. Not joined.": "« {word} » a été modifié ailleurs. Mots non fusionnés.",
+  "{n, plural, one {# word has a time that does not end after it starts.} other {# words have a time that does not end after it starts.}}": "{n, plural, one {# mot a un temps qui ne se termine pas après son début.} other {# mots ont un temps qui ne se termine pas après son début.}}",
+  "{n, plural, one {# word has a time outside the time of its segment.} other {# words have a time outside the time of their segment.}}": "{n, plural, one {# mot a un temps en dehors de celui de son segment.} other {# mots ont un temps en dehors de celui de leur segment.}}",
+  "{n, plural, one {# word has a time that overlaps another word in its segment.} other {# words have a time that overlaps another word in their segment.}}": "{n, plural, one {# mot a un temps qui chevauche un autre mot de son segment.} other {# mots ont un temps qui chevauche un autre mot de leur segment.}}",
+  "{n, plural, one {# word has a time that was set on another spelling of it.} other {# words have a time that was set on another spelling of them.}}": "{n, plural, one {# mot a un temps défini pour une autre graphie.} other {# mots ont un temps défini pour une autre graphie.}}"
 }
