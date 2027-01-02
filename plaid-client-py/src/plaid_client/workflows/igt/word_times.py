@@ -96,10 +96,20 @@ def confirmed_timing(timing, writer) -> Dict[str, Any]:
 
 def respelled_timing(timing, was, text) -> Timing:
     """The time of a word respelled from ``was`` to ``text``: a current one
-    stays current. One that was out of date is left so."""
-    if timing and is_current_timing(timing, was) and not same_stored_value(was, text):
+    stays current, and one that was out of date is left so. None for an
+    out-of-date one set on the very text now typed, which would read as
+    current: it may be the time of a longer word this one is a part of."""
+    if not timing or same_stored_value(was, text):
+        return timing
+    if is_current_timing(timing, was):
         return {**timing, 'of': text}
-    return timing
+    return None if is_current_timing(timing, text) else timing
+
+
+def _without_prob(timing) -> Dict[str, Any]:
+    """A time without the producer's probability, which was for another
+    stretch."""
+    return {k: v for k, v in timing.items() if k != PROV_PROB_KEY}
 
 
 def merged_timing(words: Sequence[Dict[str, Any]], text) -> Timing:
@@ -111,19 +121,19 @@ def merged_timing(words: Sequence[Dict[str, Any]], text) -> Timing:
     timings = [current_timing({TIMING_KEY: w.get('timing')}, w['text']) for w in words]
     if not timings or not all(timings):
         return None
-    mark = {k: v for k, v in surviving_provenance(timings).items() if k != PROV_PROB_KEY}
-    return new_timing(min(t['begin'] for t in timings), max(t['end'] for t in timings), text, mark)
+    return new_timing(min(t['begin'] for t in timings), max(t['end'] for t in timings), text,
+                      _without_prob(surviving_provenance(timings)))
 
 
 def trimmed_timing(timing, segment) -> Timing:
     """``timing`` inside its segment's time, current or not: as it is when it
     lies there already, trimmed, or None when less than MIN_SEGMENT of it is
-    left. Its mark stays."""
+    left. Its mark stays, without the probability of the time it was."""
     begin = max(timing['begin'], segment['timeBegin'])
     end = min(timing['end'], segment['timeEnd'])
     if begin == timing['begin'] and end == timing['end']:
         return timing
-    return None if end - begin < MIN_SEGMENT - _ROUNDING else {**timing, 'begin': begin, 'end': end}
+    return None if end - begin < MIN_SEGMENT - _ROUNDING else {**_without_prob(timing), 'begin': begin, 'end': end}
 
 
 def timing_patch(metadata, timing) -> Dict[str, Any]:

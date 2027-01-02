@@ -86,12 +86,19 @@ export const confirmedTiming = (timing, writer) => {
 
 /**
  * The time of a word respelled from `was` to `text`: a current one stays
- * current. One that was out of date is left so, since nobody looked at it.
+ * current, and one that was out of date is left so, since nobody looked at it.
+ * Null for an out-of-date one set on the very text now typed, which would read
+ * as current: it may be the time of a longer word this one is a part of.
  */
-export const respelledTiming = (timing, was, text) =>
-  timing && isCurrentTiming(timing, was) && !sameStoredValue(was, text)
-    ? { ...timing, of: text }
-    : timing;
+export const respelledTiming = (timing, was, text) => {
+  if (!timing || sameStoredValue(was, text)) return timing;
+  if (isCurrentTiming(timing, was)) return { ...timing, of: text };
+  return isCurrentTiming(timing, text) ? null : timing;
+};
+
+// A time without the producer's probability, which was for another stretch.
+const withoutProb = (timing) =>
+  Object.fromEntries(Object.entries(timing).filter(([key]) => key !== PROV.probKey));
 
 /**
  * The time of the word `text` merged from `words`: from the earliest begin to
@@ -105,27 +112,27 @@ export const respelledTiming = (timing, was, text) =>
 export const mergedTiming = (words, text) => {
   const timings = words.map((w) => currentTiming({ [TIMING_KEY]: w.timing }, w.text));
   if (!timings.length || timings.some((timing) => !timing)) return null;
-  const mark = Object.entries(survivingProvenance(timings)).filter(([key]) => key !== PROV.probKey);
   return newTiming(
     {
       begin: Math.min(...timings.map((timing) => timing.begin)),
       end: Math.max(...timings.map((timing) => timing.end)),
       text,
     },
-    Object.fromEntries(mark),
+    withoutProb(survivingProvenance(timings)),
   );
 };
 
 /**
  * `timing` inside its segment's time, current or not: as it is when it lies
  * there already, trimmed, or null when less than MIN_SEGMENT of it is left.
- * Its mark stays: who moves a segment's edge says nothing about its words.
+ * Its mark stays, without the probability of the time it was: who moves a
+ * segment's edge says nothing about its words.
  */
 export const trimmedTiming = (timing, { timeBegin, timeEnd }) => {
   const begin = Math.max(timing.begin, timeBegin);
   const end = Math.min(timing.end, timeEnd);
   if (begin === timing.begin && end === timing.end) return timing;
-  return end - begin < MIN_SEGMENT - ROUNDING ? null : { ...timing, begin, end };
+  return end - begin < MIN_SEGMENT - ROUNDING ? null : { ...withoutProb(timing), begin, end };
 };
 
 /**

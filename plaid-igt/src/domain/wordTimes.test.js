@@ -77,6 +77,15 @@ describe('a word respelled in Analyze', () => {
     });
     expect(times.w1).toEqual(at(1, 1.5, 'alphabet'));
   });
+
+  // An app that knows nothing of word times split "alphabet": the first part
+  // has the time of the whole, which the spelling typed now would make good.
+  it('clears an out-of-date time the new spelling would make current', async () => {
+    const words = [word('w1', 0, 5, at(1, 1.5, 'alphabet')), ...WORDS.slice(1)];
+    const { times, shown } = await after((doc) => doc.respellWord('w1', 'alphabet'), { words });
+    expect(times).toEqual({ ...were, w1: null });
+    expect(shown).toEqual(times);
+  });
 });
 
 describe('words merged and split', () => {
