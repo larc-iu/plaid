@@ -205,3 +205,20 @@ export const checkTimings = (words, segment) => {
   });
   return { problems, outOfDate };
 };
+
+/**
+ * The times of one segment's `words`, in the order of the text, that an export
+ * may write and an import may keep: for each word its time where that is
+ * current, lies inside `segment` and does not meet the one kept before it,
+ * else null. Of two that overlap the later word's is not used, and one that is
+ * not used takes no room from the next.
+ */
+export const usableTimings = (words, segment) => {
+  let reached = -Infinity;
+  return words.map(({ text, timing }) => {
+    const good = currentTiming({ [TIMING_KEY]: timing }, text);
+    if (!good || timingProblem([], 0, good, segment) || good.begin < reached) return null;
+    reached = good.end;
+    return good;
+  });
+};

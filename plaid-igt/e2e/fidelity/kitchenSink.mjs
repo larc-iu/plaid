@@ -644,6 +644,11 @@ async function buildStory(ctx) {
       timing: { begin: 3.1, end: 3.35, of: 'gato', ...stampInferred('aligner') },
     }),
   );
+  // A time set before the word was typed over, out of date.
+  await client.tokens.patchMetadata(
+    wordId('mira'),
+    metadataOps({ timing: { begin: 3.5, end: 3.8, of: 'miraba' } }),
+  );
 
   // Two segments inside the third sentence: one a transcription service made,
   // with a speaker, and one with no speaker.

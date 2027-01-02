@@ -27,6 +27,30 @@ export const ELAN_PLACEHOLDER_TIMES_PROPERTY = 'plaid-igt:placeholderTimes';
 // owner's rule J, buildDocuments.js).
 export const ELAN_NO_WORDS_PROPERTY = 'plaid-igt:noWords';
 
+// The times of words (wordTimes.js) are annotations on a tier of their own,
+// one per speaker, since ELAN ties a word with no time to no sentence once the
+// Word tier holds times. The property pairs each with its word by annotation
+// id, "a7t:a7 a9t:a9". ELAN keeps both ids through a save. Only a file with
+// the property has such tiers, known by their linguistic type: a tier keeps
+// that when it is renamed.
+export const ELAN_WORD_TIMES_PROPERTY = 'plaid-igt:wordTimes';
+export const ELAN_WORD_TIME_TYPE = 'Word time';
+
+/** The pairs as written, from `[{time, word}]`, two annotation ids. */
+export const writeElanWordTimes = (pairs) =>
+  pairs.map(({ time, word }) => `${time}:${word}`).join(' ');
+
+/** The pairs as read: a Map of time id to word id, or null with no property. */
+export const readElanWordTimes = (value) =>
+  typeof value === 'string'
+    ? new Map(
+        value
+          .split(/\s+/)
+          .map((pair) => pair.split(':'))
+          .filter((ids) => ids.length === 2 && ids.every(Boolean)),
+      )
+    : null;
+
 // Each sentence's span in a document with no time at all, in milliseconds.
 const PLACEHOLDER_MS = 2000;
 

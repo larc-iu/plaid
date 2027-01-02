@@ -97,14 +97,14 @@
         "timing": {
           "begin": 1,
           "end": 2,
-          "of": "pa\u0304"
+          "of": "pā"
         }
       },
-      "text": "p\u0101",
+      "text": "pā",
       "timing": {
         "begin": 1,
         "end": 2,
-        "of": "pa\u0304"
+        "of": "pā"
       },
       "current": true,
       "trusted": true
@@ -539,14 +539,14 @@
       "timing": {
         "begin": 1,
         "end": 2,
-        "of": "pa\u0304"
+        "of": "pā"
       },
-      "was": "pa\u0304",
-      "text": "p\u0101",
+      "was": "pā",
+      "text": "pā",
       "gives": {
         "begin": 1,
         "end": 2,
-        "of": "pa\u0304"
+        "of": "pā"
       }
     },
     {
@@ -1490,7 +1490,8 @@
         "timeEnd": 3
       },
       "problems": [],
-      "outOfDate": []
+      "outOfDate": [],
+      "usable": [0, 2]
     },
     {
       "about": "each fault",
@@ -1550,7 +1551,8 @@
           "problem": "outside"
         }
       ],
-      "outOfDate": []
+      "outOfDate": [],
+      "usable": [2]
     },
     {
       "about": "out of date is no fault, wherever it stands",
@@ -1577,7 +1579,8 @@
         "timeEnd": 3
       },
       "problems": [],
-      "outOfDate": [0]
+      "outOfDate": [0],
+      "usable": [1]
     },
     {
       "about": "a long word before two later ones",
@@ -1621,7 +1624,8 @@
           "problem": "overlap"
         }
       ],
-      "outOfDate": []
+      "outOfDate": [],
+      "usable": [0]
     },
     {
       "about": "no segment",
@@ -1642,7 +1646,8 @@
           "problem": "outside"
         }
       ],
-      "outOfDate": []
+      "outOfDate": [],
+      "usable": []
     },
     {
       "about": "neighbours that touch, both trimmed to the edge between them",
@@ -1669,7 +1674,53 @@
         "timeEnd": 3
       },
       "problems": [],
-      "outOfDate": []
+      "outOfDate": [],
+      "usable": [0, 1]
+    },
+    {
+      "about": "a time that is not used takes no room from the next",
+      "words": [
+        {
+          "text": "a",
+          "timing": {
+            "begin": 1,
+            "end": 1.5,
+            "of": "a"
+          }
+        },
+        {
+          "text": "b",
+          "timing": {
+            "begin": 1.4,
+            "end": 2.5,
+            "of": "b"
+          }
+        },
+        {
+          "text": "c",
+          "timing": {
+            "begin": 2,
+            "end": 2.4,
+            "of": "c"
+          }
+        }
+      ],
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 3
+      },
+      "problems": [
+        {
+          "index": 1,
+          "problem": "overlap"
+        },
+        {
+          "index": 2,
+          "problem": "overlap"
+        }
+      ],
+      "outOfDate": [],
+      "usable": [0, 2]
     }
   ]
 }

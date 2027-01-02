@@ -88,3 +88,5 @@ def test_words_by_segment(case):
 def test_check(case):
     assert wt.check_timings(case['words'], case['segment']) == {'problems': case['problems'],
                                                                'outOfDate': case['outOfDate']}
+    assert wt.usable_timings(case['words'], case['segment']) == [
+        w['timing'] if i in case['usable'] else None for i, w in enumerate(case['words'])]

@@ -22,8 +22,9 @@
 //     kept: sentences only, the field its own value is kept in where it is
 //           made of its words, else null, and `lineTooLong` set where that
 //           value is longer than a field holds and is not kept,
-//     ownTimes: words and morphemes only, whether it had times of its own,
-//           which are not kept,
+//     ownTimes: words and morphemes only, whether it had times of its own. A
+//           morpheme's are not kept, and which words' are is the writer's
+//           (writeDocuments.js keepWordTimes),
 //     order: words and morphemes only, its place among those of its unit,
 //           from 0,
 //     field, joined: field values only, the field it fills and how many

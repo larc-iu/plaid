@@ -1610,6 +1610,45 @@ export const FEATURE_COPY = {
       'This format may not keep extra data on {n, plural, one {# word} other {# words}} in every case.',
     ),
   },
+  'token.wordTime': {
+    group: 'times',
+    unit: 'word',
+    lost: msg(
+      'This format has no place for the times of {n, plural, one {# word} other {# words}}.',
+    ),
+    partly: msg(
+      'This format keeps the times of {n, plural, one {# word} other {# words}} for only {kept, number}.',
+    ),
+    maybe: msg(
+      'This format may not keep the times of {n, plural, one {# word} other {# words}} in every case.',
+    ),
+  },
+  'token.wordTimeUnusable': {
+    group: 'times',
+    unit: 'word',
+    lost: msg(
+      'This format does not take the times of {n, plural, one {# word} other {# words}}, which are out of date or outside their segments.',
+    ),
+    partly: msg(
+      'This format keeps the times of {n, plural, one {# word} other {# words}}, which are out of date or outside their segments, for only {kept, number}.',
+    ),
+    maybe: msg(
+      'This format may not keep the times of {n, plural, one {# word} other {# words}}, which are out of date or outside their segments, in every case.',
+    ),
+  },
+  'token.wordTimeProvenance': {
+    group: 'times',
+    unit: 'word',
+    lost: msg(
+      'This format does not record which of the times of {n, plural, one {# word} other {# words}} were set by a machine.',
+    ),
+    partly: msg(
+      'This format records which times were set by a machine for only {kept, number} of {n, plural, one {# word} other {# words}}.',
+    ),
+    maybe: msg(
+      'This format may not record in every case which of the times of {n, plural, one {# word} other {# words}} were set by a machine.',
+    ),
+  },
   'token.segmentedWord': {
     group: 'words',
     unit: 'word',

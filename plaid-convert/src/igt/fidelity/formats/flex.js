@@ -548,6 +548,21 @@ export default {
       kind: 'inherent',
       why: 'A .flextext word holds items, morphemes and a guid, nothing else.',
     },
+    'token.wordTime': {
+      carried: false,
+      kind: 'inherent',
+      why: 'A .flextext word holds items, morphemes and a guid, and no time. FLEx times whole phrases.',
+    },
+    'token.wordTimeUnusable': {
+      carried: false,
+      kind: 'inherent',
+      why: 'A .flextext word holds items, morphemes and a guid, and no time. FLEx times whole phrases.',
+    },
+    'token.wordTimeProvenance': {
+      carried: false,
+      kind: 'inherent',
+      why: 'A .flextext word holds items, morphemes and a guid, and no time. FLEx times whole phrases.',
+    },
     'token.segmentedWord': {
       carried: true,
       where: 'flextext <word><morphemes> with one <morph> per morpheme, in order',

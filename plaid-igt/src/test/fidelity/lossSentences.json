@@ -229,11 +229,7 @@
     "This format keeps only 2 of 3 vocabularies.",
     "This format may not keep all of 3 vocabularies."
   ],
-  "vocab.second": [
-    "This format has no place for more than one vocabulary.",
-    null,
-    null
-  ],
+  "vocab.second": ["This format has no place for more than one vocabulary.", null, null],
   "vocab.customField": [
     "This format has no place for 3 vocabulary fields beyond the standard ones.",
     "This format keeps only 2 of 3 vocabulary fields beyond the standard ones.",
@@ -633,6 +629,21 @@
     "This format has no place for extra data on 3 words.",
     "This format keeps extra data on 3 words for only 2.",
     "This format may not keep extra data on 3 words in every case."
+  ],
+  "token.wordTime": [
+    "This format has no place for the times of 3 words.",
+    "This format keeps the times of 3 words for only 2.",
+    "This format may not keep the times of 3 words in every case."
+  ],
+  "token.wordTimeUnusable": [
+    "This format does not take the times of 3 words, which are out of date or outside their segments.",
+    "This format keeps the times of 3 words, which are out of date or outside their segments, for only 2.",
+    "This format may not keep the times of 3 words, which are out of date or outside their segments, in every case."
+  ],
+  "token.wordTimeProvenance": [
+    "This format does not record which of the times of 3 words were set by a machine.",
+    "This format records which times were set by a machine for only 2 of 3 words.",
+    "This format may not record in every case which of the times of 3 words were set by a machine."
   ],
   "token.segmentedWord": [
     "This format has no place for the morpheme breaks of 3 words.",

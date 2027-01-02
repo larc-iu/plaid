@@ -392,6 +392,9 @@ export default {
     'token.wordExtraMetadata': inherent(
       'Metadata the app does not define is not an annotation tier.',
     ),
+    'token.wordTime': inherent('The book prints no times.'),
+    'token.wordTimeUnusable': inherent('The book prints no times.'),
+    'token.wordTimeProvenance': inherent('The book prints no times.'),
     'token.segmentedWord': {
       carried: true,
       where: 'the morpheme line, the morpheme forms joined with - and =',

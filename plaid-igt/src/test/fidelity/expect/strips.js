@@ -20,6 +20,8 @@
 
 import { fieldNameLang } from '../../../domain/fieldNames.js';
 import { isTokenIgnored } from '../../../domain/igtConfig.js';
+import { TIMING_KEY } from '../../../domain/wordTimes.js';
+import { usableTimesIn } from '../../../fidelity/catalog.js';
 import { DEFAULT_LINK_LABELS } from '../../../domain/sentenceLinks.js';
 import { CORE_VOCAB_FIELDS, RESERVED_ITEM_KEYS } from '../../../domain/vocabFields.js';
 import { provState } from '@larc-iu/plaid-client';
@@ -468,9 +470,26 @@ export const STRIPS = {
   'token.wordExtraMetadata': (s) => {
     for (const d of docs(s)) {
       for (const t of tokensIn(d, 'word')) {
-        omitKeys(t.metadata, (k) => !k.startsWith('orthog:') && !isProvKey(k));
+        omitKeys(t.metadata, (k) => !k.startsWith('orthog:') && !isProvKey(k) && k !== TIMING_KEY);
       }
     }
+  },
+  // A time that stays is the format's own step's to say (token.wordTime).
+  'token.wordTime': (s) => {
+    for (const d of docs(s)) {
+      const usable = usableTimesIn(d);
+      for (const t of tokensIn(d, 'word')) if (usable.has(t.key)) delete t.metadata[TIMING_KEY];
+    }
+  },
+  'token.wordTimeUnusable': (s) => {
+    for (const d of docs(s)) {
+      const usable = usableTimesIn(d);
+      for (const t of tokensIn(d, 'word')) if (!usable.has(t.key)) delete t.metadata[TIMING_KEY];
+    }
+  },
+  'token.wordTimeProvenance': (s) => {
+    for (const d of docs(s))
+      for (const t of tokensIn(d, 'word')) removeProvFrom(t.metadata[TIMING_KEY] ?? {});
   },
   'token.provenance': (s) => {
     for (const d of docs(s)) {
