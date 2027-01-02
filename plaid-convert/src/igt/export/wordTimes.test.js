@@ -199,6 +199,30 @@ describe('word times to ELAN', () => {
     expect(doc.words.map((w) => w.fields.POS)).toEqual(['P0', 'P1', 'P2', 'P3', 'P4']);
   });
 
+  it('are tiers like any other in a file without the property', () => {
+    const { text } = exported(buildEafDocument, makeWordTimesDoc());
+    const file = readEaf(text.replace(/<PROPERTY NAME="plaid-igt:wordTimes">.*<\/PROPERTY>/, ''));
+    expect(file.wordTimes).toEqual([]);
+    expect(tierOf(file, 'Word time@Ana').annotations).toHaveLength(5);
+    expect(imported(file, ours('Word')).times.every((t) => t.length === 1)).toBe(true);
+  });
+
+  it('are counted where two are paired with one word, and one of them is kept', () => {
+    const { text } = exported(
+      buildEafDocument,
+      oneSentence([
+        ['mi', 2, 3],
+        ['pa', 3, 4],
+      ]),
+    );
+    const [, first, second] = text.match(/wordTimes">\w+:(\w+) \w+:(\w+)</);
+    const file = readEaf(text.replace(`t:${second}<`, `t:${first}<`), 'a.eaf');
+    expect(imported(file, ours('Word')).changes).toEqual({
+      [CHANGE.WORD_TIMES]: 1,
+      [CHANGE.WORD_TIMES_NO_WORD]: 1,
+    });
+  });
+
   it('wait with a Words tier still unassigned, and are counted where it is left out', () => {
     const file = readEaf(exported(buildEafDocument, makeWordTimesDoc()).text, 'a.eaf');
     const without = (becomes) => {
