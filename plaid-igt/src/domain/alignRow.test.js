@@ -114,6 +114,61 @@ describe('moveEdge', () => {
   });
 });
 
+// Made-up rows of every kind of word, and every edge dragged somewhere.
+describe('whatever is moved or placed', () => {
+  let seed = 7;
+  const random = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+  const time = () => 9.8 + random() * 4.4;
+  const row = () =>
+    words(
+      ...Array.from({ length: 1 + Math.floor(random() * 6) }, (_, i) => {
+        const kind = random();
+        if (kind < 0.35) return `w${i}`;
+        // In step with the text most of the time, anywhere the rest.
+        const begin = kind < 0.85 ? 10 + i * 0.6 + random() * 0.1 : time();
+        const end = kind < 0.85 ? begin + 0.1 + random() * 0.5 : time();
+        return [`w${i}`, begin, end, random() < 0.2 ? 'old' : `w${i}`];
+      }),
+    );
+  const placed = (list, changes) =>
+    list.map((word, i) => {
+      const at = changes.find(({ index }) => index === i);
+      return at
+        ? { ...word, metadata: { timing: { begin: at.begin, end: at.end, of: word.text } } }
+        : word;
+    });
+  const firmIn = (blocks) => blocks.flatMap((b, i) => (b.state === 'firm' ? [i] : []));
+
+  it('stands, and what stood goes on standing', () => {
+    let moves = 0;
+    for (let n = 0; n < 3000; n += 1) {
+      const list = row();
+      const blocks = layoutWords(list, SEGMENT);
+      for (let i = 1; i < blocks.length; i += 1) {
+        expect(blocks[i].begin).toBeGreaterThanOrEqual(blocks[i - 1].end);
+      }
+      const index = Math.floor(random() * list.length);
+      const changes = moveEdge(blocks, SEGMENT, {
+        index,
+        side: random() < 0.5 ? 'begin' : 'end',
+        time: time(),
+        alone: random() < 0.3,
+      });
+      const { id: _, ...here } = { ...blocks[index], index };
+      for (const made of [changes, here.cramped ? [] : [here]]) {
+        if (!made.length) continue;
+        moves += 1;
+        const after = firmIn(layoutWords(placed(list, made), SEGMENT));
+        expect(after).toEqual(expect.arrayContaining([...firmIn(blocks), index]));
+      }
+    }
+    expect(moves).toBeGreaterThan(3000);
+  });
+});
+
 describe('segmentWork', () => {
   const MACHINE = { prov: 'inferred', provSource: 'service:x' };
   const mine = { prov: 'contributed', provSource: 'user:me' };
