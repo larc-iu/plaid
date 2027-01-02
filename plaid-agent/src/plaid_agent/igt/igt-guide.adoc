@@ -604,7 +604,8 @@ Drag an edge of a block to move it.
 Two timed words that touch share the edge, so both change. Hold **Shift** to move the edge of the one word alone.
 An edge stops at the segment's own, at the next timed word, and where a word would be shorter than 20 milliseconds.
 **Esc** during the drag puts it back.
-Moving an edge of a word with no time gives it its time, and its neighbours with no time share the room that is left. Where that edge stands on a timed word's, the timed word's edge moves too, unless you hold **Shift**.
+Moving an edge of a word with no time gives it its time, and its neighbours with no time share the room that is left.
+Only that word changes: its edge stops at a timed word beside it, whose time stays as it is.
 
 The chosen word has these buttons, as they apply:
 
@@ -618,7 +619,9 @@ The chosen word has these buttons, as they apply:
 Beside it is what is left to do, such as **2 words have no time**, or **Checked**.
 A segment is checked when every word has a time and none is waiting for a check, so a word added or a time changed by a machine later opens it again.
 
-A segment with a word that has no time, or a pale one, cannot be marked as checked. The first such word is chosen instead.
+While a word in the segment has no time, or is pale, **Mark as checked** is not available, and the reason is beside it: words with no time, or times that are out of date, overlap another word or are outside the segment.
+**Enter** then chooses the first such word.
+The button is available again once the last of them has its time.
 Plaid never stores a guess by marking a segment as checked.
 
 A time set by a contributor is marked as contributed until a verifier checks it, like any other value.
