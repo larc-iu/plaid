@@ -704,7 +704,9 @@ function WordLine({ block, readOnly, onPlace, onKeep, onClear }) {
           {formatTime(times.begin)} – {formatTime(times.end)}
         </span>
       )}
-      <span id={reasonId} className="flex min-w-0 items-center gap-2 empty:hidden">
+      {/* With little room the reason is cut off, which its tooltip has in full,
+          and not the word. */}
+      <span id={reasonId} className="flex min-w-0 shrink-[9999] items-center gap-2 empty:hidden">
         {blockNotes(block).map((note) => (
           <span key={note} className="min-w-0 truncate text-muted-foreground" title={note}>
             {note}

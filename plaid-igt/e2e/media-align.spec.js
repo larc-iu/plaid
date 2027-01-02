@@ -362,6 +362,22 @@ test('an out-of-date time is kept, and made current where it fits', async ({ pag
   expect((await timing('fox')).of).toBe('fox');
 });
 
+test('in a narrow window the reason is cut off before the word', async ({ page }) => {
+  await seedAuth(page);
+  await page.addInitScript(() => localStorage.setItem('plaid.language', 'fr'));
+  await page.setViewportSize({ width: 1000, height: 760 });
+  await page.goto(address(2));
+  await word(page, 'fox').click();
+  const line = page.locator('[data-align-line]');
+  await expect(line.getByRole('button')).toHaveCount(3);
+  const cut = (el) => el.evaluate((e) => e.scrollWidth > e.clientWidth);
+  expect(await cut(line.getByText('Périmé', { exact: false }))).toBe(true);
+  expect(await cut(line.getByText('fox', { exact: true }))).toBe(false);
+  // And what is to its right stays on screen.
+  const check = await page.locator('[data-align-check]').boundingBox();
+  expect(check.x + check.width).toBeLessThanOrEqual(1000);
+});
+
 test('a reader sees and plays, and changes nothing', async ({ page }) => {
   const exists = await client.users.get(READER.email).then(
     () => true,
