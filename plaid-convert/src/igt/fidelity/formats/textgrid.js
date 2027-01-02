@@ -84,7 +84,7 @@ export default timedList({
     'token.wordTime': {
       carried: 'changed',
       drops: true,
-      how: 'Comes back from the Word time tier, to the microsecond, on the word its text names: inside a sentence, each interval goes to the next word not yet passed with the same text. A time is written where it lies inside its sentence’s time and meets no other word’s on the same tier. A time that rule would put on another word of the same text, such as that of the second "pa" where the first has none, is not written and the export counts it. A word respelled in Praat loses its time, since a TextGrid has no ids to find it by.',
+      how: 'Comes back from the Word time tier, to the microsecond, on the word its text names: inside a sentence, each interval goes to the next word not yet passed with the same text. A time is written where it lies inside its sentence’s time and meets no other word’s on the same tier. A time that rule would put on another word of the same text, such as that of the second "pa" where the first has none, is not written and the export counts it. A word respelled in Praat loses its time, since a TextGrid has no ids to find it by, and so does a word the tokenizer does not make again from the sentence’s text ("d\'a").',
     },
     'layers.fieldSentence': {
       carried: 'changed',
