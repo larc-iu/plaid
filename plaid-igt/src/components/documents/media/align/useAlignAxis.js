@@ -145,6 +145,7 @@ export function useAlignAxis({ id, timeBegin, timeEnd, duration, clock, playing 
     to,
     pixelsPerSecond,
     isFit,
+    isClosest: pixelsPerSecond >= MAX_ZOOM,
     width: Math.max(width, length * pixelsPerSecond),
     drawn,
     zoomTo,

@@ -156,11 +156,11 @@ function AlignSegment({
   const { from, pixelsPerSecond, reveal } = axis;
   const x = (time) => (time - from) * pixelsPerSecond;
 
-  // The height left for the sound.
+  // The height left for the sound, up to one that is still easy to take in.
   const [height, setHeight] = React.useState(0);
   const attachRoom = React.useCallback((el) => {
     if (!el) return undefined;
-    const measure = () => setHeight(Math.min(460, Math.max(120, el.clientHeight)));
+    const measure = () => setHeight(Math.min(640, Math.max(120, el.clientHeight)));
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
@@ -527,6 +527,7 @@ function AlignSegment({
               size="icon"
               className="h-8 w-8 shrink-0"
               aria-label={t('Zoom in')}
+              disabled={axis.isClosest}
               onClick={() => axis.zoomTo(pixelsPerSecond * 2)}
             >
               <ZoomIn className="h-4 w-4" />

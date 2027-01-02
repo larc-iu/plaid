@@ -7,6 +7,9 @@ import { DragTimes, Grip } from '../Grip.jsx';
 // Under this width a block shows no text: its tooltip and the line below the
 // rows carry it.
 const LABEL_MIN_PX = 12;
+// Under this one its text is cut off without the dots, which would take the
+// room of a letter or two.
+const DOTS_MIN_PX = 56;
 // A word with no room is drawn this wide, over the edge its neighbours share.
 const CRAMPED_PX = 6;
 
@@ -87,10 +90,14 @@ const Block = React.memo(function Block({
       }}
     >
       {wide >= LABEL_MIN_PX && (
-        <div className="flex h-full items-center justify-center overflow-hidden px-1">
+        <div className="flex h-full items-center justify-center overflow-hidden px-0.5">
           <span
             dir="auto"
-            className={cn('min-w-0 truncate pb-0.5 font-text text-base', mark?.className)}
+            className={cn(
+              'min-w-0 overflow-hidden whitespace-nowrap pb-0.5 font-text text-base',
+              wide >= DOTS_MIN_PX && 'text-ellipsis',
+              mark?.className,
+            )}
           >
             {text}
           </span>
