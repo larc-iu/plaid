@@ -54,6 +54,15 @@ describe('serializeDocumentNative', () => {
     expect(out.sentences[0].words[1].orthographies).toEqual({}); // no key → unset, not ''
   });
 
+  it('keeps the time of a word as stored, its own mark inside it', () => {
+    const raw = buildRaw();
+    const layer = raw.textLayers[0].tokenLayers.find((l) => l.id === 'wl');
+    const timing = { begin: 0.5, end: 1, of: 'pero', prov: 'inferred', provSource: 'service:x' };
+    layer.tokens.find((w) => w.id === 'w1').metadata.timing = timing;
+    const [w1] = serializeDocumentNative(makeDoc(raw)).sentences[0].words;
+    expect(w1.metadata).toEqual({ 'orthog:Other': 'u', custom: 'x', timing });
+  });
+
   it('represents a multi-token span as repeated entries sharing one span id', () => {
     const [w1, w2] = out.sentences[0].words;
     expect(w1.fields.Phrase.id).toBe('sp2');
