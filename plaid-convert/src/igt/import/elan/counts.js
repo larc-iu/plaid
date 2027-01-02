@@ -17,7 +17,6 @@ const tallyOf = () => ({
   fromWords: 0,
   firstFromWords: null,
   linesTooLong: 0,
-  wordTimes: 0,
   kindFiles: {},
   morphemeTimes: 0,
   joined: 0,
@@ -46,10 +45,6 @@ const count = (t, o) => {
       t.linesTooLong += 1;
       has('linesTooLong');
     }
-    if (o.ownTimes && o.to === 'word') {
-      t.wordTimes += 1;
-      has('wordTimes');
-    }
     if (o.ownTimes && o.to === 'morpheme') {
       t.morphemeTimes += 1;
       has('morphemeTimes');
@@ -71,13 +66,13 @@ const count = (t, o) => {
 /**
  * The outcomes summed: in all, by tier key (settings.js tierKeys) and by file, each a tally
  * `{annotations, imported, lost, to: {destination: n}, why: {reason: n},
- * files, whyFiles, first, fromWords, firstFromWords, wordTimes,
+ * files, whyFiles, first, fromWords, firstFromWords,
  * morphemeTimes}`: `files` the names of the files it has outcomes in, in
  * order, `whyFiles` those of each reason, `kindFiles` those of each of
- * fromWords, linesTooLong, wordTimes, morphemeTimes and document, `first` the first outcome of each
+ * fromWords, linesTooLong, morphemeTimes and document, `first` the first outcome of each
  * reason, `fromWords` the sentences made of their words with their own line
  * kept in a field (the first of them `firstFromWords`), `linesTooLong`
- * those whose line is too long to keep, the times of words and morphemes not kept, and
+ * those whose line is too long to keep, the times of morphemes not kept, and
  * `joined` the values joined with another in one field of one unit,
  * `joinedInto` those fields (the first such value `firstJoined`).
  */

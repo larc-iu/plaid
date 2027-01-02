@@ -16,8 +16,11 @@ import {
   ELAN_FIELD_NAMES_PROPERTY,
   ELAN_PLACEHOLDER_TIMES_PROPERTY,
   ELAN_NO_WORDS_PROPERTY,
+  ELAN_WORD_TIME_TYPE,
+  ELAN_WORD_TIMES_PROPERTY,
   arePlaceholderTimes,
   readElanFieldNames,
+  readElanWordTimes,
 } from '../../domain/elanFieldNames.js';
 import { FormatError, message } from '../../../messages.js';
 
@@ -70,6 +73,7 @@ export function speakerOfName(name) {
  *   linguisticTypes: Record<string, {constraint: string|null, timeAlignable: boolean}>,
  *   tiers: Array<{id, participant, typeRef, parentRef, annotator, annotations, wholeName?}>,
  *   placeholderTimes: boolean,
+ *   wordTimes: Array<{tier: string, word: string|null, value: string, beginMs: number|null, endMs: number|null}>,
  * }}
  *
  * Only what the file states is read. A top tier stays a top tier.
@@ -80,7 +84,7 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
   const linguisticTypes = {};
   const properties = {};
   const media = [];
-  const tiers = [];
+  let tiers = [];
 
   let currentTier = null;
   let currentAnnotation = null;
@@ -330,6 +334,23 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
     }
   }
 
+  // Our own exporter writes the times of words on tiers of their own and pairs
+  // each with its word in a HEADER property. With the property they are times
+  // and no tiers to import. `word` is null for one with no pair, such as one
+  // added in ELAN.
+  const wordOfTime = readElanWordTimes(properties[ELAN_WORD_TIMES_PROPERTY]);
+  const isWordTimes = (tier) => !!wordOfTime && tier.typeRef === ELAN_WORD_TIME_TYPE;
+  const wordTimes = tiers.filter(isWordTimes).flatMap((tier) =>
+    tier.annotations.map(({ id, value, beginMs, endMs }) => ({
+      tier: tier.id,
+      word: wordOfTime.get(id) ?? null,
+      value,
+      beginMs,
+      endMs,
+    })),
+  );
+  tiers = tiers.filter((tier) => !isWordTimes(tier));
+
   referToParentTier(tiers);
 
   // The children of each annotation on a Symbolic_Subdivision tier in the
@@ -363,6 +384,7 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
     // The file carries our exporter's placeholder mark and its times are still
     // all the export's, so they were dropped.
     placeholderTimes,
+    wordTimes,
     // Our exporter wrote a document with no words: its empty Word tier
     // means no words, not words from the text.
     noWords: properties[ELAN_NO_WORDS_PROPERTY] === 'true',

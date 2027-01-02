@@ -31,6 +31,7 @@ import {
 import { proposeServiceFieldDefaults } from '../domain/serviceFieldDefaults.js';
 import { entryRolesByKey } from '../domain/lexiconField.js';
 import { withSentenceRoles } from '../domain/sentenceRole.js';
+import { TIMING_KEY } from '../domain/wordTimes.js';
 
 const SCOPE_PARENT = { Sentence: ROLES.SENTENCE, Word: ROLES.WORD, Morpheme: ROLES.MORPHEME };
 
@@ -228,7 +229,8 @@ export const withMetadata = (row, metadata) =>
  *   - the document under `name` with `metadata` (a function of the new id,
  *     or a value), its name taken free ("name (2)") by core,
  *   - a document with an empty body has no text and nothing under it,
- *   - orthography values ride in word metadata, every other field is a span
+ *   - orthography values ride in word metadata, as does a word's time
+ *     (`timing`, domain/wordTimes.js), every other field is a span
  *     on its layer, a field with no layer is not written,
  *   - a word the source never segmented has no morpheme rows.
  *
@@ -282,7 +284,10 @@ export function planBuiltDocument(doc, targets, { name, metadata, mint }) {
   wordLayer.tokens = doc.words.map((w) =>
     withMetadata(
       { id: mint(), begin: w.begin, end: w.end },
-      Object.fromEntries(Object.entries(w.fields).filter(([key]) => isOrthographyKey(key))),
+      {
+        ...Object.fromEntries(Object.entries(w.fields).filter(([key]) => isOrthographyKey(key))),
+        ...(w.timing ? { [TIMING_KEY]: w.timing } : {}),
+      },
     ),
   );
   const morphemeLayer = layer(targets.morphemeLayerId);

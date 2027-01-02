@@ -12,7 +12,7 @@
 import { makeCpIndexer, cutsAWord, composeOnEdges, placingSpelling } from '../align.js';
 import { exactly, foldedSurfaces, formsOf, SPACES, textFromPieces } from './sentenceText.js';
 import { outcomesOf } from './outcomes.js';
-import { sourceOf } from './place.js';
+import { ownTimes, sourceOf } from './place.js';
 import { BECOMES as B, KIND, baseOf, fieldOf, speakersOf, tierKey, tierName } from './settings.js';
 import {
   INTERNAL_PROPERTIES,
@@ -28,9 +28,16 @@ import { tokenizeText } from '../../utils/tokenizationUtils.js';
 import { byCodePoint } from '../../view/order.js';
 import { cpLength, cpSlice } from '../../../client/codepoint.js';
 import { keepTimeRule } from '../../domain/alignmentTimes.js';
+import {
+  isCurrentTiming,
+  newTiming,
+  timingProblem,
+  usableTimings,
+} from '../../domain/wordTimes.js';
 import { nameKey } from '../../../ui/lib/nameKey.js';
-import { message } from '../../../messages.js';
+import { message, msg } from '../../../messages.js';
 import { CHANGE, change } from './changes.js';
+import { speakerOfName } from './readEaf.js';
 import { namedFiles } from './counts.js';
 import { METADATA_STRING_LENGTH } from '../coreLimits.js';
 
@@ -75,6 +82,7 @@ export function writeDocuments(files, outcomes, settings, options = {}) {
     morphemes: 0,
     alignments: 0,
     wordTimes: 0,
+    wordTimesNotKept: 0,
     morphTimes: 0,
     speakers: new Set(),
   };
@@ -256,6 +264,10 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
   const docWarnings = [...(eaf.warnings || [])];
   const sentences = [];
   const words = [];
+  // The words with a time in the file, by sentence, and the times our own
+  // export wrote, by the annotation of their word.
+  const timedWords = new Map();
+  const pairedTimes = new Map((eaf.wordTimes ?? []).map((time) => [time.word, time]));
   const alignments = [];
   const alignmentUtterances = [];
   let untimed = 0;
@@ -357,20 +369,29 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
           annotation: m.id,
         };
       });
-      words.push({
+      const word = {
         begin: toCp(span.beginU16),
         end: toCp(span.endU16),
         sentenceIndex: si,
         fields: joined(wordOn.fields),
         morphemes,
         annotation: w.id,
-      });
+      };
+      words.push(word);
+      const time = ownTimes(w) ? w : pairedTimes.get(w.id);
+      if (time) {
+        const text = body.slice(span.beginU16, span.endU16);
+        // A time on a tier of our own export is the word's as long as the
+        // two read the same there. Retyped, it is kept as out of date.
+        const of = lineOf(time) === lineOf(w) ? text : lineOf(time);
+        if (!timedWords.has(si)) timedWords.set(si, []);
+        timedWords.get(si).push({ word, text, time, of });
+      }
       stats.words += 1;
       stats.morphemes += morphemes.length;
     });
   });
   for (const o of outcomes) {
-    if (o.ownTimes && o.to === 'word') stats.wordTimes += 1;
     if (o.ownTimes && o.to === 'morpheme') stats.morphTimes += 1;
   }
   stats.sentences += sentences.length;
@@ -472,6 +493,18 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
     );
   }
   stats.alignments += kept.length;
+  const keptSet = new Set(kept);
+  const wordTimes = keepWordTimes(
+    timedWords,
+    new Map(alignments.map((a, i) => [alignmentUtterances[i] - 1, keptSet.has(a) ? a : null])),
+    outcomes,
+    eaf.wordTimes ?? [],
+  );
+  stats.wordTimes += wordTimes.kept.reduce((n, x) => n + x.n, 0);
+  for (const { text, kind, n, names } of wordTimes.notKept) {
+    stats.wordTimesNotKept += n;
+    docWarnings.push(change(message(text, { n }), kind, { n, names }));
+  }
   // A speaker is stored on an alignment only (M12).
   for (const a of kept) if (a.speaker) stats.speakers.add(a.speaker);
   const composed = composeOnEdges(
@@ -487,6 +520,7 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
     docWarnings,
   );
   if (recorded && media.name) metadata[MEDIA_FILE_FIELD] = media.name;
+  const onFile = (seconds) => toSeconds(seconds * 1000 + media.origin);
   return {
     id: eaf.fileName,
     name: eaf.documentName,
@@ -494,19 +528,110 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
     body: composed.body,
     tokenEdges: composed.tokenEdges,
     sentences: sentences.map(moved),
-    words: words.map(moved),
-    alignments: kept.map(moved).map((a) =>
-      media.origin
+    words: words.map(moved).map((w) =>
+      media.origin && w.timing
         ? {
-            ...a,
-            timeBegin: toSeconds(a.timeBegin * 1000 + media.origin),
-            timeEnd: toSeconds(a.timeEnd * 1000 + media.origin),
+            ...w,
+            timing: { ...w.timing, begin: onFile(w.timing.begin), end: onFile(w.timing.end) },
           }
-        : a,
+        : w,
     ),
+    // How many words of each tier keep their times, `[{key, n}]`.
+    wordTimes: wordTimes.kept,
+    alignments: kept
+      .map(moved)
+      .map((a) =>
+        media.origin ? { ...a, timeBegin: onFile(a.timeBegin), timeEnd: onFile(a.timeEnd) } : a,
+      ),
     mediaFile: media.mediaFile,
     mediaTracks: media.mediaTracks,
     warnings: docWarnings,
+  };
+}
+
+// Why a word's time is not kept, each with the line that says so.
+const NOT_KEPT = {
+  reversed: {
+    kind: CHANGE.WORD_TIMES_REVERSED,
+    text: msg(
+      '{n, plural, one {# word has a time that does not end after it starts. That time is not imported.} other {# words have times that do not end after they start. Those times are not imported.}}',
+    ),
+  },
+  untimed: {
+    kind: CHANGE.WORD_TIMES_UNTIMED,
+    text: msg(
+      '{n, plural, one {# word has a time but its sentence has none. That time is not imported.} other {# words have times but their sentences have none. Those times are not imported.}}',
+    ),
+  },
+  outside: {
+    kind: CHANGE.WORD_TIMES_OUTSIDE,
+    text: msg(
+      "{n, plural, one {# word has a time outside its sentence's time. That time is not imported.} other {# words have times outside their sentence's time. Those times are not imported.}}",
+    ),
+  },
+  overlap: {
+    kind: CHANGE.WORD_TIMES_OVERLAP,
+    text: msg(
+      "{n, plural, one {# word has a time that overlaps another word's. That time is not imported.} other {# words have times that overlap another word's. Those times are not imported.}}",
+    ),
+  },
+  noWord: {
+    kind: CHANGE.WORD_TIMES_NO_WORD,
+    text: msg(
+      '{n, plural, one {# word time belongs to no imported word and is not imported.} other {# word times belong to no imported word and are not imported.}}',
+    ),
+  },
+};
+
+/**
+ * Put on each word of `timedWords` (by sentence, `{word, text, time, of}` in
+ * the order of the text) its time as a person's, in the one place it is
+ * decided: inside its sentence's segment (`segmentOf`, null for a time not
+ * kept) and after the time of the word before it (domain/wordTimes.js). A time
+ * that is out of date is kept wherever it lies in the segment. `{kept: [{key,
+ * n}], notKept: [{text, kind, n, names}]}`, both by the words' tier, `ofOurs`
+ * the times of our own export's tiers, of which one with no word is not kept.
+ */
+function keepWordTimes(timedWords, segmentOf, outcomes, ofOurs) {
+  const outcomeOf = new Map(outcomes.map((o) => [o.ann, o]));
+  const kept = new Map();
+  const lost = new Map();
+  const count = (counts, ...key) => {
+    const at = JSON.stringify(key);
+    counts.set(at, (counts.get(at) ?? 0) + 1);
+  };
+  for (const [si, list] of timedWords) {
+    const segment = segmentOf.get(si) ?? null;
+    const rows = list.map(({ text, time, of }) => ({
+      text,
+      timing: newTiming({ begin: beginOf(time), end: endOf(time), text: of }),
+    }));
+    const usable = usableTimings(rows, segment);
+    list.forEach(({ word, text }, i) => {
+      const { timing } = rows[i];
+      const current = isCurrentTiming(timing, text);
+      const why =
+        timingProblem([], 0, timing, segment) ?? (current && !usable[i] ? 'overlap' : null);
+      const { key } = outcomeOf.get(word.annotation);
+      if (why) count(lost, why === 'outside' && !segment ? 'untimed' : why, key);
+      else {
+        word.timing = timing;
+        count(kept, key);
+      }
+    });
+  }
+  for (const { tier, word } of ofOurs) {
+    const o = outcomeOf.get(word);
+    // A word of a tier still unassigned waits with its tier.
+    if (o?.to !== 'word' && o?.why !== 'notChosen')
+      count(lost, 'noWord', speakerOfName(tier)?.base ?? tier);
+  }
+  return {
+    kept: [...kept].map(([at, n]) => ({ key: JSON.parse(at)[0], n })),
+    notKept: [...lost].map(([at, n]) => {
+      const [why, name] = JSON.parse(at);
+      return { ...NOT_KEPT[why], n, names: [name] };
+    }),
   };
 }
 
