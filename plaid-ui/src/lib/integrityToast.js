@@ -39,10 +39,12 @@ export const reportIntegrityFindings = (findings, { documentId } = {}) => {
   if (!findings?.length) return;
 
   console.group(`[${appName()}] Document integrity findings (${findings.length})`);
-  findings.forEach((f) =>
-    (f.severity === 'error' ? console.error : console.warn)(`[${f.code}] ${f.message}`, f.context),
-  );
+  const say = { error: console.error, note: console.info };
+  findings.forEach((f) => (say[f.severity] ?? console.warn)(`[${f.code}] ${f.message}`, f.context));
   console.groupEnd();
+  // A note is no problem with the document: the console has it, and it goes
+  // with the details of the problems there are.
+  if (findings.every((f) => f.severity === 'note')) return;
 
   // The findings themselves are written for a developer ("3 orphan
   // morpheme(s)"), so the toast says one generic line and the findings go to

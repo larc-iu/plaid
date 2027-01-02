@@ -72,6 +72,12 @@ import { reshapeVocabLinks, tokenizeLayerOf, wordValues } from './document.js';
 import { getIgtLayerInfo } from '../layerInfo.js';
 import { isTokenIgnored, readIgnoredTokens } from '../igtConfig.js';
 import { MIN_SEGMENT, overlapProblem, rangeProblem, timesToStore } from '../alignmentTimes.js';
+import {
+  deletedSegmentTimes,
+  segmentTimeChanges,
+  sendWordTimes,
+  showWordTimes,
+} from '../wordTimes.js';
 import { allAsLabelled, asLabelled, placeholderSpeakers } from '../placeholderSpeakers.js';
 import { notSetUp } from '@ui/domain/setupGuard.js';
 import { t, msg } from '@ui/lib/i18n.js';
@@ -957,6 +963,8 @@ export const alignmentMutations = {
       seeded: null,
       speaker,
       placeholders: others,
+      // A time left on a word that had no segment is trimmed to this one.
+      wordTimes: segmentTimeChanges(info, [{ begin, end, metadata: meta }]),
       recheck: this._sameRecording(recordingOf(this._raw), 'Segment'),
     });
   },
@@ -1044,12 +1052,7 @@ export const alignmentMutations = {
 
     const label = msg('Failed to delete segment');
     if (!this._canWrite(label)) return false;
-    if (!deleteText) {
-      this._applyRawPatch((next, infoNext, vocabs) => {
-        removeTokensLocally(next, textId, [alignmentId], vocabs);
-      });
-      return this._queueWrite(label, () => this._client.tokens.delete(settledId(alignmentId)));
-    }
+    if (!deleteText) return this._dropSegments(label, [existingAlignment], textId);
 
     const { ops: textOps } = planDeleteText(this.body, existingAlignment);
     // What the delete takes, for the entity rule when it is refused.
@@ -1124,15 +1127,35 @@ export const alignmentMutations = {
   async deleteAlignments(ids) {
     const info = this.layerInfo;
     const textId = info.primaryTextLayer?.text?.id;
-    const have = new Set((info.alignmentTokenLayer?.tokens || []).map((tok) => tok.id));
-    const wanted = [...new Set(ids)].filter((id) => have.has(id));
+    const asked = new Set(ids);
+    const wanted = (info.alignmentTokenLayer?.tokens || []).filter((tok) => asked.has(tok.id));
     if (!textId || !wanted.length) return false;
     const label = msg('Failed to delete segments');
     if (!this._canWrite(label)) return false;
+    return this._dropSegments(label, wanted, textId);
+  },
+
+  // `segments` deleted with their text kept, shown and sent: their words have
+  // no time any more (wordTimes.js), in the same batch.
+  _dropSegments(label, segments, textId) {
+    const ids = segments.map((tok) => tok.id);
+    const wordTimes = deletedSegmentTimes(this.layerInfo, segments);
     this._applyRawPatch((next, infoNext, vocabs) => {
-      removeTokensLocally(next, textId, wanted, vocabs);
+      showWordTimes(infoNext, wordTimes);
+      removeTokensLocally(next, textId, ids, vocabs);
     });
-    return this._queueWrite(label, () => this._client.tokens.bulkDelete(wanted.map(settledId)));
+    const drop = (c) =>
+      ids.length === 1
+        ? c.tokens.delete(settledId(ids[0]))
+        : c.tokens.bulkDelete(ids.map(settledId));
+    return this._queueWrite(label, () =>
+      wordTimes.size
+        ? this._client.batched(async (b) => {
+            drop(b);
+            sendWordTimes(b, wordTimes);
+          })
+        : drop(this._client),
+    );
   },
 
   // The placeholder speakers a new segment with these times and this speaker
@@ -1176,7 +1199,8 @@ export const alignmentMutations = {
   },
 
   // Resize: just metadata. No text edit, no cascade. Patches the alignment's
-  // metadata in place.
+  // metadata in place, and trims the times of its words to the new ones
+  // (wordTimes.js) in the same batch.
   async updateAlignmentBounds(alignmentId, asked) {
     const info = this.layerInfo;
     const alignmentTokenLayer = info.alignmentTokenLayer;
@@ -1215,19 +1239,24 @@ export const alignmentMutations = {
       ...(labels.has(alignmentId) ? { speaker: labels.get(alignmentId) } : {}),
       ...(this.editStamp(token.metadata) || {}),
     };
+    const wordTimes = segmentTimeChanges(info, [
+      { ...token, metadata: mergeMetadata(token.metadata, patch) },
+    ]);
     const recheck = this._sameRecording(recordingOf(this._raw), 'Segment times');
     this._applyRawPatch((next, infoNext) => {
       const tok = (infoNext.alignmentTokenLayer?.tokens || []).find((x) => x.id === alignmentId);
       if (tok) tok.metadata = mergeMetadata(tok.metadata, patch);
       showPlaceholders(infoNext, others);
+      showWordTimes(infoNext, wordTimes);
     });
     return this._queueWrite(
       label,
       () =>
-        others.size
+        others.size || wordTimes.size
           ? this._client.batched(async (b) => {
               b.tokens.patchMetadata(settledId(alignmentId), metadataOps(patch));
               sendPlaceholders(b, others);
+              sendWordTimes(b, wordTimes);
             })
           : this._client.tokens.patchMetadata(settledId(alignmentId), metadataOps(patch)),
       undefined,
@@ -1435,7 +1464,13 @@ export const alignmentMutations = {
       ...(newHalfMetadata(was, stamp) || {}),
     };
     const rightId = pendingId();
+    // The words of each half keep what of their times is in it.
+    const wordTimes = segmentTimeChanges(this.layerInfo, [
+      { ...segment, end: leftEnd, metadata: mergeMetadata(was, leftPatch) },
+      { id: rightId, begin: cutAt, end: segment.end, metadata: rightMetadata },
+    ]);
     this._applyRawPatch((next, infoNext) => {
+      showWordTimes(infoNext, wordTimes);
       // The relations the split cuts go in its own transaction, so they
       // leave this copy with it, as a sentence split's do.
       const layers = infoNext.primaryTextLayer?.tokenLayers || [];
@@ -1469,6 +1504,7 @@ export const alignmentMutations = {
           b.tokens.patchMetadata(id, metadataOps(leftPatch));
           b.tokens.patchMetadata(rightId, newHalfOps(was, rightMetadata));
           if (sentenceSplit) sendSentenceSplits(b, [sentenceSplit]);
+          sendWordTimes(b, wordTimes);
         });
         this._settle(
           new Map([
@@ -1580,7 +1616,15 @@ export const alignmentMutations = {
     if (times.timeEnd !== was.timeEnd) patch.timeEnd = times.timeEnd;
     if (speaker && speaker !== (was.speaker || '').trim()) patch.speaker = speaker;
     const gone = new Set([next.id]);
+    // Words keep their times, which the merged time holds. Where the later
+    // text is said first, no order of them follows the text, and both
+    // segments' words lose theirs.
+    const wordTimes =
+      (next.metadata?.timeBegin ?? 0) < (was.timeBegin ?? 0)
+        ? deletedSegmentTimes(this.layerInfo, [segment, next])
+        : new Map();
     this._applyRawPatch((n, infoNext, vocabs) => {
+      showWordTimes(infoNext, wordTimes);
       const layer = infoNext.alignmentTokenLayer;
       if (!Array.isArray(layer?.tokens)) return;
       const survivor = layer.tokens.find((tok) => tok.id === segment.id);
@@ -1610,6 +1654,7 @@ export const alignmentMutations = {
           }
           sendPlaceholders(b, others);
           sentenceMerge?.(b);
+          sendWordTimes(b, wordTimes);
         }),
       undefined,
       { recheck },
@@ -1625,9 +1670,7 @@ export const alignmentMutations = {
     if (alignmentTokens.length === 0) return false;
     const label = msg('Failed to delete segments');
     if (!this._canWrite(label)) return false;
-    const ids = alignmentTokens.map((tok) => tok.id);
-    this._applyRawPatch((next, infoNext, vocabs) => removeTokensLocally(next, textId, ids, vocabs));
-    return this._queueWrite(label, () => this._client.tokens.bulkDelete(ids.map(settledId)));
+    return this._dropSegments(label, alignmentTokens, textId);
   },
 
   // A segment written with a text edit or over text already there, shown at
@@ -1654,6 +1697,7 @@ export const alignmentMutations = {
       seeded,
       speaker,
       placeholders = new Map(),
+      wordTimes = new Map(),
       replan,
       recheck = null,
     },
@@ -1692,6 +1736,7 @@ export const alignmentMutations = {
       if (m.seeded) infoNext.sentenceTokenLayer.tokens = m.seeded.map((s) => ({ ...s }));
       showSentenceCuts(infoNext, textId, m.cuts);
       showPlaceholders(infoNext, placeholders);
+      showWordTimes(infoNext, wordTimes);
     };
     const tokenizeLayer = tokenizeLayerOf(info);
     const send = (m, base) =>
@@ -1740,6 +1785,7 @@ export const alignmentMutations = {
         }
         // Last, so the results above keep their places.
         sendPlaceholders(b, placeholders);
+        sendWordTimes(b, wordTimes);
       });
     let sent = made({ textOps, token, cuts, seeded });
     this._applyRawPatch(show(sent));

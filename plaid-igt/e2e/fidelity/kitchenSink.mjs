@@ -641,6 +641,7 @@ async function buildStory(ctx) {
     metadataOps({
       'orthog:Old spelling': 'gatto',
       note: 'checked with Ada',
+      timing: { begin: 3.1, end: 3.35, of: 'gato', ...stampInferred('aligner') },
     }),
   );
 

@@ -18,6 +18,7 @@ import { readLayerIds } from '@/domain/documentReads';
 import { readAll, readInOrder } from '@ui/lib/documentReads.js';
 import { shareVocabularies } from '@/domain/vocabLookup';
 import { readIgnoredTokens } from '@/domain/igtConfig';
+import { respelledTime, sendWordTimes } from '@/domain/wordTimes';
 import { MODES } from '@/domain/tagsets';
 import { chunk, withMintedIds } from '@/domain/bulk';
 import { planSheetDoc, repeatedIds, valuesNow, wouldWrite } from './sheetPlan.js';
@@ -322,6 +323,14 @@ export async function applyRespell(
     );
   };
 
+  // A respelled word keeps its time (wordTimes.js).
+  const wordTimes = (docRows) =>
+    new Map(
+      docRows
+        .map((r) => [r.id, respelledTime(r.metadata, r.old, r.new)])
+        .filter(([, patch]) => patch),
+    );
+
   await writeAcrossDocuments(client, label, 'respell', async () => {
     let n = 0;
     for (const [docId, docRows] of byDoc) {
@@ -342,6 +351,7 @@ export async function applyRespell(
             b.texts.update(toSend[0].textId, respellOps(toSend));
             for (const part of chunk(morphemesOf(toSend))) b.tokens.bulkUpdate(formPatches(part));
             for (const part of chunk(segmentPatches(toSend))) b.tokens.bulkUpdate(part);
+            sendWordTimes(b, wordTimes(toSend));
           });
         },
       }).catch((error) => {

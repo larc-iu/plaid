@@ -1,0 +1,1671 @@
+{
+  "note": "The cases plaid-convert's igt/domain/wordTimes.js and plaid-client-py's workflows/igt/word_times.py are both held to. `of` is the text a time was set on. A writer is the id of a contributor, or null for a verifier.",
+  "read": [
+    {
+      "about": "no metadata",
+      "metadata": null,
+      "text": "a",
+      "timing": null,
+      "current": false,
+      "trusted": false
+    },
+    {
+      "about": "no time",
+      "metadata": {
+        "form": "a"
+      },
+      "text": "a",
+      "timing": null,
+      "current": false,
+      "trusted": false
+    },
+    {
+      "about": "a current time",
+      "metadata": {
+        "timing": {
+          "begin": 1,
+          "end": 2,
+          "of": "a"
+        }
+      },
+      "text": "a",
+      "timing": {
+        "begin": 1,
+        "end": 2,
+        "of": "a"
+      },
+      "current": true,
+      "trusted": true
+    },
+    {
+      "about": "a time from 0",
+      "metadata": {
+        "timing": {
+          "begin": 0,
+          "end": 0.5,
+          "of": "a"
+        }
+      },
+      "text": "a",
+      "timing": {
+        "begin": 0,
+        "end": 0.5,
+        "of": "a"
+      },
+      "current": true,
+      "trusted": true
+    },
+    {
+      "about": "the word reads otherwise now",
+      "metadata": {
+        "timing": {
+          "begin": 1,
+          "end": 2,
+          "of": "ab"
+        }
+      },
+      "text": "a",
+      "timing": {
+        "begin": 1,
+        "end": 2,
+        "of": "ab"
+      },
+      "current": false,
+      "trusted": false
+    },
+    {
+      "about": "capitals are another text",
+      "metadata": {
+        "timing": {
+          "begin": 1,
+          "end": 2,
+          "of": "A"
+        }
+      },
+      "text": "a",
+      "timing": {
+        "begin": 1,
+        "end": 2,
+        "of": "A"
+      },
+      "current": false,
+      "trusted": false
+    },
+    {
+      "about": "compared in NFC",
+      "metadata": {
+        "timing": {
+          "begin": 1,
+          "end": 2,
+          "of": "pa\u0304"
+        }
+      },
+      "text": "p\u0101",
+      "timing": {
+        "begin": 1,
+        "end": 2,
+        "of": "pa\u0304"
+      },
+      "current": true,
+      "trusted": true
+    },
+    {
+      "about": "no text said",
+      "metadata": {
+        "timing": {
+          "begin": 1,
+          "end": 2
+        }
+      },
+      "text": "a",
+      "timing": {
+        "begin": 1,
+        "end": 2
+      },
+      "current": false,
+      "trusted": false
+    },
+    {
+      "about": "current and reversed",
+      "metadata": {
+        "timing": {
+          "begin": 2,
+          "end": 1,
+          "of": "a"
+        }
+      },
+      "text": "a",
+      "timing": {
+        "begin": 2,
+        "end": 1,
+        "of": "a"
+      },
+      "current": true,
+      "trusted": false
+    },
+    {
+      "about": "current and empty",
+      "metadata": {
+        "timing": {
+          "begin": 2,
+          "end": 2,
+          "of": "a"
+        }
+      },
+      "text": "a",
+      "timing": {
+        "begin": 2,
+        "end": 2,
+        "of": "a"
+      },
+      "current": true,
+      "trusted": false
+    },
+    {
+      "about": "no end",
+      "metadata": {
+        "timing": {
+          "begin": 1,
+          "of": "a"
+        }
+      },
+      "text": "a",
+      "timing": null,
+      "current": false,
+      "trusted": false
+    },
+    {
+      "about": "a time in quotes",
+      "metadata": {
+        "timing": {
+          "begin": "1",
+          "end": "2",
+          "of": "a"
+        }
+      },
+      "text": "a",
+      "timing": null,
+      "current": false,
+      "trusted": false
+    },
+    {
+      "about": "true is no number",
+      "metadata": {
+        "timing": {
+          "begin": true,
+          "end": 2,
+          "of": "a"
+        }
+      },
+      "text": "a",
+      "timing": null,
+      "current": false,
+      "trusted": false
+    },
+    {
+      "about": "no map",
+      "metadata": {
+        "timing": [1, 2]
+      },
+      "text": "a",
+      "timing": null,
+      "current": false,
+      "trusted": false
+    }
+  ],
+  "placed": [
+    {
+      "about": "a verifier's first time has no mark",
+      "timing": null,
+      "begin": 1,
+      "end": 2,
+      "text": "a",
+      "writer": null,
+      "gives": {
+        "begin": 1,
+        "end": 2,
+        "of": "a"
+      }
+    },
+    {
+      "about": "a contributor's first time is contributed",
+      "timing": null,
+      "begin": 1,
+      "end": 2,
+      "text": "a",
+      "writer": "bo",
+      "gives": {
+        "begin": 1,
+        "end": 2,
+        "of": "a",
+        "prov": "contributed",
+        "provSource": "user:bo"
+      }
+    },
+    {
+      "about": "a verifier moves a machine time and it is theirs",
+      "timing": {
+        "begin": 1,
+        "end": 2,
+        "of": "a",
+        "prov": "inferred",
+        "provSource": "service:aligner",
+        "provProb": 0.4,
+        "provDetail": {
+          "model": "m"
+        }
+      },
+      "begin": 1.1,
+      "end": 2,
+      "text": "a",
+      "writer": null,
+      "gives": {
+        "begin": 1.1,
+        "end": 2,
+        "of": "a"
+      }
+    },
+    {
+      "about": "a contributor moves a machine time",
+      "timing": {
+        "begin": 1,
+        "end": 2,
+        "of": "a",
+        "prov": "inferred",
+        "provSource": "service:aligner",
+        "provProb": 0.4,
+        "provDetail": {
+          "model": "m"
+        }
+      },
+      "begin": 1.1,
+      "end": 2,
+      "text": "a",
+      "writer": "bo",
+      "gives": {
+        "begin": 1.1,
+        "end": 2,
+        "of": "a",
+        "prov": "contributed",
+        "provSource": "user:bo",
+        "provDetail": {
+          "model": "m"
+        }
+      }
+    },
+    {
+      "about": "a contributor moves a confirmed time",
+      "timing": {
+        "begin": 1,
+        "end": 2,
+        "of": "a",
+        "prov": "inferred",
+        "provSource": "service:aligner",
+        "provConfirmed": true
+      },
+      "begin": 1,
+      "end": 2.5,
+      "text": "a",
+      "writer": "bo",
+      "gives": {
+        "begin": 1,
+        "end": 2.5,
+        "of": "a",
+        "prov": "contributed",
+        "provSource": "user:bo"
+      }
+    },
+    {
+      "about": "a verifier puts a machine time where it is",
+      "timing": {
+        "begin": 1,
+        "end": 2,
+        "of": "a",
+        "prov": "inferred",
+        "provSource": "service:aligner"
+      },
+      "begin": 1,
+      "end": 2,
+      "text": "a",
+      "writer": null,
+      "gives": {
+        "begin": 1,
+        "end": 2,
+        "of": "a",
+        "prov": "inferred",
+        "provSource": "service:aligner",
+        "provConfirmed": true
+      }
+    },
+    {
+      "about": "a person's out-of-date time is still right",
+      "timing": {
+        "begin": 1,
+        "end": 2,
+        "of": "ab"
+      },
+      "begin": 1,
+      "end": 2,
+      "text": "a",
+      "writer": null,
+      "gives": {
+        "begin": 1,
+        "end": 2,
+        "of": "a"
+      }
+    },
+    {
+      "about": "a machine's out-of-date time is still right",
+      "timing": {
+        "begin": 1,
+        "end": 2,
+        "of": "ab",
+        "prov": "inferred",
+        "provSource": "service:aligner"
+      },
+      "begin": 1,
+      "end": 2,
+      "text": "a",
+      "writer": null,
+      "gives": {
+        "begin": 1,
+        "end": 2,
+        "of": "a",
+        "prov": "inferred",
+        "provSource": "service:aligner",
+        "provConfirmed": true
+      }
+    },
+    {
+      "about": "a contributor says a time is still right",
+      "timing": {
+        "begin": 1,
+        "end": 2,
+        "of": "ab"
+      },
+      "begin": 1,
+      "end": 2,
+      "text": "a",
+      "writer": "bo",
+      "gives": {
+        "begin": 1,
+        "end": 2,
+        "of": "a",
+        "prov": "contributed",
+        "provSource": "user:bo"
+      }
+    }
+  ],
+  "confirmed": [
+    {
+      "about": "a verifier confirms a machine time",
+      "timing": {
+        "begin": 1,
+        "end": 2,
+        "of": "a",
+        "prov": "inferred",
+        "provSource": "service:aligner"
+      },
+      "writer": null,
+      "gives": {
+        "begin": 1,
+        "end": 2,
+        "of": "a",
+        "prov": "inferred",
+        "provSource": "service:aligner",
+        "provConfirmed": true
+      }
+    },
+    {
+      "about": "a verifier confirms a contributed time",
+      "timing": {
+        "begin": 1,
+        "end": 2,
+        "of": "a",
+        "prov": "contributed",
+        "provSource": "user:bo"
+      },
+      "writer": null,
+      "gives": {
+        "begin": 1,
+        "end": 2,
+        "of": "a",
+        "prov": "contributed",
+        "provSource": "user:bo",
+        "provConfirmed": true
+      }
+    },
+    {
+      "about": "a contributor accepts a machine time",
+      "timing": {
+        "begin": 1,
+        "end": 2,
+        "of": "a",
+        "prov": "inferred",
+        "provSource": "service:aligner"
+      },
+      "writer": "bo",
+      "gives": {
+        "begin": 1,
+        "end": 2,
+        "of": "a",
+        "prov": "contributed",
+        "provSource": "user:bo"
+      }
+    },
+    {
+      "about": "nothing to confirm on a person's time",
+      "timing": {
+        "begin": 1,
+        "end": 2,
+        "of": "a"
+      },
+      "writer": null,
+      "gives": {
+        "begin": 1,
+        "end": 2,
+        "of": "a"
+      }
+    },
+    {
+      "about": "a contributor leaves a person's time",
+      "timing": {
+        "begin": 1,
+        "end": 2,
+        "of": "a"
+      },
+      "writer": "bo",
+      "gives": {
+        "begin": 1,
+        "end": 2,
+        "of": "a"
+      }
+    }
+  ],
+  "respelled": [
+    {
+      "about": "a current time stays current, with its mark",
+      "timing": {
+        "begin": 1,
+        "end": 2,
+        "of": "a",
+        "prov": "inferred",
+        "provSource": "service:aligner",
+        "provProb": 0.4
+      },
+      "was": "a",
+      "text": "b",
+      "gives": {
+        "begin": 1,
+        "end": 2,
+        "of": "b",
+        "prov": "inferred",
+        "provSource": "service:aligner",
+        "provProb": 0.4
+      }
+    },
+    {
+      "about": "an out-of-date time stays out of date",
+      "timing": {
+        "begin": 1,
+        "end": 2,
+        "of": "ab"
+      },
+      "was": "a",
+      "text": "b",
+      "gives": {
+        "begin": 1,
+        "end": 2,
+        "of": "ab"
+      }
+    },
+    {
+      "about": "an out-of-date time the new spelling happens to fit",
+      "timing": {
+        "begin": 1,
+        "end": 2,
+        "of": "ab"
+      },
+      "was": "a",
+      "text": "ab",
+      "gives": null
+    },
+    {
+      "about": "the same spelling in another Unicode form",
+      "timing": {
+        "begin": 1,
+        "end": 2,
+        "of": "pa\u0304"
+      },
+      "was": "pa\u0304",
+      "text": "p\u0101",
+      "gives": {
+        "begin": 1,
+        "end": 2,
+        "of": "pa\u0304"
+      }
+    },
+    {
+      "about": "no time",
+      "timing": null,
+      "was": "a",
+      "text": "b",
+      "gives": null
+    }
+  ],
+  "merged": [
+    {
+      "about": "both current",
+      "words": [
+        {
+          "text": "a",
+          "timing": {
+            "begin": 1,
+            "end": 1.5,
+            "of": "a"
+          }
+        },
+        {
+          "text": "b",
+          "timing": {
+            "begin": 1.6,
+            "end": 2,
+            "of": "b"
+          }
+        }
+      ],
+      "text": "ab",
+      "gives": {
+        "begin": 1,
+        "end": 2,
+        "of": "ab"
+      }
+    },
+    {
+      "about": "three words",
+      "words": [
+        {
+          "text": "a",
+          "timing": {
+            "begin": 1,
+            "end": 1.5,
+            "of": "a"
+          }
+        },
+        {
+          "text": "b",
+          "timing": {
+            "begin": 1.6,
+            "end": 2,
+            "of": "b"
+          }
+        },
+        {
+          "text": "c",
+          "timing": {
+            "begin": 2,
+            "end": 2.2,
+            "of": "c"
+          }
+        }
+      ],
+      "text": "a b c",
+      "gives": {
+        "begin": 1,
+        "end": 2.2,
+        "of": "a b c"
+      }
+    },
+    {
+      "about": "one has no time",
+      "words": [
+        {
+          "text": "a",
+          "timing": {
+            "begin": 1,
+            "end": 1.5,
+            "of": "a"
+          }
+        },
+        {
+          "text": "b",
+          "timing": null
+        }
+      ],
+      "text": "ab",
+      "gives": null
+    },
+    {
+      "about": "one is out of date",
+      "words": [
+        {
+          "text": "a",
+          "timing": {
+            "begin": 1,
+            "end": 1.5,
+            "of": "a"
+          }
+        },
+        {
+          "text": "b",
+          "timing": {
+            "begin": 1.6,
+            "end": 2,
+            "of": "bx"
+          }
+        }
+      ],
+      "text": "ab",
+      "gives": null
+    },
+    {
+      "about": "one is reversed",
+      "words": [
+        {
+          "text": "a",
+          "timing": {
+            "begin": 1,
+            "end": 1.5,
+            "of": "a"
+          }
+        },
+        {
+          "text": "b",
+          "timing": {
+            "begin": 2,
+            "end": 1.6,
+            "of": "b"
+          }
+        }
+      ],
+      "text": "ab",
+      "gives": null
+    },
+    {
+      "about": "a machine's mark is not absorbed, and its probability goes",
+      "words": [
+        {
+          "text": "a",
+          "timing": {
+            "begin": 1,
+            "end": 1.5,
+            "of": "a"
+          }
+        },
+        {
+          "text": "b",
+          "timing": {
+            "begin": 1.6,
+            "end": 2,
+            "of": "b",
+            "prov": "inferred",
+            "provSource": "service:aligner",
+            "provProb": 0.4,
+            "provDetail": {
+              "model": "m"
+            }
+          }
+        }
+      ],
+      "text": "ab",
+      "gives": {
+        "begin": 1,
+        "end": 2,
+        "of": "ab",
+        "prov": "inferred",
+        "provSource": "service:aligner",
+        "provDetail": {
+          "model": "m"
+        }
+      }
+    },
+    {
+      "about": "what needs review wins over what was confirmed",
+      "words": [
+        {
+          "text": "a",
+          "timing": {
+            "begin": 1,
+            "end": 1.5,
+            "of": "a",
+            "prov": "inferred",
+            "provSource": "service:aligner",
+            "provConfirmed": true
+          }
+        },
+        {
+          "text": "b",
+          "timing": {
+            "begin": 1.6,
+            "end": 2,
+            "of": "b",
+            "prov": "contributed",
+            "provSource": "user:bo"
+          }
+        }
+      ],
+      "text": "ab",
+      "gives": {
+        "begin": 1,
+        "end": 2,
+        "of": "ab",
+        "prov": "contributed",
+        "provSource": "user:bo"
+      }
+    },
+    {
+      "about": "no words",
+      "words": [],
+      "text": "",
+      "gives": null
+    }
+  ],
+  "trimmed": [
+    {
+      "about": "inside",
+      "timing": {
+        "begin": 1.5,
+        "end": 2,
+        "of": "a"
+      },
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 3
+      },
+      "gives": {
+        "begin": 1.5,
+        "end": 2,
+        "of": "a"
+      }
+    },
+    {
+      "about": "the whole segment",
+      "timing": {
+        "begin": 1,
+        "end": 3,
+        "of": "a"
+      },
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 3
+      },
+      "gives": {
+        "begin": 1,
+        "end": 3,
+        "of": "a"
+      }
+    },
+    {
+      "about": "over the left edge, its mark kept",
+      "timing": {
+        "begin": 0.5,
+        "end": 2,
+        "of": "a",
+        "prov": "inferred",
+        "provSource": "service:aligner"
+      },
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 3
+      },
+      "gives": {
+        "begin": 1,
+        "end": 2,
+        "of": "a",
+        "prov": "inferred",
+        "provSource": "service:aligner"
+      }
+    },
+    {
+      "about": "over the right edge",
+      "timing": {
+        "begin": 2,
+        "end": 3.5,
+        "of": "a"
+      },
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 3
+      },
+      "gives": {
+        "begin": 2,
+        "end": 3,
+        "of": "a"
+      }
+    },
+    {
+      "about": "over both",
+      "timing": {
+        "begin": 0,
+        "end": 9,
+        "of": "a"
+      },
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 3
+      },
+      "gives": {
+        "begin": 1,
+        "end": 3,
+        "of": "a"
+      }
+    },
+    {
+      "about": "an out-of-date time is trimmed too",
+      "timing": {
+        "begin": 0.5,
+        "end": 2,
+        "of": "ab"
+      },
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 3
+      },
+      "gives": {
+        "begin": 1,
+        "end": 2,
+        "of": "ab"
+      }
+    },
+    {
+      "about": "a hundredth of a second is left",
+      "timing": {
+        "begin": 0.05,
+        "end": 0.2,
+        "of": "a"
+      },
+      "segment": {
+        "timeBegin": 0,
+        "timeEnd": 0.06
+      },
+      "gives": {
+        "begin": 0.05,
+        "end": 0.06,
+        "of": "a"
+      }
+    },
+    {
+      "about": "a hundredth of a second, a little less as a float",
+      "timing": {
+        "begin": 0.1,
+        "end": 0.2,
+        "of": "a"
+      },
+      "segment": {
+        "timeBegin": 0,
+        "timeEnd": 0.11
+      },
+      "gives": {
+        "begin": 0.1,
+        "end": 0.11,
+        "of": "a"
+      }
+    },
+    {
+      "about": "less than that is left",
+      "timing": {
+        "begin": 0.1,
+        "end": 0.2,
+        "of": "a"
+      },
+      "segment": {
+        "timeBegin": 0,
+        "timeEnd": 0.109
+      },
+      "gives": null
+    },
+    {
+      "about": "nothing is left",
+      "timing": {
+        "begin": 4,
+        "end": 5,
+        "of": "a"
+      },
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 3
+      },
+      "gives": null
+    },
+    {
+      "about": "a short one that lies inside is left alone",
+      "timing": {
+        "begin": 1.5,
+        "end": 1.505,
+        "of": "a"
+      },
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 3
+      },
+      "gives": {
+        "begin": 1.5,
+        "end": 1.505,
+        "of": "a"
+      }
+    },
+    {
+      "about": "it ends where the segment now begins",
+      "timing": {
+        "begin": 1,
+        "end": 2,
+        "of": "a"
+      },
+      "segment": {
+        "timeBegin": 2,
+        "timeEnd": 3
+      },
+      "gives": null
+    },
+    {
+      "about": "it begins where the segment now ends",
+      "timing": {
+        "begin": 2,
+        "end": 3,
+        "of": "a"
+      },
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 2
+      },
+      "gives": null
+    },
+    {
+      "about": "before the segment",
+      "timing": {
+        "begin": 1,
+        "end": 2,
+        "of": "a"
+      },
+      "segment": {
+        "timeBegin": 4,
+        "timeEnd": 5
+      },
+      "gives": null
+    },
+    {
+      "about": "its edges on the segment's, as floats add up",
+      "timing": {
+        "begin": 0.30000000000000004,
+        "end": 0.7,
+        "of": "a"
+      },
+      "segment": {
+        "timeBegin": 0.30000000000000004,
+        "timeEnd": 0.7
+      },
+      "gives": {
+        "begin": 0.30000000000000004,
+        "end": 0.7,
+        "of": "a"
+      }
+    },
+    {
+      "about": "a short one cut shorter",
+      "timing": {
+        "begin": 1.995,
+        "end": 2.004,
+        "of": "a"
+      },
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 2
+      },
+      "gives": null
+    },
+    {
+      "about": "a reversed one is left for the check to name",
+      "timing": {
+        "begin": 4,
+        "end": 2.5,
+        "of": "a"
+      },
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 3
+      },
+      "gives": {
+        "begin": 4,
+        "end": 2.5,
+        "of": "a"
+      }
+    },
+    {
+      "about": "a probability is for the time it was",
+      "timing": {
+        "begin": 0.5,
+        "end": 2,
+        "of": "a",
+        "provProb": 0.4,
+        "provDetail": {
+          "model": "m"
+        },
+        "prov": "inferred",
+        "provSource": "service:aligner"
+      },
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 3
+      },
+      "gives": {
+        "begin": 1,
+        "end": 2,
+        "of": "a",
+        "provDetail": {
+          "model": "m"
+        },
+        "prov": "inferred",
+        "provSource": "service:aligner"
+      }
+    },
+    {
+      "about": "a probability stays with a time that stays",
+      "timing": {
+        "begin": 1.5,
+        "end": 2,
+        "of": "a",
+        "provProb": 0.4,
+        "prov": "inferred",
+        "provSource": "service:aligner"
+      },
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 3
+      },
+      "gives": {
+        "begin": 1.5,
+        "end": 2,
+        "of": "a",
+        "provProb": 0.4,
+        "prov": "inferred",
+        "provSource": "service:aligner"
+      }
+    }
+  ],
+  "patches": [
+    {
+      "about": "a time for a word with none",
+      "metadata": {
+        "form": "a"
+      },
+      "timing": {
+        "begin": 1,
+        "end": 2,
+        "of": "a"
+      },
+      "gives": {
+        "timing": {
+          "begin": 1,
+          "end": 2,
+          "of": "a"
+        }
+      }
+    },
+    {
+      "about": "a split clears",
+      "metadata": {
+        "timing": {
+          "begin": 1,
+          "end": 2,
+          "of": "ab"
+        }
+      },
+      "timing": null,
+      "gives": {
+        "timing": null
+      }
+    },
+    {
+      "about": "nothing to clear",
+      "metadata": {
+        "form": "a"
+      },
+      "timing": null,
+      "gives": {}
+    },
+    {
+      "about": "no metadata",
+      "metadata": null,
+      "timing": null,
+      "gives": {}
+    }
+  ],
+  "problems": [
+    {
+      "about": "good",
+      "words": [
+        {
+          "text": "a",
+          "timing": {
+            "begin": 1,
+            "end": 1.5,
+            "of": "a"
+          }
+        },
+        {
+          "text": "b",
+          "timing": null
+        },
+        {
+          "text": "c",
+          "timing": {
+            "begin": 2,
+            "end": 3,
+            "of": "c"
+          }
+        }
+      ],
+      "index": 1,
+      "begin": 1.5,
+      "end": 2,
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 3
+      },
+      "gives": null
+    },
+    {
+      "about": "its own time does not count",
+      "words": [
+        {
+          "text": "a",
+          "timing": {
+            "begin": 1,
+            "end": 2,
+            "of": "a"
+          }
+        }
+      ],
+      "index": 0,
+      "begin": 1.5,
+      "end": 2.5,
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 3
+      },
+      "gives": null
+    },
+    {
+      "about": "reversed",
+      "words": [
+        {
+          "text": "a",
+          "timing": null
+        }
+      ],
+      "index": 0,
+      "begin": 2,
+      "end": 1.5,
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 3
+      },
+      "gives": "reversed"
+    },
+    {
+      "about": "empty",
+      "words": [
+        {
+          "text": "a",
+          "timing": null
+        }
+      ],
+      "index": 0,
+      "begin": 2,
+      "end": 2,
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 3
+      },
+      "gives": "reversed"
+    },
+    {
+      "about": "before the segment",
+      "words": [
+        {
+          "text": "a",
+          "timing": null
+        }
+      ],
+      "index": 0,
+      "begin": 0.9,
+      "end": 2,
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 3
+      },
+      "gives": "outside"
+    },
+    {
+      "about": "after the segment",
+      "words": [
+        {
+          "text": "a",
+          "timing": null
+        }
+      ],
+      "index": 0,
+      "begin": 2,
+      "end": 3.1,
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 3
+      },
+      "gives": "outside"
+    },
+    {
+      "about": "no segment covers the word",
+      "words": [
+        {
+          "text": "a",
+          "timing": null
+        }
+      ],
+      "index": 0,
+      "begin": 1,
+      "end": 2,
+      "segment": null,
+      "gives": "outside"
+    },
+    {
+      "about": "into the word before",
+      "words": [
+        {
+          "text": "a",
+          "timing": {
+            "begin": 1,
+            "end": 1.5,
+            "of": "a"
+          }
+        },
+        {
+          "text": "b",
+          "timing": null
+        }
+      ],
+      "index": 1,
+      "begin": 1.4,
+      "end": 2,
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 3
+      },
+      "gives": "overlap"
+    },
+    {
+      "about": "into the word after",
+      "words": [
+        {
+          "text": "a",
+          "timing": null
+        },
+        {
+          "text": "b",
+          "timing": {
+            "begin": 1.5,
+            "end": 2,
+            "of": "b"
+          }
+        }
+      ],
+      "index": 0,
+      "begin": 1,
+      "end": 1.6,
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 3
+      },
+      "gives": "overlap"
+    },
+    {
+      "about": "after a later word",
+      "words": [
+        {
+          "text": "a",
+          "timing": null
+        },
+        {
+          "text": "b",
+          "timing": {
+            "begin": 1,
+            "end": 1.5,
+            "of": "b"
+          }
+        }
+      ],
+      "index": 0,
+      "begin": 2,
+      "end": 2.5,
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 3
+      },
+      "gives": "overlap"
+    },
+    {
+      "about": "an out-of-date neighbour does not count",
+      "words": [
+        {
+          "text": "a",
+          "timing": {
+            "begin": 1,
+            "end": 2,
+            "of": "ax"
+          }
+        },
+        {
+          "text": "b",
+          "timing": null
+        }
+      ],
+      "index": 1,
+      "begin": 1.5,
+      "end": 2,
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 3
+      },
+      "gives": null
+    },
+    {
+      "about": "it ends as the segment begins",
+      "words": [
+        {
+          "text": "a",
+          "timing": null
+        }
+      ],
+      "index": 0,
+      "begin": 0,
+      "end": 1,
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 3
+      },
+      "gives": "outside"
+    },
+    {
+      "about": "a hair past the segment's end",
+      "words": [
+        {
+          "text": "a",
+          "timing": null
+        }
+      ],
+      "index": 0,
+      "begin": 0.1,
+      "end": 0.30000000000000004,
+      "segment": {
+        "timeBegin": 0,
+        "timeEnd": 0.3
+      },
+      "gives": "outside"
+    },
+    {
+      "about": "the whole segment",
+      "words": [
+        {
+          "text": "a",
+          "timing": null
+        }
+      ],
+      "index": 0,
+      "begin": 1,
+      "end": 3,
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 3
+      },
+      "gives": null
+    }
+  ],
+  "segments": [
+    {
+      "about": "words to the segment that covers the whole of each",
+      "words": [
+        [0, 1],
+        [2, 3],
+        [4, 6],
+        [7, 8],
+        [9, 12]
+      ],
+      "segments": [
+        [0, 3],
+        [4, 5],
+        [7, 8],
+        [13, 14]
+      ],
+      "gives": [[0, 1], [], [3], [], [2, 4]]
+    },
+    {
+      "about": "in any order",
+      "words": [
+        [2, 3],
+        [0, 1]
+      ],
+      "segments": [
+        [2, 3],
+        [0, 1]
+      ],
+      "gives": [[1], [0], []]
+    },
+    {
+      "about": "no segments",
+      "words": [[0, 1]],
+      "segments": [],
+      "gives": [[0]]
+    }
+  ],
+  "checks": [
+    {
+      "about": "nothing wrong, and a word with no time",
+      "words": [
+        {
+          "text": "a",
+          "timing": {
+            "begin": 1,
+            "end": 1.5,
+            "of": "a"
+          }
+        },
+        {
+          "text": "b",
+          "timing": null
+        },
+        {
+          "text": "c",
+          "timing": {
+            "begin": 1.5,
+            "end": 3,
+            "of": "c"
+          }
+        }
+      ],
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 3
+      },
+      "problems": [],
+      "outOfDate": []
+    },
+    {
+      "about": "each fault",
+      "words": [
+        {
+          "text": "a",
+          "timing": {
+            "begin": 0.5,
+            "end": 1.5,
+            "of": "a"
+          }
+        },
+        {
+          "text": "b",
+          "timing": {
+            "begin": 2,
+            "end": 1.8,
+            "of": "b"
+          }
+        },
+        {
+          "text": "c",
+          "timing": {
+            "begin": 1.4,
+            "end": 2,
+            "of": "c"
+          }
+        },
+        {
+          "text": "d",
+          "timing": {
+            "begin": 2.5,
+            "end": 3.5,
+            "of": "d"
+          }
+        }
+      ],
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 3
+      },
+      "problems": [
+        {
+          "index": 0,
+          "problem": "outside"
+        },
+        {
+          "index": 1,
+          "problem": "reversed"
+        },
+        {
+          "index": 2,
+          "problem": "overlap"
+        },
+        {
+          "index": 3,
+          "problem": "outside"
+        }
+      ],
+      "outOfDate": []
+    },
+    {
+      "about": "out of date is no fault, wherever it stands",
+      "words": [
+        {
+          "text": "a",
+          "timing": {
+            "begin": 8,
+            "end": 9,
+            "of": "ab"
+          }
+        },
+        {
+          "text": "c",
+          "timing": {
+            "begin": 1,
+            "end": 2,
+            "of": "c"
+          }
+        }
+      ],
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 3
+      },
+      "problems": [],
+      "outOfDate": [0]
+    },
+    {
+      "about": "a long word before two later ones",
+      "words": [
+        {
+          "text": "a",
+          "timing": {
+            "begin": 1,
+            "end": 3,
+            "of": "a"
+          }
+        },
+        {
+          "text": "b",
+          "timing": {
+            "begin": 1.2,
+            "end": 1.4,
+            "of": "b"
+          }
+        },
+        {
+          "text": "c",
+          "timing": {
+            "begin": 1.5,
+            "end": 2,
+            "of": "c"
+          }
+        }
+      ],
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 3
+      },
+      "problems": [
+        {
+          "index": 1,
+          "problem": "overlap"
+        },
+        {
+          "index": 2,
+          "problem": "overlap"
+        }
+      ],
+      "outOfDate": []
+    },
+    {
+      "about": "no segment",
+      "words": [
+        {
+          "text": "a",
+          "timing": {
+            "begin": 1,
+            "end": 2,
+            "of": "a"
+          }
+        }
+      ],
+      "segment": null,
+      "problems": [
+        {
+          "index": 0,
+          "problem": "outside"
+        }
+      ],
+      "outOfDate": []
+    },
+    {
+      "about": "neighbours that touch, both trimmed to the edge between them",
+      "words": [
+        {
+          "text": "a",
+          "timing": {
+            "begin": 1,
+            "end": 2,
+            "of": "a"
+          }
+        },
+        {
+          "text": "b",
+          "timing": {
+            "begin": 2,
+            "end": 3,
+            "of": "b"
+          }
+        }
+      ],
+      "segment": {
+        "timeBegin": 1,
+        "timeEnd": 3
+      },
+      "problems": [],
+      "outOfDate": []
+    }
+  ]
+}

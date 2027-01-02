@@ -158,6 +158,21 @@ def test_machine_work_on_its_text_does_not_keep_it():
     assert plan.counts == Written(added=1, replaced=1)
 
 
+@pytest.mark.parametrize('mark, stays', [
+    (MACHINE, False),  # an aligner's time nobody checked
+    ({}, True),
+    ({**MACHINE, 'provConfirmed': True}, True),
+    (stamp_contributed('b@x.com'), True),
+])
+@pytest.mark.parametrize('word', [{}, MACHINE])
+def test_the_time_of_a_word_counts_by_its_own_mark(mark, stays, word):
+    timing = {'begin': 1.1, 'end': 1.9, 'of': 'tres', **mark}
+    layer = _layer(THREE, segments=THREE_SEGMENTS,
+                   words=[(0, 3), (4, 7), (8, 12, {**word, 'timing': timing}), (13, 19)])
+    plan = _plan(layer, [_heard('three', 1.0, 2.0)])
+    assert plan.counts == (Written(kept=1, skipped=1) if stays else Written(added=1, replaced=1))
+
+
 def test_a_persons_work_beside_the_segment_does_not_keep_it():
     layer = _layer(THREE, segments=THREE_SEGMENTS,
                    translations=[{'id': 't', 'tokens': ['s0'], 'value': 'one two'},

@@ -361,6 +361,21 @@ const writesOn = (raw, { mint, claim }) => {
       layer.tokens = layer.tokens.filter((t) => t.id !== id);
       return {};
     },
+    'tokens.bulkDelete': (ids) => {
+      for (const id of ids) on['tokens.delete'](id);
+      return {};
+    },
+    // The first token grows over the second, which goes. The first keeps its
+    // metadata and the second's is dropped.
+    'tokens.merge': (id, otherId) => {
+      const tokens = layersOf(raw).flatMap((l) => l.tokens || []);
+      const [one, other] = [id, otherId].map((x) => tokens.find((t) => t.id === x));
+      if (!one || !other) throw refused(404, { error: 'Not found.' });
+      const end = Math.max(one.end, other.end);
+      const begin = Math.min(one.begin, other.begin);
+      on['tokens.delete'](otherId);
+      return on['tokens.update'](id, begin, end);
+    },
     'tokens.update': (id, begin, end) => {
       const token = layersOf(raw)
         .flatMap((l) => l.tokens)
@@ -614,6 +629,8 @@ export function segmentServer(raw) {
       'tokens.create',
       'tokens.update',
       'tokens.delete',
+      'tokens.bulkDelete',
+      'tokens.merge',
       'tokens.bulkCreate',
       'tokens.split',
       'tokens.patchMetadata',

@@ -13,6 +13,7 @@ from typing import List, Dict, Optional
 from plaid_client.constraints import same_ancestor_layer
 from plaid_client.provenance import PROV_KEY, PROVENANCE_KEYS, is_protected
 from plaid_client.service import Refusal, batch_body_budget, require_held, requester_message
+from plaid_client.workflows.igt.word_times import TIMING_KEY
 from plaid_client.workflows.messages import setup_incomplete
 from plaid_client.workflows.partition import partition
 
@@ -440,7 +441,11 @@ class TokenProcessor:
             # verified or contributed (a person's merge or split of a machine
             # tokenizer's token leaves provenance keys only). Unstamped
             # substrate with nothing on it is not counted.
-            meta = token.get('metadata') or {}
+            # The time of a word has a mark of its own, as an annotation has.
+            meta = dict(token.get('metadata') or {})
+            timing = meta.pop(TIMING_KEY, None)
+            if timing is not None:
+                tally(timing)
             if any(k not in PROVENANCE_KEYS for k in meta) or (PROV_KEY in meta and is_protected(meta)):
                 tally(meta)
 

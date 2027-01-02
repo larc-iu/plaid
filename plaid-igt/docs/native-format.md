@@ -234,6 +234,11 @@ same way.
   key `orthog:<N>` is moved to `orthographies[N]`. An orthography with no stored
   key is absent (unset ≠ `""`). Unconfigured `orthog:*` keys stay in `metadata`.
   Re-import: token metadata = `metadata` ∪ the reconstituted `orthog:<N>` keys.
+- **Word times**: a word's time on the recording is the `timing` key of its `metadata`,
+  `{"begin": 12.41, "end": 12.87, "of": "palan"}`, with the provenance keys of the time
+  inside it. `begin` and `end` are seconds, and `of` is the word's text when the time was
+  set. A time whose `of` is not the word's `text` (compared in NFC) is out of date: it is
+  archived as stored, and a reader must not use it as the word's time.
 - **Vocab links**: a link is inlined as `vocab` iff it targets exactly that one
   token, carries an item, and is the LAST such link for the token — matching
   what the editor displays when data holds several links on one token. All other

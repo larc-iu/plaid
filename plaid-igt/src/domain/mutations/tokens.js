@@ -52,6 +52,7 @@ import {
   survivingProvenance,
   survivorPatch,
 } from '../tokenReshape.js';
+import { clearedTime, mergedTime, respelledTime } from '../wordTimes.js';
 import { reparentSpans, reparentVocabLinks } from './reparent.js';
 import { applyMergeRules, sendJoinedStamps } from '../igtConstraints.js';
 import { applyGapsLocally, applyTextEditsLocally, removeTokensLocally } from '../textEdits.js';
@@ -225,6 +226,10 @@ export const tokenMutations = {
   // server splits), in the same batch, and the parts are shown at once
   // (`showWordSplit`) under ids the answer's take the place of. The sole
   // morpheme follows the part the word goes on as.
+  //
+  // The word's time stays with its new spelling, and a word split has none
+  // (wordTimes.js), in the same batch. Where the word stays as it is, with
+  // words typed beside it, its time stays too.
   async respellWord(tokenId, typed) {
     const info = this.layerInfo;
     const textId = info.primaryTextLayer?.text?.id;
@@ -261,6 +266,11 @@ export const tokenMutations = {
             ),
           ]
         : null;
+    const sameWord = sameStoredValue(form ?? null, old);
+    const timeOf = (w) => {
+      if (!form || sameWord) return null;
+      return ownPart ? clearedTime(w.metadata) : respelledTime(w.metadata, old, form);
+    };
     const planned = this._plannedText();
     // Each segment the word lies in, as the layer reads it then.
     const segmentsOver = (fresh, w) =>
@@ -281,6 +291,11 @@ export const tokenMutations = {
         const hit = segs.find((s) => settledId(s.id) === settledId(seg.id));
         if (hit) seg.metadata = applyMetadataOps(seg.metadata || {}, hit.metadata);
       }
+      const time = timeOf(w);
+      const shown = (infoNext.primaryTokenLayer?.tokens || []).find(
+        (tok) => settledId(tok.id) === settledId(tokenId),
+      );
+      if (time && shown) shown.metadata = mergeMetadata(shown.metadata, time);
       if (!formOps) return;
       const m = (infoNext.morphemeTokenLayer?.tokens || []).find(
         (x) => settledId(x.id) === settledId(morpheme.id),
@@ -300,6 +315,8 @@ export const tokenMutations = {
         if (formOps) b.tokens.bulkUpdate([{ id: settledId(morpheme.id), metadata: formOps }]);
         if (segs.length)
           b.tokens.bulkUpdate(segs.map((s) => ({ id: settledId(s.id), metadata: s.metadata })));
+        const time = timeOf(w);
+        if (time) b.tokens.patchMetadata(settledId(tokenId), metadataOps(time));
       });
     };
     const opsOn = (w) => respellOps([{ begin: w.begin, end: w.end, new: value }]);
@@ -443,8 +460,10 @@ export const tokenMutations = {
     // leaves the left half's metadata alone and gives the right half only the
     // provenance its layer preserves on a split, so both halves are stamped
     // here as one edit, and a transcription of the whole word stays off the
-    // right half.
-    const leftPatch = survivorPatch(token.metadata, {}, (m) => this.reshapeStamp(m));
+    // right half. Neither half has the time of the whole word (wordTimes.js).
+    const leftStamp = survivorPatch(token.metadata, {}, (m) => this.reshapeStamp(m));
+    const noTime = clearedTime(token.metadata);
+    const leftPatch = leftStamp || noTime ? { ...leftStamp, ...noTime } : null;
     const rightMetadata = newHalfMetadata(token.metadata, (m) => this.reshapeStamp(m));
     const rightId = pendingId();
 
@@ -515,8 +534,9 @@ export const tokenMutations = {
   },
 
   // The merge of the words `toMerge`, in the order of the text, on the layers
-  // `info`: `show`, its patch, and `send(b)`, its writes on a batch.
-  _planMerge(info, toMerge) {
+  // `info`: `show`, its patch, and `send(b)`, its writes on a batch. `text` is
+  // what the merged word reads, when that is not its stretch of the text.
+  _planMerge(info, toMerge, text = null) {
     const firstToken = toMerge[0];
     const coincident = findCoincidentMorphemeIds(info.morphemeTokenLayer?.tokens || [], toMerge);
     // What the survivor had before the merge, which the server's rules keep
@@ -548,14 +568,20 @@ export const tokenMutations = {
     // machine-made one would absorb the machine origin and leave a
     // transcription of one word standing for several.
     const inherited = survivingProvenance(toMerge.map((tok) => tok.metadata));
-    const patch = survivorPatch(firstToken.metadata, inherited, (m) => this.reshapeStamp(m));
+    const body = info.primaryTextLayer?.text?.body ?? '';
+    const time = mergedTime(
+      info,
+      toMerge,
+      toMerge.map((tok) => cpSlice(body, tok.begin, tok.end)),
+      text ?? cpSlice(body, firstToken.begin, Math.max(...toMerge.map((tok) => tok.end))),
+    );
+    const stamp = survivorPatch(firstToken.metadata, inherited, (m) => this.reshapeStamp(m));
+    const patch = stamp || time ? { ...stamp, ...time } : null;
     const removedWordIds = new Set(toMerge.slice(1).map((tok) => tok.id));
     const removedMorphIds = new Set(coincident);
     // Punctuation tokens between the words (ud's, say) read as text here, so
     // the merged word takes their place, as it would over untokenized text.
-    const absorbed = mergeAbsorbs(info, info.primaryTextLayer?.text?.body ?? '', toMerge).map(
-      (tok) => tok.id,
-    );
+    const absorbed = mergeAbsorbs(info, body, toMerge).map((tok) => tok.id);
     const textId = info.primaryTextLayer?.text?.id;
     // The fields the merge joins a value into, stamped as a contributor's
     // edit when the writer is one (stampJoinedSpan).
@@ -646,7 +672,7 @@ export const tokenMutations = {
     const plan = (fresh, words) => {
       const [first, second] = words;
       const cut = { type: 'delete', index: first.end, value: second.begin - first.end };
-      const merge = this._planMerge(fresh, words);
+      const merge = this._planMerge(fresh, words, word.content + next.content);
       const segs = retypedSegmentStamps(
         fresh.alignmentTokenLayer?.tokens,
         [{ begin: first.end, end: second.begin }],

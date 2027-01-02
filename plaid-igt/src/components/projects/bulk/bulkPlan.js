@@ -205,6 +205,7 @@ export function collectRespellRows(doc, apply) {
         old: tok.content,
         new: next,
         morphemes,
+        metadata: tok.metadata,
         segments: segments
           .filter((g) => g.begin < tok.end && g.end > tok.begin)
           .map((g) => ({ id: g.id, begin: g.begin, end: g.end, metadata: g.metadata })),

@@ -601,6 +601,19 @@ def test_a_persons_reshape_of_stamped_substrate_is_refused_over(layer, meta):
         _run(doc, TWO)
 
 
+@pytest.mark.parametrize('word', [{}, MACHINE_MADE])
+def test_the_time_of_a_word_counts_by_its_own_mark(word):
+    timing = {'begin': 1, 'end': 2, 'of': 'Mimmo'}
+    doc = _analyzed()
+    held = doc['text_layers'][0]['token_layers'][1]['tokens'][0]
+    held['metadata'] = {**word, 'timing': {**timing, **MACHINE_MADE}}
+    _, counts = _run(doc, TWO)
+    assert counts['sentences_created'] == 2
+    held['metadata'] = {**word, 'timing': timing}
+    with pytest.raises(ValueError):
+        _run(doc, TWO)
+
+
 def test_a_machine_stamped_token_alone_is_not_in_the_way():
     doc = _analyzed()
     doc['text_layers'][0]['token_layers'][1]['tokens'][0]['metadata'] = dict(MACHINE_MADE)

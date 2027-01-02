@@ -71,4 +71,13 @@ describe('reportIntegrityFindings', () => {
     dismissIntegrityFindings();
     expect(toast.dismiss).toHaveBeenCalledWith(ids[0]);
   });
+
+  it('shows no notice for notes alone, and copies them with the problems', () => {
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+    reportIntegrityFindings([finding('note', 'n', 'a')]);
+    expect(toast.warning).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+    reportIntegrityFindings([finding('note', 'n', 'a'), finding('warning', 'w', 'b')]);
+    expect(toast.warning).toHaveBeenCalledTimes(1);
+  });
 });

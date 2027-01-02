@@ -237,6 +237,27 @@ describe('applyRespell', () => {
     expect(texts).toEqual(['t-a', 't-b', 't-b']);
   });
 
+  it('a respelled word keeps its time, and one out of date stays out of date', async () => {
+    const client = Object.assign(makeFakeClient(), strictMode());
+    const timed = (id, begin, of) => ({
+      ...row('a', begin),
+      id,
+      old: 'kat',
+      metadata: { timing: { begin: 1, end: 2, of } },
+    });
+    const rows = [timed('w1', 0, 'kat'), timed('w2', 4, 'kit'), { ...row('a', 8), id: 'w3' }];
+    await applyRespell(
+      client,
+      { rows, lexiconRows: [], versions },
+      { writer: VERIFIER, label: 'Respell' },
+    );
+    const sent = client.calls
+      .filter((c) => c.kind === 'tokens.bulkUpdate')
+      .flatMap((c) => c.args[0]);
+    expect(sent.map((u) => u.id)).toEqual(['w1']);
+    expect(JSON.stringify(sent[0].metadata)).toContain('"of":"kaat"');
+  });
+
   it('never renames an entry of a vocabulary the person does not maintain', async () => {
     const client = makeFakeClient();
     client.vocabLayers.get = async (id) => ({
