@@ -595,7 +595,7 @@ The blocks follow time from left to right, whatever direction the text is writte
 * A word with a time is a solid block. Its text carries the mark of a machine's or a contributor's work that nobody has checked.
 * A word with no time is gray, in italics, with a dashed edge. Words with no time share the room between the timed words around them evenly. Their places are guesses, and none is stored.
 * A word whose text is not the one its time was set on is pale, and its time is out of date. Respelling a word in Plaid IGT keeps its time.
-* A word whose time overlaps another word or leaves the segment is pale too.
+* A word whose time overlaps another word, leaves the segment or ends before it begins is pale too.
 
 A click on a word chooses it and plays it. One that is pale is chosen and not played.
 The line under the blocks gives the chosen word's time and, for a word that is not solid, the reason.
@@ -619,7 +619,7 @@ The chosen word has these buttons, as they apply:
 Beside it is what is left to do, such as **2 words have no time**, or **Checked**.
 A segment is checked when every word has a time and none is waiting for a check, so a word added or a time changed by a machine later opens it again.
 
-While a word in the segment has no time, or is pale, **Mark as checked** is not available, and the reason is beside it: words with no time, or times that are out of date, overlap another word or are outside the segment.
+While a word in the segment has no time, or is pale, **Mark as checked** is not available, and the reason is beside it: words with no time, or times that are out of date, overlap another word, are outside the segment or end before they begin.
 **Enter** then chooses the first such word.
 The button is available again once the last of them has its time.
 Plaid never stores a guess by marking a segment as checked.
