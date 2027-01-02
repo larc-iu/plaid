@@ -3,14 +3,14 @@
 //
 // One tile is under way at a time. A view that moves on asks again, and what
 // it no longer asks for is dropped before it is started, so nothing piles up
-// behind a person scrolling. What has been worked out is kept for the page
-// (tileCache), so going back to a stretch, or to the recording, draws it at
-// once.
+// behind a person scrolling. What has been worked out is kept, so going back
+// to a stretch draws it at once: the spectrogram until the recording is left,
+// being large, and the pitch for the page.
 
 import { soundUnder } from './soundTiles.js';
 
-// Tiles kept, of every recording together: four minutes of spectrogram, about
-// 80 MB, and half an hour of pitch. The ones drawn longest ago go first.
+// Tiles kept: four minutes of spectrogram, about 80 MB, and half an hour of
+// pitch. The ones drawn longest ago go first.
 const IMAGES_KEPT = 120;
 const PITCHES_KEPT = 1000;
 
@@ -31,6 +31,13 @@ const keeping = (least, letGo = () => {}) => {
       return value;
     },
     has: (key) => kept.has(key),
+    dropFrom(start) {
+      for (const [key, value] of kept) {
+        if (!key.startsWith(start)) continue;
+        letGo(value);
+        kept.delete(key);
+      }
+    },
     set(key, value) {
       kept.set(key, value);
       while (kept.size > limit) {
@@ -60,7 +67,7 @@ const startSoundWorker = () =>
  *   to 5 kHz, or null. `pitch(channel, index, range)`: its pitch (Hz every
  *   PITCH_STEP, 0 where there is no voice), or null.
  * - `subscribe(listener)` and `version()`: told each time a tile lands.
- * - `stop()`: ends the worker. What is kept stays.
+ * - `stop()`: ends the worker and lets the recording's spectrogram go.
  *
  * `onFail(error)` hears of a tile that could not be worked out. It is not
  * tried again until it is asked for again.
@@ -167,6 +174,7 @@ export function createSoundAnalysis(
       worker?.terminate();
       worker = null;
       listeners.clear();
+      images.dropFrom(`${key}|`);
     },
   };
 }

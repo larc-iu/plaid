@@ -116,4 +116,21 @@ describe('createSoundAnalysis', () => {
     analysis.stop();
     expect(worker.terminate).toHaveBeenCalled();
   });
+
+  it("lets its recording's spectrogram go when stopped, and no other's", async () => {
+    const close = vi.fn();
+    const one = setup();
+    const two = setup();
+    for (const { analysis, cut, answer } of [one, two]) {
+      analysis.setSource({ cut });
+      analysis.want([tile(0)]);
+      await settle();
+      await answer({ image: { close } });
+    }
+    one.analysis.stop();
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(one.analysis.image(null, 0)).toBe(null);
+    expect(one.analysis.pitch(null, 0, RANGE)).not.toBe(null);
+    expect(two.analysis.image(null, 0)).not.toBe(null);
+  });
 });
