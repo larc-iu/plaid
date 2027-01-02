@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sentenceStretch } from './sentencePlayback.js';
+import { sentenceSegment, sentenceStretch } from './sentencePlayback.js';
 
 // A segment over [begin, end) of the text, played from timeBegin to timeEnd.
 const seg = (begin, end, timeBegin, timeEnd) => ({
@@ -62,5 +62,19 @@ describe('what a sentence plays', () => {
   it('leaves out the segments that do not overlap', () => {
     const segments = [seg(0, 9, 0, 1), seg(11, 19, 2, 3), seg(25, 30, 8, 9)];
     expect(sentenceStretch(sentence, segments, true)).toEqual({ start: 2, end: 3 });
+  });
+});
+
+describe('the segment a sentence opens in Align', () => {
+  const sentence = { begin: 10, end: 20 };
+
+  it('is the one heard first, whatever order they come in', () => {
+    const segments = [seg(16, 20, 8, 9.5), seg(0, 4, 0, 1), seg(10, 13, 2, 4)];
+    expect(sentenceSegment(sentence, segments, true).id).toBe('a-10');
+  });
+
+  it('is none where the sentence plays nothing', () => {
+    expect(sentenceSegment(sentence, [seg(0, 4, 0, 1)], true)).toBeNull();
+    expect(sentenceSegment(sentence, [seg(10, 13, 2, 4)], false)).toBeNull();
   });
 });

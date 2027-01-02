@@ -253,6 +253,11 @@ The **Media** tab attaches an audio or video recording to the document and holds
 Each segment is a stretch of the recording with its text, which becomes part of the baseline, and an optional speaker label.
 Media is optional, and a document with none is simply a text.
 
+The tab has two views, chosen at the start of the player's row.
+**Transcript** is the recording's timeline over the list of its segments.
+**Align** is one segment across the whole width with its words at their times (see <<_align>>).
+The view, and in Align the segment, are in the page's address, so a link or a reload opens the same one.
+
 == Recordings
 
 Common audio and video formats are accepted (MP3, WAV, M4A, MP4, WebM, and others).
@@ -569,6 +574,59 @@ The built-in detector's options change what is proposed:
 * **Longest segment**: a longer stretch is split at the widest pause inside it.
 * **Padding**: added to each end of a segment.
 
+== Align
+
+**Align** shows one segment of the recording at a time, with its words as blocks at the times they are spoken.
+It is where the time of each word is set and checked.
+
+The bar over the sound has the previous and next segment, the segment's number, its speaker, **Play segment**, half speed, and its text.
+The sound is drawn with a quarter of a second of the recording either side of the segment, those parts pale.
+**Spectrogram** and **Pitch** are both on at first and are remembered apart from those of the timeline (see <<_spectrogram_and_pitch>>).
+In a recording with a speaker on each channel, the sound is the channel of the segment's speaker.
+A click on the sound moves playback there.
+The zoom buttons, or the wheel with Ctrl or Cmd, zoom in on a part of the segment, and **Fit** shows the whole of it again.
+
+With no segment in the address, Align opens on the segment selected in the transcript, else on the last one you had open there.
+
+=== The words of a segment
+
+The blocks follow time from left to right, whatever direction the text is written in.
+
+* A word with a time is a solid block. Its text carries the mark of a machine's or a contributor's work that nobody has checked.
+* A word with no time is gray, in italics, with a dashed edge. Words with no time share the room between the timed words around them evenly. Their places are guesses, and none is stored.
+* A word whose text is not the one its time was set on is pale, and its time is out of date. Respelling a word in Plaid IGT keeps its time.
+* A word whose time overlaps another word or leaves the segment is pale too.
+
+A click on a word chooses it and plays it. One that is pale is chosen and not played.
+The line under the blocks gives the chosen word's time and, for a word that is not solid, the reason.
+
+Drag an edge of a block to move it.
+Two timed words that touch share the edge, so both change. Hold **Shift** to move the edge of the one word alone.
+An edge stops at the segment's own, at the next timed word, and where a word would be shorter than 20 milliseconds.
+**Esc** during the drag puts it back.
+Moving an edge of a word with no time gives it its time, and its neighbours with no time share the room that is left.
+
+The chosen word has these buttons, as they apply:
+
+* **Place here** stores the time of a guess, or of a pale word, where the block is drawn.
+* **Still right** makes an out-of-date time the word's time again. It is not available when that time overlaps another word or leaves the segment.
+* **Clear time** takes the word's time away.
+
+=== Checking a segment
+
+**Mark as checked** confirms the time of every word in the segment as you, and **Enter** does the same and goes on to the next segment with something to check.
+Beside it is what is left to do, such as **2 words have no time**, or **Checked**.
+A segment is checked when every word has a time and none is waiting for a check, so a word added or a time changed by a machine later opens it again.
+
+A segment with a word that has no time, or a pale one, cannot be marked as checked. The first such word is chosen instead.
+Plaid never stores a guess by marking a segment as checked.
+
+A time set by a contributor is marked as contributed until a verifier checks it, like any other value.
+Readers see the words and can play them.
+
+A segment whose text has no words yet says so and links to the **Tokenize** tab.
+In Analyze, **Open in Align**, among the buttons over a sentence, opens the first segment of the sentence.
+
 = Analyze
 
 The **Analyze** tab is where interlinearization happens.
@@ -814,6 +872,8 @@ Each segment plays whole, so a segment that runs past the start or the end of th
 Pressing the button again while it plays stops it, and so does playing another sentence.
 The recording is read only once a sentence is first played.
 The button has no key, and readers have it too.
+
+**Open in Align**, among the buttons over the sentence, opens the first segment it plays with its words at their times (see <<_align>>).
 
 == Sentence links
 
@@ -3412,6 +3472,29 @@ The arrow button beside a sentence's number merges it with the previous one.
 | **Esc** (outside a text box) | Clear the selection.
 
 | **Ctrl/Cmd+wheel** / **wheel** (timeline) | Zoom, or pan.
+|===
+
+In **Align**, **Space** and **Shift+←** / **Shift+→** do the same, and the rest are its own:
+
+[cols="1,3"]
+|===
+| Shortcut | Action
+
+| **←** / **→** | Choose the word before or after.
+
+| **Shift+Space** | Pause whatever plays, or from a pause play the chosen word, or the segment when none is chosen.
+
+| **,** / **.** | Move the start of the chosen word 10 milliseconds earlier or later, with the word it touches. Hold the key to go on.
+
+| **Alt+,** / **Alt+.** | Move its end earlier or later.
+
+| **Enter** | Mark the segment as checked and go to the next with something to check.
+
+| **Alt+↑** / **Alt+↓** | Go to the previous or next segment.
+
+| **Esc** | Let go of the chosen word, or put back an edge on its way.
+
+| **Ctrl/Cmd+wheel** | Zoom.
 |===
 
 == Vocabulary entry
