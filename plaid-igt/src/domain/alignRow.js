@@ -159,24 +159,29 @@ export const moveEdge = (blocks, segment, { index, side, time, alone = false }) 
 };
 
 /**
- * What is left to do on a segment, by its blocks: how many words are guesses,
- * out of date, broken, and how many have a time that nobody has `checked` yet.
- * `mine` is whether any of it is for the writer whose `reviewable` is given.
+ * What is left to do on a segment, by its blocks. `stop` is why it cannot be
+ * marked as checked, null when it can: `{ reason, count }`, the reason of the
+ * first word in the text whose time does not stand ('noTime', 'outOfDate', or
+ * a `timingProblem`) and how many words have that one. `unchecked` is how many
+ * have a time that stands and that nobody has `checked` yet. `mine` is whether
+ * any of it is for the writer whose `reviewable` is given.
  */
 export const segmentWork = (blocks, reviewable) => {
-  const of = (state) => blocks.filter((b) => b.state === state);
-  const firm = of('firm');
+  const firm = blocks.filter((b) => b.state === 'firm');
   const unchecked = firm.filter(
     ({ timing }) => ![PROV_STATES.HUMAN, PROV_STATES.VERIFIED].includes(provState(timing)),
   );
-  const loose = blocks.length - firm.length;
+  const reasons = blocks.filter((b) => b.state !== 'firm').map(reasonOf);
+  const stop = reasons.length
+    ? { reason: reasons[0], count: reasons.filter((reason) => reason === reasons[0]).length }
+    : null;
   return {
-    guesses: of('guess').length,
-    outOfDate: of('outOfDate').length,
-    broken: of('broken').length,
-    loose,
+    stop,
     unchecked: unchecked.length,
-    checked: blocks.length > 0 && !loose && !unchecked.length,
-    mine: loose > 0 || firm.some(({ timing }) => reviewable(timing)),
+    checked: blocks.length > 0 && !stop && !unchecked.length,
+    mine: !!stop || firm.some(({ timing }) => reviewable(timing)),
   };
 };
+
+const reasonOf = ({ state, problem }) =>
+  state === 'guess' ? 'noTime' : state === 'outOfDate' ? 'outOfDate' : problem;

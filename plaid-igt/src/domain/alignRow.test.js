@@ -202,13 +202,15 @@ describe('segmentWork', () => {
     expect(segmentWork([], verifier)).toMatchObject({ checked: false, mine: false });
   });
 
-  it('counts what is left', () => {
-    const blocks = laid(['a', 10, 11, 'a', MACHINE], ['b', 11, 12, 'bb'], ['c', 13, 15], 'd');
-    expect(segmentWork(blocks, verifier)).toEqual({
-      guesses: 1,
-      outOfDate: 1,
-      broken: 1,
-      loose: 3,
+  it('says what stops it by the first word that does, and how many it stops', () => {
+    const stop = (...rows) => segmentWork(laid(...rows), verifier).stop;
+    expect(stop('a', ['b', 11, 12, 'bb'], 'c')).toEqual({ reason: 'noTime', count: 2 });
+    expect(stop(['a', 10, 11, 'aa'], 'b')).toEqual({ reason: 'outOfDate', count: 1 });
+    expect(stop(['a', 10, 12], ['b', 11, 13], 'c')).toEqual({ reason: 'overlap', count: 1 });
+    expect(stop(['a', 9, 11], ['b', 11, 12])).toEqual({ reason: 'outside', count: 1 });
+    expect(stop(['a', 12, 11])).toEqual({ reason: 'reversed', count: 1 });
+    expect(stop(['a', 10, 11, 'a', MACHINE])).toBeNull();
+    expect(segmentWork(laid(['a', 10, 11, 'a', MACHINE], 'b'), verifier)).toMatchObject({
       unchecked: 1,
       checked: false,
       mine: true,

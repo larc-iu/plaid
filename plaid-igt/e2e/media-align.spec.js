@@ -120,6 +120,15 @@ const drag = async (page, form, side, to, { shift = false, drop = true } = {}) =
   if (shift) await page.keyboard.up('Shift');
 };
 
+// The writes sent from here on.
+const writesOf = (page) => {
+  const writes = [];
+  page.on('request', (r) => {
+    if (r.method() !== 'GET' && /tokens|batch/.test(r.url())) writes.push(r.url());
+  });
+  return writes;
+};
+
 test('the view and its segment are in the address', async ({ page }) => {
   await seedAuth(page);
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -190,9 +199,11 @@ test('a click on a word plays it, and keys choose and play', async ({ page }) =>
 test('an edge is moved with the mouse, and a shared one with its neighbour', async ({ page }) => {
   await seedAuth(page);
   await open(page, 0);
+  const writes = writesOf(page);
   await drag(page, 'alpha', 'end', 3.5);
   await near('alpha', 2, 3.5);
   await near('bravo', 3.5, 6);
+  expect(writes).toHaveLength(1);
   // Both are a person's now.
   expect((await timing('bravo')).prov).not.toBe('inferred');
   expect((await timing('bravo')).provSource).toBeUndefined();
@@ -216,6 +227,33 @@ test('an edge is moved with the mouse, and a shared one with its neighbour', asy
   await expect.poll(async () => (await timing('alpha')).begin).toBe(2.01);
 });
 
+test('the edge of a guess moves the guess alone, and not into a stored time', async ({ page }) => {
+  await seedAuth(page);
+  await open(page, 0);
+  const writes = writesOf(page);
+  const bravo = await timing('bravo');
+  // carol has no time and is drawn from 6, where bravo ends.
+  await drag(page, 'carol', 'begin', 5);
+  await expect(word(page, 'carol')).toHaveAttribute('data-state', 'guess');
+  await page.keyboard.press(',');
+  await expect(word(page, 'carol')).toHaveAttribute('data-state', 'guess');
+  expect(writes).toEqual([]);
+
+  await drag(page, 'carol', 'begin', 6.5);
+  await near('carol', 6.5, 8);
+  expect(writes).toHaveLength(1);
+  expect(await timing('bravo')).toEqual(bravo);
+
+  // The same by key.
+  await button(page, 'Clear time').click();
+  await expect.poll(() => timing('carol')).toBeNull();
+  await page.keyboard.press('.');
+  await expect.poll(async () => (await timing('carol'))?.begin).toBe(6.01);
+  expect(writes).toHaveLength(3);
+  expect(await timing('bravo')).toEqual(bravo);
+  expect((await timing('carol')).prov).not.toBe('inferred');
+});
+
 test('a press on a link of the tab leaves the keys to the words', async ({ page }) => {
   await seedAuth(page);
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -235,10 +273,7 @@ test('a press on a link of the tab leaves the keys to the words', async ({ page 
 test('keys move an edge, in one write for a held key', async ({ page }) => {
   await seedAuth(page);
   await open(page, 0);
-  const writes = [];
-  page.on('request', (r) => {
-    if (r.method() !== 'GET' && /tokens|batch/.test(r.url())) writes.push(r.url());
-  });
+  const writes = writesOf(page);
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
   for (let i = 0; i < 10; i += 1) await page.keyboard.down('.');
@@ -258,25 +293,34 @@ test('a guess is placed by its edge or where it is, and the segment is then chec
   await open(page, 0);
   await expect(word(page, 'carol')).toHaveAttribute('data-state', 'guess');
   await expect(status(page)).toHaveText('1 word has no time');
-  // Refused, said beside the button, with the word in the way chosen.
-  await button(page, 'Mark as checked').click();
+  // Off, with the reason beside it and tied to it. A press does nothing, and
+  // Enter chooses the word in the way, on the button as anywhere else.
+  const check = button(page, 'Mark as checked');
+  await expect(check).toBeDisabled();
+  await expect(check).toHaveAccessibleDescription('1 word has no time');
+  await check.click({ force: true });
+  await expect(word(page, 'carol')).toHaveAttribute('aria-selected', 'false');
+  await check.focus();
+  await expect(check).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(word(page, 'carol')).toHaveAttribute('aria-selected', 'true');
-  await expect(status(page)).toHaveClass(/font-medium/);
   expect(await timing('carol')).toBeNull();
   expect((await timing('bravo')).prov).toBe('inferred');
 
   await button(page, 'Place here').click();
+  await expect(check).toBeEnabled();
   await expect(word(page, 'carol')).toHaveAttribute('data-state', 'firm');
   await near('carol', 6, 8);
   await button(page, 'Clear time').click();
+  await expect(check).toBeDisabled();
   await expect.poll(() => timing('carol')).toBeNull();
   await drag(page, 'carol', 'end', 7);
   await near('carol', 6, 7);
 
   await expect(status(page)).toHaveText('1 time to check');
-  await button(page, 'Mark as checked').click();
+  await check.click();
   await expect(status(page)).toHaveText('Checked');
-  await expect(button(page, 'Mark as checked')).toBeDisabled();
+  await expect(check).toBeDisabled();
   await expect.poll(async () => (await timing('bravo')).provConfirmed).toBe(true);
 });
 
@@ -310,6 +354,9 @@ test('an out-of-date time is kept, and made current where it fits', async ({ pag
   await word(page, 'fox').click();
   await expect(page.locator('[data-align-line]')).toContainText('The time overlaps another word.');
   await expect(button(page, 'Still right')).toBeDisabled();
+  await expect(button(page, 'Still right')).toHaveAccessibleDescription(
+    /The time overlaps another word\./,
+  );
   await button(page, 'Place here').click();
   await near('fox', 15, 16.5);
   expect((await timing('fox')).of).toBe('fox');

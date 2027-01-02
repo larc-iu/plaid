@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Check, ChevronLeft, ChevronRight, Pause, Play, ZoomIn, ZoomOut } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Pause, Play, ZoomIn, ZoomOut } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import {
   Tooltip,
@@ -29,6 +29,7 @@ import { readAlignSegment, writeAlignSegment } from '../timelineView.js';
 import { isActivatable, isTextTarget } from '../useMediaOperations.js';
 import { AlignRow } from './AlignRow.jsx';
 import { ALIGN_SOUND_MIN_ZOOM, AlignScale, AlignSound } from './AlignSound.jsx';
+import { CheckSegment, ReasonButton } from './CheckSegment.jsx';
 import { useAlignAxis } from './useAlignAxis.js';
 
 // What a press of a nudge key moves an edge by, in seconds.
@@ -116,8 +117,6 @@ function AlignSegment({
   const chosen = sameId(choice.segmentId, entry.id)
     ? (words.find((w) => sameId(w.id, choice.wordId))?.id ?? null)
     : null;
-  // Whether this segment was just refused as checked, which says why louder.
-  const [refusedId, setRefusedId] = React.useState(null);
 
   // An edge on its way, from the mouse or a held key: `{ segmentId, wordId,
   // side, changes, was }`, `changes` what moveEdge places and `was` the times
@@ -282,13 +281,13 @@ function AlignSegment({
   const block = blocks.find((b) => b.id === chosen) ?? null;
   const place = ({ id, begin, end }) => doc.placeWordTimes(entry.id, [{ id, begin, end }]);
 
+  // Marks the segment as checked, or chooses the first word that stops it.
   const accept = () => {
     const { work: left, standing: all, entry: shown } = now.current;
-    if (left.loose) {
+    if (left.stop) {
       const first = all.find((b) => b.state !== 'firm');
       choose(first.id);
       reveal(first.begin, first.end);
-      setRefusedId(shown.id);
       return false;
     }
     if (left.mine) doc.confirmWordTimes(shown.id);
@@ -360,7 +359,9 @@ function AlignSegment({
       e.preventDefault();
       step(e.key === 'ArrowRight' ? 1 : -1);
     } else if (plain && isEnter(e)) {
-      if (readOnly || e.repeat || isActivatable(target)) return;
+      // On Mark as checked while it is off, Enter does what it does elsewhere.
+      const off = target.closest('[data-align-check][aria-disabled="true"]');
+      if (readOnly || e.repeat || (isActivatable(target) && !off)) return;
       e.preventDefault();
       store();
       if (accept()) showNext();
@@ -628,32 +629,7 @@ function AlignSegment({
                 onKeep={(b) => place({ id: b.id, begin: b.timing.begin, end: b.timing.end })}
                 onClear={(b) => doc.clearWordTime(entry.id, b.id)}
               />
-              <span
-                role="status"
-                data-align-status={work.checked ? 'checked' : 'open'}
-                className={cn(
-                  'ml-auto shrink-0',
-                  work.loose && sameId(refusedId, entry.id)
-                    ? 'font-medium text-foreground'
-                    : 'text-muted-foreground',
-                )}
-              >
-                {workText(work)}
-              </span>
-              {!readOnly && (
-                <Hint label={t('Enter to mark as checked and go to the next')}>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-8 shrink-0 gap-1"
-                    disabled={!work.mine}
-                    onClick={accept}
-                  >
-                    <Check className="h-4 w-4" aria-hidden="true" />
-                    {t('Mark as checked')}
-                  </Button>
-                </Hint>
-              )}
+              <CheckSegment work={work} readOnly={readOnly} onCheck={accept} />
             </>
           )}
         </div>
@@ -700,26 +676,10 @@ const blockNotes = ({ state, timing, problem, cramped }) =>
     cramped && t('No room between the words beside it'),
   ].filter(Boolean);
 
-const workText = (work) => {
-  if (work.checked) return t('Checked');
-  if (work.guesses) {
-    return t('{n, plural, one {# word has} other {# words have}} no time', { n: work.guesses });
-  }
-  if (work.outOfDate) {
-    return t('{n, plural, one {# time is} other {# times are}} out of date', { n: work.outOfDate });
-  }
-  if (work.broken) {
-    return t(
-      '{n, plural, one {# time does} other {# times do}} not fit the segment or the words beside it',
-      { n: work.broken },
-    );
-  }
-  return t('{n, plural, one {# time} other {# times}} to check', { n: work.unchecked });
-};
-
 // The line under the rows: the word chosen, its time, and what can be done
 // with it. Always there, so nothing moves when a word is chosen.
 function WordLine({ block, readOnly, onPlace, onKeep, onClear }) {
+  const reasonId = React.useId();
   if (!block) {
     return (
       <span className="min-w-0 truncate text-muted-foreground">
@@ -731,16 +691,10 @@ function WordLine({ block, readOnly, onPlace, onKeep, onClear }) {
   }
   const { state, timing, cramped, problem } = block;
   const times = state === 'guess' ? null : state === 'firm' ? block : timing;
-  const action = (label, onClick, disabled = false) => (
-    <Button
-      variant="outline"
-      size="sm"
-      className="h-8 shrink-0"
-      disabled={disabled}
-      onClick={() => onClick(block)}
-    >
+  const action = (label, onClick, off = false) => (
+    <ReasonButton off={off} reasonId={reasonId} onClick={() => onClick(block)}>
       {label}
-    </Button>
+    </ReasonButton>
   );
   return (
     <span className="flex min-w-0 items-center gap-2" data-align-line="">
@@ -750,11 +704,13 @@ function WordLine({ block, readOnly, onPlace, onKeep, onClear }) {
           {formatTime(times.begin)} – {formatTime(times.end)}
         </span>
       )}
-      {blockNotes(block).map((note) => (
-        <span key={note} className="min-w-0 truncate text-muted-foreground" title={note}>
-          {note}
-        </span>
-      ))}
+      <span id={reasonId} className="flex min-w-0 items-center gap-2 empty:hidden">
+        {blockNotes(block).map((note) => (
+          <span key={note} className="min-w-0 truncate text-muted-foreground" title={note}>
+            {note}
+          </span>
+        ))}
+      </span>
       {!readOnly && state === 'outOfDate' && action(t('Still right'), onKeep, !!problem)}
       {!readOnly &&
         (state === 'guess' || state === 'broken' || problem) &&
