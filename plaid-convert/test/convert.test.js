@@ -18,6 +18,7 @@ import { IMPORTS, readSource, reviewSource } from '../src/importers.js';
 import { english } from './english.js';
 import { answered, ALL, eaf, srt, wav } from './fixtures.js';
 import { eafXml } from './elanOutcomes.js';
+import { readEaf } from '../src/igt/import/elan/readEaf.js';
 import { validateExport } from '../../plaid-igt/e2e/fidelity/validators.mjs';
 import { snapshotOfReads } from '../src/igt/fidelity/snapshotReads.js';
 import { diffSnapshots } from '../../plaid-igt/src/test/fidelity/compare.js';
@@ -340,6 +341,83 @@ describe('what a conversion carries', () => {
       options: { orthographies: [] },
     });
     expect(orthographies(without.losses)).toContain('layers.orthography');
+  });
+
+  it('takes the times of words from ELAN to TextGrid and back to ELAN', async () => {
+    // Two speakers who talk at once. Ana's first "pa" loses its time, which
+    // overlaps that of "mi", so a TextGrid cannot hold that of the second, and
+    // no word of her last sentence has one. Ben's sentence has characters that
+    // XML and Praat each write in their own way, and right-to-left text.
+    const speaker = (p, tx, wt) => [
+      { id: `tx@${p}`, anns: tx },
+      { id: `wd@${p}`, type: 'incl', parent: `tx@${p}`, anns: wt },
+    ];
+    const xml = eafXml(
+      [
+        ...speaker(
+          'Ana',
+          [
+            ['a1', 'mi pa, pa to', 1000, 4000],
+            ['a2', 'ka', 5000, 6000],
+          ],
+          [
+            ['a3', 'mi', 1200, 1500],
+            ['a4', 'pa', 1400, 1900],
+            ['a5', 'pa', 2000, 2500],
+            ['a6', 'to', 3000, 3500],
+          ],
+        ),
+        ...speaker(
+          'Ben',
+          [['b1', 'R&amp;D &quot;שלום&quot; &lt;so&gt;', 2000, 5500]],
+          [
+            ['b3', 'R', 2000, 2400],
+            ['b4', 'D', 2400, 2600],
+            ['b5', 'שלום', 3000, 3600],
+            ['b6', 'so', 4000, 5500],
+          ],
+        ),
+      ],
+      { incl: 'Included_In' },
+    );
+    const roles = (value) => ({ roles: { value } });
+    const grid = await convert([{ name: 'a.eaf', bytes: strToU8(xml) }], {
+      from: 'eaf',
+      to: 'textgrid',
+      choices: roles({ 'tx@': 'sentences', 'wd@': 'words' }),
+    });
+    expect(english(grid.warnings).filter((w) => /word time/.test(w))).toEqual([
+      '"a": 1 word time was left out, because an import would give it to another word of its sentence with the same text.',
+    ]);
+    const unpacked = (out, ending) =>
+      Object.entries(entries(out.files[0]))
+        .filter(([path]) => path.endsWith(ending))
+        .map(([path, bytes]) => ({ name: basename(path), bytes }));
+    const back = await convert(unpacked(grid, '.TextGrid'), {
+      from: 'textgrid',
+      to: 'elan',
+      choices: roles({
+        'Sentence@': 'sentences',
+        'Segment@': 'out',
+        'Words@': 'out',
+        'Morphemes@': 'out',
+      }),
+    });
+    const [eafBack] = unpacked(back, '.eaf');
+    const read = readEaf(strFromU8(eafBack.bytes), eafBack.name);
+    const words = read.tiers.filter((t) => /^Word@/.test(t.id)).flatMap((t) => t.annotations);
+    const timeOf = new Map(read.wordTimes.map((t) => [t.word, [t.beginMs, t.endMs]]));
+    expect(words.map((w) => [w.value, ...(timeOf.get(w.id) ?? [])])).toEqual([
+      ['mi', 1200, 1500],
+      ['pa'],
+      ['pa'],
+      ['to', 3000, 3500],
+      ['ka'],
+      ['R', 2000, 2400],
+      ['D', 2400, 2600],
+      ['שלום', 3000, 3600],
+      ['so', 4000, 5500],
+    ]);
   });
 
   it('carries the recording over to ELAN byte for byte', async () => {
