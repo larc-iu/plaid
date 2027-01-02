@@ -11,6 +11,7 @@
 // thousand pixels is nowhere near the cap.
 
 import { nextTask } from '../../../domain/nextTask.js';
+import { wavSampleReader } from '../../../domain/sound/wavSamples.js';
 
 export const TIMELINE_HEIGHT = 100;
 const WAVEFORM_AVAILABLE_HEIGHT = 90;
@@ -125,23 +126,6 @@ export const peaksOfInSlices = async (
   return { peaks, level: levelOf(peaks) };
 };
 
-// The codings of a WAV read straight from its bytes: integer PCM of 8 to 32
-// bits and 32-bit float, each turned into -1..1 as a decoder does. Null for
-// any other, which is decoded.
-const WAV_PCM = 0x0001;
-const WAV_FLOAT = 0x0003;
-const sampleOf = ({ tag, bitsPerSample }) => {
-  if (tag === WAV_FLOAT && bitsPerSample === 32) return (v, at) => v.getFloat32(at, true);
-  if (tag !== WAV_PCM) return null;
-  if (bitsPerSample === 8) return (v, at) => (v.getUint8(at) - 128) / 128;
-  if (bitsPerSample === 16) return (v, at) => v.getInt16(at, true) / 32768;
-  if (bitsPerSample === 24)
-    return (v, at) =>
-      (v.getUint8(at) | (v.getUint8(at + 1) << 8) | (v.getInt8(at + 2) << 16)) / 8388608;
-  if (bitsPerSample === 32) return (v, at) => v.getInt32(at, true) / 2147483648;
-  return null;
-};
-
 /**
  * The envelope of a PCM WAV read from its bytes, a slice at a time, with no
  * decoder: what peaksOfInSlices gives for the decoded samples, but holding
@@ -176,12 +160,10 @@ export const peaksOfPcmWav = async (
     slice = BUCKETS_PER_SLICE,
   } = {},
 ) => {
-  const sample = sampleOf(info);
+  const sample = wavSampleReader(info);
+  if (!sample) return null;
   const { channels, blockAlign, dataOffset, dataSize } = info;
   const size = info.bitsPerSample / 8;
-  if (!sample || dataOffset == null || !(channels > 0) || blockAlign !== channels * size) {
-    return null;
-  }
   const frames = Math.floor(dataSize / blockAlign);
   const mono = new Float32Array(bucketCount(duration));
   const lanes =

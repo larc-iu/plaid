@@ -23,6 +23,9 @@ import { keys } from '@/lib/keymap.js';
 import { playsRange } from './selectionRow.js';
 import { ariaKeys } from './ariaKeys.js';
 import { segmentMark } from './segmentMark.js';
+import { useSoundView } from './useSoundView.js';
+import { PitchScale, SoundPicture } from './SoundPicture.jsx';
+import { SoundSwitches } from './SoundSwitches.jsx';
 import { t } from '@ui/lib/i18n.js';
 import { cn } from '@ui/lib/utils';
 
@@ -109,6 +112,10 @@ const WaveformCanvas = ({
 // A channel lane's colour: its speaker's hue, else the theme's primary.
 const laneColor = (speaker, speakers) =>
   speaker ? `hsla(${speakerHue(speaker, speakers)}, 60%, 45%, 0.45)` : null;
+
+// The zoom from which the spectrogram and the pitch line are drawn, in pixels
+// a second. Further out a syllable is too narrow to read either.
+const SOUND_MIN_ZOOM = 100;
 
 // How far the selection's ring stands outside its box (a 1px gap and a 2px
 // ring), clear of the segment borders it sits on.
@@ -781,6 +788,28 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
   const channelLanes =
     channelSpeakers && waveformEnvelopes && waveformEnvelopes.length > 1 ? waveformEnvelopes : null;
 
+  // The spectrogram and the pitch line (SoundPicture), and why they are not
+  // there: in the tooltip of their switches, and beside the title for
+  // whoever has one on.
+  const sound = useSoundView(mediaOps, { view: 'transcript', initial: false });
+  const soundOn = sound.switches.spectrogram || sound.switches.pitch;
+  const noSound = !sound.unavailable
+    ? null
+    : readOnly
+      ? t('Pitch and spectrogram are not available for this recording.')
+      : t(
+          'Pitch and spectrogram are not available for this recording. Convert it to MP3 and upload it again.',
+        );
+  const soundHint = !soundOn
+    ? null
+    : (noSound ??
+      (pixelsPerSecond < SOUND_MIN_ZOOM
+        ? t('Zoom in to {zoom}px/s for pitch and spectrogram', { zoom: SOUND_MIN_ZOOM })
+        : sound.decoding
+          ? t('Loading pitch and spectrogram…')
+          : null));
+  const soundDrawn = soundOn && !noSound && pixelsPerSecond >= SOUND_MIN_ZOOM && sound.analysis;
+
   // Open on the view this document was left at, or the whole recording
   // fitted to the lane, once, when the duration first arrives. Not on every
   // duration change and never after a person has zoomed themselves: `opened`
@@ -815,13 +844,17 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
           <div className="flex h-8 items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <span className="shrink-0 text-sm font-medium">{t('Timeline')}</span>
-              {!readOnly && (
-                <span className="truncate text-xs text-muted-foreground">
-                  {t('Drag on the timeline to add a segment')}
+              {(soundHint || !readOnly) && (
+                <span
+                  className="truncate text-xs text-muted-foreground"
+                  title={soundHint ?? undefined}
+                >
+                  {soundHint ?? t('Drag on the timeline to add a segment')}
                 </span>
               )}
             </div>
             <div className="flex shrink-0 items-center gap-1">
+              <SoundSwitches {...sound.switches} reason={noSound} />
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
@@ -945,6 +978,42 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
                       />
                     )}
                   </ScaleLayer>
+                )}
+
+                {/* The spectrogram, over the waveform, and the pitch line, over
+                  either, for the drawn stretch and in the same lanes. */}
+                {soundDrawn && duration > 0 && (
+                  <>
+                    <ScaleLayer width={timelineWidth}>
+                      <div
+                        className="absolute inset-y-0"
+                        style={{
+                          left: `${(drawn.from / duration) * 100}%`,
+                          width: `${((drawn.to - drawn.from) / duration) * 100}%`,
+                          zIndex: 1,
+                        }}
+                      >
+                        <SoundPicture
+                          analysis={sound.analysis}
+                          lanes={sound.lanes}
+                          from={drawn.from}
+                          to={drawn.to}
+                          pixelsPerSecond={pixelsPerSecond}
+                          height={TIMELINE_HEIGHT}
+                          spectrogram={sound.switches.spectrogram}
+                          pitch={sound.switches.pitch}
+                        />
+                      </div>
+                    </ScaleLayer>
+                    {sound.switches.pitch && (
+                      // Held at the right of the view as the track scrolls. At
+                      // the left it stood on the words of a segment that starts
+                      // the recording, which no scroll brings out from under it.
+                      <div className="pointer-events-none sticky left-full z-[6] h-0 w-0">
+                        <PitchScale lanes={sound.lanes} height={TIMELINE_HEIGHT} />
+                      </div>
+                    )}
+                  </>
                 )}
 
                 {/* The waveform's place until it is there (WaveformPlaceholder.jsx). */}

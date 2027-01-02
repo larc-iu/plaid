@@ -7,6 +7,7 @@
 // about it.
 
 import { perDocument } from '../perDocument.js';
+import { isPitchRange } from '../../../domain/sound/pitchRange.js';
 
 const views = perDocument(
   'plaid_igt_timeline_view',
@@ -44,3 +45,20 @@ export const readPlaybackPosition = (documentId, version) => {
 /** Keep `seconds` as where playback of `documentId`'s recording `version` was left. */
 export const writePlaybackPosition = (documentId, version, seconds) =>
   positions.write(documentId, { seconds, version: version ?? null });
+
+const pitchRanges = perDocument(
+  'plaid_igt_pitch_ranges',
+  (kept) => !!kept && typeof kept === 'object' && !Array.isArray(kept),
+);
+
+/**
+ * The pitch range of each speaker of `documentId` that has one set, by name,
+ * '' being no speaker: `{ [speaker]: { floor, ceiling } }` in Hz.
+ */
+export const readPitchRanges = (documentId) =>
+  Object.fromEntries(
+    Object.entries(pitchRanges.read(documentId) ?? {}).filter(([, range]) => isPitchRange(range)),
+  );
+
+/** Keep `ranges` as `documentId`'s. */
+export const writePitchRanges = (documentId, ranges) => pitchRanges.write(documentId, ranges);
